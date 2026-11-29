@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>原型页面总览 · 57 页</title>
+<style>
+  :root {
+    --bg: #eef0f3;
+    --card: #ffffff;
+    --text: #1f2329;
+    --sub: #6b7280;
+    --accent: #2f6bff;
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding: 14px 24px;
+    background: rgba(255, 255, 255, .86);
+    backdrop-filter: saturate(180%) blur(14px);
+    border-bottom: 1px solid #e3e6ea;
+  }
+  h1 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: .5px;
+    white-space: nowrap;
+  }
+  h1 span { color: var(--accent); }
+  .meta { color: var(--sub); font-size: 13px; white-space: nowrap; }
+  .search {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: #f3f4f6;
+    border: 1px solid #e3e6ea;
+    border-radius: 999px;
+    padding: 7px 14px;
+    min-width: 220px;
+  }
+  .search svg { flex: none; opacity: .45; }
+  .search input {
+    border: 0;
+    outline: 0;
+    background: transparent;
+    font-size: 14px;
+    width: 100%;
+    color: var(--text);
+  }
+  main { padding: 24px; }
+  .grid {
+    columns: 210px;
+    column-gap: 18px;
+  }
+  .card {
+    display: inline-block;
+    width: 100%;
+    break-inside: avoid;
+    -webkit-column-break-inside: avoid;
+    margin: 0 0 18px;
+    vertical-align: top;
+    background: var(--card);
+    border-radius: var(--radius);
+    padding: 10px;
+    box-shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 4px 14px rgba(16, 24, 40, .05);
+    cursor: zoom-in;
+    transition: transform .16s ease, box-shadow .16s ease;
+  }
+  .card:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 6px 24px rgba(16, 24, 40, .13);
+  }
+  .card img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 8px;
+    background: #f6f7f9;
+  }
+  .card.cover img { aspect-ratio: 4320 / 3072; object-fit: cover; }
+  .card figcaption {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 4px 4px;
+    font-size: 13px;
+  }
+  .idx {
+    flex: none;
+    min-width: 26px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: #eef3ff;
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #374151;
+  }
+  .empty {
+    display: none;
+    padding: 80px 0;
+    text-align: center;
+    color: var(--sub);
+  }
+  .empty.show { display: block; }
+  /* lightbox */
+  #lb {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    background: rgba(17, 20, 24, .82);
+    backdrop-filter: blur(6px);
+    padding: 28px;
+  }
+  #lb.open { display: flex; }
+  #lb img {
+    max-width: min(92vw, 1100px);
+    max-height: 84vh;
+    border-radius: 10px;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, .45);
+    background: #fff;
+  }
+  #lb .cap {
+    color: #e8eaee;
+    font-size: 14px;
+    display: flex;
+    gap: 12px;
+    align-items: center;
+  }
+  #lb .cap a { color: #9db9ff; text-decoration: none; font-size: 13px; }
+  #lb .cap a:hover { text-decoration: underline; }
+  #lb .close {
+    position: fixed;
+    top: 18px;
+    right: 22px;
+    width: 40px;
+    height: 40px;
+    border: 0;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, .14);
+    color: #fff;
+    font-size: 22px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  #lb .close:hover { background: rgba(255, 255, 255, .24); }
+  @media (max-width: 640px) {
+    main { padding: 16px; }
+    .grid { columns: 150px; column-gap: 12px; }
+    .card { margin-bottom: 12px; }
+    .search { margin-left: 0; width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>原型页面总览 <span>57 页</span></h1>
+  <div class="meta">点击卡片查看大图 · 阅读模式（无设备边框）</div>
+  <label class="search">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
+    <input id="q" type="search" placeholder="搜索页面名称，如：用药 / 专家 / 设置">
+  </label>
+</header>
+
+<main>
+  <div class="grid" id="grid"></div>
+  <div class="empty" id="empty">没有匹配的页面</div>
+</main>
+
+<div id="lb" role="dialog" aria-label="大图预览">
+  <button class="close" id="lbClose" aria-label="关闭">×</button>
+  <img id="lbImg" alt="">
+  <div class="cap"><span id="lbCap"></span><a id="lbLink" target="_blank" rel="noopener">在新标签页打开原图 ↗</a></div>
+</div>
+
+<script>
+const items = [
+  ["01_封面.png", "封面"],
+  ["02_产品UI.png", "产品UI（总览画布）"],
+  ["03_手机号登录.png", "手机号登录"],
+  ["04_验证码登录.png", "验证码登录"],
+  ["05_账号密码登录.png", "账号密码登录"],
+  ["06_注册.png", "注册"],
+  ["07_找回密码.png", "找回密码"],
+  ["08_密码-手机号找回.png", "密码-手机号找回"],
+  ["09_修改密码.png", "修改密码"],
+  ["10_收不到验证码.png", "收不到验证码"],
+  ["11_AI健康问一问.png", "AI健康问一问"],
+  ["12_上传文件.png", "上传文件"],
+  ["13_输入状态.png", "输入状态"],
+  ["14_症状分析.png", "症状分析"],
+  ["15_健康预警.png", "健康预警"],
+  ["16_预警详情.png", "预警详情"],
+  ["17_实时数据.png", "实时数据"],
+  ["18_历史记录.png", "历史记录"],
+  ["19_我的.png", "我的"],
+  ["20_开通订阅.png", "开通订阅"],
+  ["21_订阅.png", "订阅"],
+  ["22_健康档案.png", "健康档案"],
+  ["23_基本信息.png", "基本信息"],
+  ["24_基本信息-编辑1.png", "基本信息-编辑1"],
+  ["25_基本信息-编辑2.png", "基本信息-编辑2"],
+  ["26_基本信息-编辑3.png", "基本信息-编辑3"],
+  ["27_基本信息-编辑4.png", "基本信息-编辑4"],
+  ["28_基本信息-编辑5.png", "基本信息-编辑5"],
+  ["29_慢性病史.png", "慢性病史"],
+  ["30_慢性病史-操作.png", "慢性病史-操作"],
+  ["31_慢性病史-添加.png", "慢性病史-添加"],
+  ["32_设置.png", "设置"],
+  ["33_关于我们.png", "关于我们"],
+  ["34_反馈.png", "反馈"],
+  ["35_健康资料库.png", "健康资料库"],
+  ["36_新增资料.png", "新增资料"],
+  ["37_上传文档.png", "上传文档"],
+  ["38_资料类型选择.png", "资料类型选择"],
+  ["39_资料表单日期选择.png", "资料表单日期选择"],
+  ["40_我的用药.png", "我的用药"],
+  ["41_添加用药.png", "添加用药"],
+  ["42_添加用药-服用频率-自定义.png", "添加用药-服用频率-自定义"],
+  ["43_表单时间选择.png", "表单时间选择"],
+  ["44_用药提醒设置.png", "用药提醒设置"],
+  ["45_智能监测设备管理.png", "智能监测设备管理"],
+  ["46_设备操作.png", "设备操作"],
+  ["47_添加设备-初始-自动匹配.png", "添加设备-初始-自动匹配"],
+  ["48_自动匹配-未找到.png", "自动匹配-未找到"],
+  ["49_在线专家.png", "在线专家"],
+  ["50_筛选1-省市.png", "筛选1-省市"],
+  ["51_筛选2-科室.png", "筛选2-科室"],
+  ["52_筛选3-排序.png", "筛选3-排序"],
+  ["53_专家咨询.png", "专家咨询"],
+  ["54_咨询-使用积分提示.png", "咨询-使用积分提示"],
+  ["55_可用积分查看.png", "可用积分查看"],
+  ["56_专家详情.png", "专家详情"],
+  ["57_附近医院.png", "附近医院"]
+];
+
+const DIMS = {
+  "01_封面.png": [4320, 3072],
+  "02_产品UI.png": [3259, 3780]
+};
+const grid = document.getElementById('grid');
+const frag = document.createDocumentFragment();
+
+items.forEach(([file, name], i) => {
+  const [w, h] = DIMS[file] || [1125, 2436];
+  const fig = document.createElement('figure');
+  fig.className = 'card' + (i === 0 ? ' cover' : '');
+  fig.dataset.name = name;
+  fig.innerHTML =
+    '<img loading="lazy" width="' + w + '" height="' + h + '" src="' + encodeURI(file) + '" alt="' + name + '">' +
+    '<figcaption><span class="idx">' + String(i + 1).padStart(2, '0') + '</span>' +
+    '<span class="name" title="' + name + '">' + name + '</span></figcaption>';
+  fig.addEventListener('click', () => openLb(file, name));
+  frag.appendChild(fig);
+});
+grid.appendChild(frag);
+
+const q = document.getElementById('q');
+const empty = document.getElementById('empty');
+q.addEventListener('input', () => {
+  const kw = q.value.trim().toLowerCase();
+  let shown = 0;
+  document.querySelectorAll('.card').forEach(c => {
+    const hit = !kw || c.dataset.name.toLowerCase().includes(kw);
+    c.style.display = hit ? '' : 'none';
+    if (hit) shown++;
+  });
+  empty.classList.toggle('show', shown === 0);
+});
+
+const lb = document.getElementById('lb');
+const lbImg = document.getElementById('lbImg');
+const lbCap = document.getElementById('lbCap');
+const lbLink = document.getElementById('lbLink');
+
+function openLb(file, name) {
+  lbImg.src = encodeURI(file);
+  lbImg.alt = name;
+  lbCap.textContent = name;
+  lbLink.href = encodeURI(file);
+  lb.classList.add('open');
+}
+function closeLb() {
+  lb.classList.remove('open');
+  lbImg.src = '';
+}
+document.getElementById('lbClose').addEventListener('click', closeLb);
+lb.addEventListener('click', e => { if (e.target === lb) closeLb(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeLb(); });
+</script>
+</body>
+</html>
