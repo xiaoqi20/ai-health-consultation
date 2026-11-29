@@ -9,9 +9,22 @@
 ├── prototype/          # 产品 UI 原型图（57 页）与总览页
 │   ├── index.html      # 原型页面总览（支持关键词搜索与大图预览）
 │   └── 01_封面.png ~ 57_附近医院.png
+├── docs/               # PRD、技术决策和原型评审资料
+├── compose.yaml        # 本地 MySQL 8.4
 ├── .gitignore
 └── README.md
 ```
+
+## 本地开发
+
+技术选择和产品范围见 [PRD](docs/PRD.md) 与 [技术栈决策](docs/技术栈决策.md)。本地 MySQL 使用 Docker：
+
+```powershell
+Copy-Item .env.example .env
+docker compose up -d mysql
+```
+
+数据库映射到 `127.0.0.1:3307`，持久化在 Docker 命名卷中。当前开发阶段不部署服务器，也不启动 Redis 等额外中间件。
 
 ## 原型涵盖模块
 

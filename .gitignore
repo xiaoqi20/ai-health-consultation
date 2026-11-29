@@ -2,5 +2,6 @@
 Thumbs.db
 desktop.ini
 *.log
+.env
 .idea/
 .vscode/
