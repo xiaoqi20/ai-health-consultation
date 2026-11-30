@@ -1,0 +1,2193 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AI 健康问诊系统 · MySQL 8.4 数据库架构与表关系设计</title>
+<style>
+  :root {
+    --primary: #165DFF;
+    --primary-hover: #0E42D2;
+    --primary-light: #E8F3FF;
+    --primary-border: #BEDAFF;
+    --bg: #F5F7FA;
+    --card: #FFFFFF;
+    --surface: #F7F8FA;
+    --border: #E5E6EB;
+    --border-strong: #C9CDD4;
+    --text-1: #1D2129;
+    --text-2: #4E5969;
+    --text-3: #86909C;
+    --success: #00B42A;
+    --success-bg: #E8FFEA;
+    --warning: #FF7D00;
+    --warning-bg: #FFF7E8;
+    --danger: #F53F3F;
+    --danger-bg: #FFECE8;
+    --purple: #722ED1;
+    --purple-bg: #F5E8FF;
+    --cyan: #0FC6C2;
+    --cyan-bg: #E8FFFB;
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --shadow-sm: 0 1px 3px rgba(29, 33, 41, 0.05);
+    --shadow-md: 0 6px 20px rgba(29, 33, 41, 0.08);
+    --shadow-lg: 0 14px 36px rgba(22, 93, 255, 0.14);
+    --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+    --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, "Courier New", monospace;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--text-1); font-family: var(--font-sans); font-size: 14px; line-height: 1.55; }
+
+  /* 顶部导航栏 */
+  .topbar {
+    position: sticky; top: 0; z-index: 50;
+    background: linear-gradient(135deg, #0F2557 0%, #165DFF 62%, #3B7CFF 100%);
+    color: #fff;
+    padding: 16px 28px;
+    box-shadow: 0 4px 18px rgba(22, 93, 255, 0.22);
+  }
+  .topbar-inner {
+    max-width: 1560px; margin: 0 auto;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;
+  }
+  .brand h1 { font-size: 20px; font-weight: 700; letter-spacing: 0.3px; display: flex; align-items: center; gap: 10px; }
+  .brand .subtitle { font-size: 12.5px; color: rgba(255,255,255,0.82); margin-top: 3px; }
+  .badge-ver {
+    font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+    background: rgba(255,255,255,0.18); border: 1px solid rgba(255,255,255,0.32);
+  }
+
+  .kpi-row { display: flex; flex-wrap: wrap; gap: 10px; }
+  .kpi-pill {
+    background: rgba(255,255,255,0.13); backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,0.2);
+    border-radius: 10px; padding: 6px 14px; text-align: center; min-width: 86px;
+  }
+  .kpi-pill .num { font-size: 18px; font-weight: 700; line-height: 1.2; }
+  .kpi-pill .lbl { font-size: 11px; opacity: 0.85; }
+
+  /* 主容器 */
+  .container { max-width: 1560px; margin: 0 auto; padding: 18px 24px 48px; }
+
+  /* 控制台（Tab + 搜索 + 过滤） */
+  .control-bar {
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg);
+    padding: 12px 16px; margin-bottom: 16px; box-shadow: var(--shadow-sm);
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tab-btn {
+    border: 1px solid transparent; background: var(--surface); color: var(--text-2);
+    padding: 8px 15px; border-radius: 9px; font-size: 13.5px; font-weight: 600;
+    cursor: pointer; transition: all 0.18s; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .tab-btn:hover { background: var(--primary-light); color: var(--primary); }
+  .tab-btn.active { background: var(--primary); color: #fff; box-shadow: 0 3px 10px rgba(22, 93, 255, 0.25); }
+
+  .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .search-input {
+    width: 240px; padding: 7px 12px; border: 1px solid var(--border); border-radius: 8px;
+    font-size: 13px; color: var(--text-1); background: var(--surface); outline: none; transition: 0.18s;
+  }
+  .search-input:focus { border-color: var(--primary); background: #fff; box-shadow: 0 0 0 3px rgba(22, 93, 255, 0.12); }
+  .filter-select {
+    padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px;
+    font-size: 13px; color: var(--text-1); background: var(--surface); outline: none; cursor: pointer;
+  }
+  .filter-select:focus { border-color: var(--primary); background: #fff; }
+
+  /* 视图面板 */
+  .view-panel { display: none; }
+  .view-panel.active { display: block; }
+
+  /* 通用徽章 */
+  .tag {
+    display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 5px;
+    font-size: 11px; font-weight: 600; white-space: nowrap;
+  }
+  .tag-p0 { background: var(--primary-light); color: var(--primary); border: 1px solid var(--primary-border); }
+  .tag-p1 { background: var(--success-bg); color: #008026; border: 1px solid #AFF0B5; }
+  .tag-p2 { background: var(--purple-bg); color: var(--purple); border: 1px solid #DDBEF6; }
+  .tag-pk { background: #FFF7E8; color: #D25F00; border: 1px solid #FFD591; font-family: var(--font-mono); }
+  .tag-fk { background: #E8F3FF; color: #165DFF; border: 1px solid #94BFFF; font-family: var(--font-mono); }
+  .tag-uk { background: #E8FFFB; color: #008B8B; border: 1px solid #86E8DD; font-family: var(--font-mono); }
+  .tag-idx { background: #F2F3F5; color: #4E5969; border: 1px solid #D9DCE1; font-family: var(--font-mono); }
+  .tag-rel-1n { background: #E8F3FF; color: #165DFF; }
+  .tag-rel-11 { background: #E8FFEA; color: #008026; }
+  .tag-rel-nm { background: #FFF7E8; color: #D25F00; }
+  .tag-rel-ext { background: #F5E8FF; color: #722ED1; }
+
+  /* ============ 视图 1：交互式 ER 关系全景图 ============ */
+  .er-toolbar {
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-md);
+    padding: 10px 14px; margin-bottom: 12px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .er-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; font-size: 12.5px; color: var(--text-2); }
+  .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+  .legend-line { width: 22px; height: 2px; display: inline-block; border-radius: 2px; }
+  .er-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .btn-sm {
+    padding: 5px 11px; border-radius: 7px; border: 1px solid var(--border); background: #fff;
+    color: var(--text-1); font-size: 12.5px; font-weight: 500; cursor: pointer; transition: 0.15s;
+  }
+  .btn-sm:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-light); }
+  .btn-sm.primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+  .btn-sm.primary:hover { background: var(--primary-hover); }
+
+  .er-workspace {
+    display: grid; grid-template-columns: 1fr 370px; gap: 14px; align-items: start;
+  }
+  @media (max-width: 1180px) {
+    .er-workspace { grid-template-columns: 1fr; }
+  }
+
+  .er-canvas-wrap {
+    position: relative; height: 760px; overflow: hidden;
+    background:
+      radial-gradient(#D9DEE8 1px, transparent 1px),
+      #FAFBFD;
+    background-size: 20px 20px;
+    border: 1px solid var(--border); border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm); cursor: grab; user-select: none;
+  }
+  .er-canvas-wrap:active { cursor: grabbing; }
+
+  .er-stage {
+    position: absolute; top: 0; left: 0; transform-origin: 0 0;
+    width: 2450px; height: 1580px;
+  }
+  .er-svg-layer {
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+    pointer-events: none; overflow: visible;
+  }
+  .er-domain-box {
+    position: absolute; border-radius: 14px; border: 1.5px dashed;
+    pointer-events: none;
+  }
+  .er-domain-title {
+    position: absolute; top: -12px; left: 14px; padding: 1px 10px; border-radius: 999px;
+    font-size: 12px; font-weight: 700; background: #fff; border: 1px solid;
+  }
+
+  .er-node {
+    position: absolute; width: 238px;
+    background: #fff; border: 1.5px solid var(--border); border-radius: 10px;
+    box-shadow: 0 3px 10px rgba(29,33,41,0.06);
+    cursor: pointer; transition: transform 0.15s, box-shadow 0.15s, opacity 0.2s, border-color 0.15s;
+    overflow: hidden;
+  }
+  .er-node:hover {
+    border-color: var(--primary);
+    box-shadow: 0 8px 22px rgba(22, 93, 255, 0.16);
+    transform: translateY(-2px); z-index: 15;
+  }
+  .er-node.selected {
+    border: 2px solid var(--primary);
+    box-shadow: 0 0 0 4px rgba(22, 93, 255, 0.18), 0 10px 26px rgba(22, 93, 255, 0.2);
+    z-index: 20;
+  }
+  .er-node.related {
+    border: 2px solid #00B42A;
+    box-shadow: 0 0 0 3px rgba(0, 180, 42, 0.14);
+    z-index: 16;
+  }
+  .er-node.dimmed { opacity: 0.24; }
+
+  .er-node-head {
+    padding: 7px 10px; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    border-bottom: 1px solid var(--border); background: #F7F9FC;
+  }
+  .er-node-name { font-family: var(--font-mono); font-size: 12.5px; font-weight: 700; color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .er-node-cn { font-size: 11px; color: var(--text-3); padding: 3px 10px; background: #FCFDFE; border-bottom: 1px solid #F2F3F5; }
+  .er-node-cols { padding: 5px 8px; font-size: 11.5px; }
+  .er-col-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 2px 2px; border-radius: 4px;
+  }
+  .er-col-row.is-fk { background: #F4F8FF; }
+  .er-col-left { display: flex; align-items: center; gap: 5px; overflow: hidden; }
+  .er-col-key { font-size: 9.5px; font-weight: 700; padding: 0 4px; border-radius: 3px; font-family: var(--font-mono); }
+  .er-col-key.pk { background: #FFF7E8; color: #D25F00; }
+  .er-col-key.fk { background: #E8F3FF; color: #165DFF; }
+  .er-col-key.uk { background: #E8FFFB; color: #008B8B; }
+  .er-col-name { font-family: var(--font-mono); color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .er-col-type { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-3); flex-shrink: 0; }
+
+  .er-node.external-node {
+    border-style: dashed; border-color: var(--purple); background: #FDFBFF;
+  }
+  .er-node.external-node .er-node-head { background: #F5E8FF; }
+
+  /* SVG 连线样式 */
+  .rel-path { fill: none; stroke: #9AA5B8; stroke-width: 1.6; transition: opacity 0.2s, stroke 0.2s, stroke-width 0.2s; }
+  .rel-path.ext { stroke: #9F6BF0; stroke-dasharray: 6 4; }
+  .rel-path.dimmed { opacity: 0.1; }
+  .rel-path.highlighted-out { stroke: #165DFF; stroke-width: 2.6; opacity: 1; }
+  .rel-path.highlighted-in { stroke: #00B42A; stroke-width: 2.6; opacity: 1; }
+  .rel-path.highlighted-ext { stroke: #722ED1; stroke-width: 2.6; opacity: 1; }
+  .rel-label-bg { fill: #fff; stroke: #D9DCE1; stroke-width: 1; rx: 4; }
+  .rel-label-text { font-size: 10px; font-family: var(--font-mono); font-weight: 700; fill: #4E5969; text-anchor: middle; dominant-baseline: central; }
+
+  /* 右侧详情检查器 */
+  .er-inspector {
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm); height: 760px; overflow-y: auto; padding: 16px;
+  }
+  .inspector-empty { text-align: center; padding: 60px 16px; color: var(--text-3); }
+  .inspector-empty .icon { font-size: 36px; margin-bottom: 10px; }
+  .insp-title { font-family: var(--font-mono); font-size: 16px; font-weight: 700; color: var(--primary); }
+  .insp-cn { font-size: 14px; font-weight: 600; color: var(--text-1); margin-top: 2px; }
+  .insp-meta { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
+  .insp-sec-title {
+    font-size: 12px; font-weight: 700; color: var(--text-2); text-transform: uppercase;
+    letter-spacing: 0.4px; margin: 14px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--border);
+  }
+  .insp-rel-item {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 10px; margin-bottom: 6px; font-size: 12px; cursor: pointer; transition: 0.15s;
+  }
+  .insp-rel-item:hover { border-color: var(--primary); background: var(--primary-light); }
+  .insp-col-list { font-size: 12px; }
+  .insp-col-item { padding: 5px 0; border-bottom: 1px dashed #ECEEF2; }
+  .insp-col-item:last-child { border-bottom: none; }
+
+  /* ============ 视图 2：表间对应关系总矩阵 ============ */
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm); overflow: hidden; margin-bottom: 16px;
+  }
+  .card-header {
+    padding: 14px 18px; border-bottom: 1px solid var(--border); background: #FAFBFD;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .card-title { font-size: 15px; font-weight: 700; color: var(--text-1); }
+  .table-wrap { overflow-x: auto; }
+  table.data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.data-table th {
+    background: #F7F8FA; color: var(--text-2); font-weight: 600; text-align: left;
+    padding: 10px 14px; border-bottom: 1px solid var(--border); white-space: nowrap;
+  }
+  table.data-table td {
+    padding: 10px 14px; border-bottom: 1px solid #F0F1F5; vertical-align: top;
+  }
+  table.data-table tr:hover td { background: #F9FBFF; }
+  .tbl-link {
+    font-family: var(--font-mono); font-weight: 600; color: var(--primary);
+    cursor: pointer; text-decoration: none; border-bottom: 1px dashed rgba(22, 93, 255, 0.4);
+  }
+  .tbl-link:hover { color: var(--primary-hover); border-bottom-style: solid; }
+  .mono { font-family: var(--font-mono); font-size: 12.5px; }
+
+  /* ============ 视图 3：全量数据字典 ============ */
+  .domain-section { margin-bottom: 24px; }
+  .domain-header {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+    margin-bottom: 12px; padding: 10px 14px; border-radius: 10px;
+    background: #fff; border-left: 4px solid var(--primary); border-top: 1px solid var(--border);
+    border-right: 1px solid var(--border); border-bottom: 1px solid var(--border);
+  }
+  .domain-header h2 { font-size: 16px; font-weight: 700; }
+  .domain-header p { font-size: 12.5px; color: var(--text-3); }
+
+  .dict-table-card {
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg);
+    margin-bottom: 14px; box-shadow: var(--shadow-sm); overflow: hidden;
+  }
+  .dict-table-card.flash { animation: flashBorder 1.4s ease; }
+  @keyframes flashBorder {
+    0% { box-shadow: 0 0 0 4px rgba(22, 93, 255, 0.45); border-color: var(--primary); }
+    100% { box-shadow: var(--shadow-sm); border-color: var(--border); }
+  }
+  .dict-head {
+    padding: 13px 18px; background: #FAFBFD; border-bottom: 1px solid var(--border);
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .dict-head-left { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .dict-tname { font-family: var(--font-mono); font-size: 15.5px; font-weight: 700; color: var(--text-1); }
+  .dict-tcn { font-size: 14px; font-weight: 600; color: var(--text-2); }
+  .dict-desc { padding: 10px 18px; background: #fff; border-bottom: 1px solid #F2F3F5; font-size: 13px; color: var(--text-2); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+  .dict-footer {
+    padding: 10px 18px; background: #FCFDFE; border-top: 1px solid #F0F1F5;
+    display: flex; flex-direction: column; gap: 8px; font-size: 12.5px;
+  }
+  .idx-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+  .idx-pill {
+    background: #F4F6FA; border: 1px solid #E2E6EE; border-radius: 6px;
+    padding: 3px 8px; font-family: var(--font-mono); font-size: 11.5px; color: var(--text-2);
+  }
+  .ddl-inline {
+    display: none; background: #141923; color: #E6EDF3; padding: 14px 16px;
+    font-family: var(--font-mono); font-size: 12px; line-height: 1.6;
+    overflow-x: auto; white-space: pre; border-top: 1px solid #2A3242;
+  }
+  .ddl-inline.open { display: block; }
+
+  /* ============ 视图 4：Flyway SQL 导出 ============ */
+  .sql-tabs { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 18px; background: #F7F8FA; border-bottom: 1px solid var(--border); }
+  .sql-code-box {
+    background: #141923; color: #E6EDF3; padding: 18px 20px;
+    font-family: var(--font-mono); font-size: 12.5px; line-height: 1.65;
+    overflow-x: auto; max-height: 700px; white-space: pre;
+  }
+
+  /* 最佳实践网格 */
+  .bp-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 12px; margin-top: 20px;
+  }
+  .bp-card {
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-md);
+    padding: 14px 16px; box-shadow: var(--shadow-sm);
+  }
+  .bp-card h4 { font-size: 13.5px; font-weight: 700; color: var(--text-1); margin-bottom: 6px; display: flex; align-items: center; gap: 6px; }
+  .bp-card p { font-size: 12.5px; color: var(--text-2); line-height: 1.6; }
+
+  /* Toast 提示 */
+  .toast {
+    position: fixed; bottom: 24px; right: 24px; z-index: 100;
+    background: #1D2129; color: #fff; padding: 10px 18px; border-radius: 9px;
+    font-size: 13px; box-shadow: var(--shadow-md); opacity: 0; transform: translateY(10px);
+    transition: all 0.22s; pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <h1>
+        <span>🏥 AI 健康问诊系统 · 数据库架构设计</span>
+        <span class="badge-ver">MySQL 8.4 LTS · Flyway · MyBatis-Plus 3.5</span>
+      </h1>
+      <div class="subtitle">
+        严格对齐 docs/PRD.md（57 页原型 · 全部 P0/P1/P2 模块）、docs/技术栈决策.md、backend/AGENTS.md 及 Milvus RAG 混合架构
+      </div>
+    </div>
+    <div class="kpi-row" id="kpiRow"></div>
+  </div>
+</header>
+
+<main class="container">
+  <!-- 顶部切换与过滤栏 -->
+  <div class="control-bar">
+    <div class="tabs" id="mainTabs">
+      <button class="tab-btn active" data-view="er">🕸️ 交互式 ER 关系图</button>
+      <button class="tab-btn" data-view="relations">🔗 表间对应关系矩阵</button>
+      <button class="tab-btn" data-view="dict">📋 全量数据字典（字段与索引）</button>
+      <button class="tab-btn" data-view="sql">💾 Flyway 建表 SQL 导出</button>
+    </div>
+    <div class="filters">
+      <input type="text" id="globalSearch" class="search-input" placeholder="搜索表名、中文名、字段或 PRD 编号..." />
+      <select id="phaseFilter" class="filter-select">
+        <option value="ALL">全部阶段 (P0 / P1 / P2)</option>
+        <option value="P0">仅 P0 首版核心链路</option>
+        <option value="P1">仅 P1 数据与日常服务</option>
+        <option value="P2">仅 P2 订阅积分与反馈</option>
+      </select>
+      <select id="domainFilter" class="filter-select">
+        <option value="ALL">全部 9 大业务域</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- 视图 1：交互式 ER 关系全景图 -->
+  <section id="view-er" class="view-panel active">
+    <div class="er-toolbar">
+      <div class="er-legend">
+        <span class="legend-item"><span class="legend-line" style="background:#165DFF;height:3px;"></span> 当前表引用（外键出边）</span>
+        <span class="legend-item"><span class="legend-line" style="background:#00B42A;height:3px;"></span> 被关联引用（子表入边）</span>
+        <span class="legend-item"><span class="legend-line" style="background:#722ED1;border-top:2px dashed #722ED1;height:0;"></span> 跨库联动（MySQL ↔ Milvus）</span>
+        <span class="legend-item" style="color:var(--text-3);">💡 提示：点击任意表高亮上下游关联；拖拽画布平移，滚轮或按钮缩放</span>
+      </div>
+      <div class="er-actions">
+        <button class="btn-sm" id="btnZoomOut">－ 缩小</button>
+        <button class="btn-sm" id="btnZoomReset">重置视图</button>
+        <button class="btn-sm" id="btnZoomIn">＋ 放大</button>
+        <button class="btn-sm" id="btnClearSelect">清除高亮</button>
+      </div>
+    </div>
+
+    <div class="er-workspace">
+      <div class="er-canvas-wrap" id="erCanvasWrap">
+        <div class="er-stage" id="erStage">
+          <div id="erDomainsLayer"></div>
+          <svg class="er-svg-layer" id="erSvgLayer"></svg>
+          <div id="erNodesLayer"></div>
+        </div>
+      </div>
+
+      <aside class="er-inspector" id="erInspector">
+        <div class="inspector-empty">
+          <div class="icon">🧭</div>
+          <h3 style="color:var(--text-1);margin-bottom:6px;">点击左侧任意数据表</h3>
+          <p style="font-size:12.5px;line-height:1.7;">
+            查看该表的完整字段、索引设计、直接关联的父表与子表，以及对应的 PRD 需求与原型页码。<br><br>
+            也可以在上方按 <strong>P0 / P1 / P2</strong> 或 <strong>业务域</strong> 快速筛选定位。
+          </p>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- 视图 2：表间对应关系总矩阵 -->
+  <section id="view-relations" class="view-panel">
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <span class="card-title">全库表间对应关系总表</span>
+          <span id="relCountText" style="margin-left:10px;font-size:12.5px;color:var(--text-3);"></span>
+        </div>
+        <div style="font-size:12.5px;color:var(--text-3);">
+          注：生产与本地开发采用<strong>逻辑外键 + 联合索引 + Service 层事务校验</strong>，避免物理外键在高并发/在线 DDL 时引发元数据锁争用
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>序号</th>
+              <th>子表 / 引用方</th>
+              <th>关联字段</th>
+              <th>基数关系</th>
+              <th>主表 / 被引用方</th>
+              <th>目标键</th>
+              <th>业务语义与数据隔离说明</th>
+              <th>阶段</th>
+            </tr>
+          </thead>
+          <tbody id="relationsTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- 视图 3：全量数据字典 -->
+  <section id="view-dict" class="view-panel">
+    <div id="dictContainer"></div>
+  </section>
+
+  <!-- 视图 4：Flyway SQL 导出 -->
+  <section id="view-sql" class="view-panel">
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <span class="card-title">MySQL 8.4 LTS · Flyway 迁移建表脚本</span>
+          <span style="margin-left:10px;font-size:12.5px;color:var(--text-3);">可直接放入 <code>backend/src/main/resources/db/migration/</code></span>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn-sm primary" id="btnCopySql">📋 复制当前 SQL</button>
+          <button class="btn-sm" id="btnDownloadSql">⬇️ 下载 .sql 文件</button>
+        </div>
+      </div>
+      <div class="sql-tabs" id="sqlTabs">
+        <button class="btn-sm primary" data-sql="ALL">全部合并脚本 (29 张表)</button>
+        <button class="btn-sm" data-sql="P0">V1__init_p0.sql (P0 核心链路 · 14 张表)</button>
+        <button class="btn-sm" data-sql="P1">V2__init_p1.sql (P1 健康数据与服务 · 11 张表)</button>
+        <button class="btn-sm" data-sql="P2">V3__init_p2.sql (P2 订阅积分与反馈 · 4 张表)</button>
+      </div>
+      <pre class="sql-code-box" id="sqlCodeBox"></pre>
+    </div>
+  </section>
+
+  <!-- 底部最佳实践总结 -->
+  <section class="bp-grid">
+    <div class="bp-card">
+      <h4>🔑 主键与 MyBatis-Plus 对齐</h4>
+      <p>遵循 <code>backend/AGENTS.md</code>，全库统一使用有符号 <code>BIGINT NOT NULL AUTO_INCREMENT</code>，与 Java <code>Long</code> 及 MyBatis-Plus 默认策略对齐，避免随机 UUID 导致 InnoDB 聚簇索引页分裂。</p>
+    </div>
+    <div class="bp-card">
+      <h4>🛡️ 患者隐私与越权防护索引</h4>
+      <p>所有个人健康数据表均带有 <code>user_id</code> 并以其作为联合索引最左前缀（如 <code>(user_id, deleted, visit_date DESC)</code>），既契合最左前缀原则，又强制支撑后端按 JWT <code>currentUserId</code> 做归属隔离。</p>
+    </div>
+    <div class="bp-card">
+      <h4>💎 权威 300 积分账本与幂等性</h4>
+      <p>连续包月统一按 <strong>300 积分/月</strong> 口径配置；<code>points_ledger</code> 通过唯一键 <code>uk_idempotency_key</code> 彻底杜绝网络重放或重复提交导致的重复扣分与重复发放。</p>
+    </div>
+    <div class="bp-card">
+      <h4>🧠 MySQL 与 Milvus RAG 混合架构边界</h4>
+      <p>MySQL <code>rag_knowledge_doc</code> 负责管理端文档审校、版本与入库状态追踪；其主键 <code>id</code> 直接映射 Milvus Collection 的 <code>doc_id</code> 元数据，实现按文档精准删除与重建向量索引。</p>
+    </div>
+    <div class="bp-card">
+      <h4>⏰ 用药提醒定时任务防重发</h4>
+      <p><code>medication_remind_log</code> 设计唯一约束 <code>uk_plan_slot (plan_id, scheduled_date, scheduled_time)</code>，保障 Spring Boot <code>@Scheduled</code> 扫描任务重启或重跑时严格幂等。</p>
+    </div>
+    <div class="bp-card">
+      <h4>📐 MySQL 8.4 类型与安全红线</h4>
+      <p>全表统一 <code>InnoDB + utf8mb4_0900_ai_ci</code>，时间用 <code>DATETIME</code> 替代 <code>TIMESTAMP</code>，金额/指标用 <code>DECIMAL</code>，禁用 <code>ENUM</code> 改用可扩展状态码；附件仅存内部 <code>storage_key</code>，严禁暴露裸静态目录。</p>
+    </div>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ============================================================================
+// 1. 业务域定义（9 大业务域 + 外部 Milvus 向量库区）
+// ============================================================================
+const DOMAINS = [
+  { id: 'auth', name: '1. 账号、权限与协议留痕', color: '#165DFF', bg: 'rgba(22, 93, 255, 0.04)', border: '#94BFFF', box: { x: 24, y: 24, w: 770, h: 250 }, desc: '患者端手机号验证码登录、协议版本同意留痕及管理端 ROLE_ADMIN 账号体系（PRD ACC-01~07）。' },
+  { id: 'profile', name: '2. 个人健康档案', color: '#0AA371', bg: 'rgba(10, 163, 113, 0.04)', border: '#87E8C3', box: { x: 824, y: 24, w: 1030, h: 250 }, desc: '基本信息、过敏史、慢性病史、家族病史及本人 AI 读取授权边界（PRD ARC-01~05）。' },
+  { id: 'library', name: '3. 健康资料库与鉴权文件', color: '#0095B6', bg: 'rgba(0, 149, 182, 0.04)', border: '#8CE0F3', box: { x: 1884, y: 24, w: 530, h: 250 }, desc: '门诊/住院病历与检查报告归档、PDF/JPG/PNG 安全上传与鉴权下载（PRD DOC-01~05）。' },
+  { id: 'consult', name: '4. AI 健康问诊与 RAG 医学知识库', color: '#722ED1', bg: 'rgba(114, 46, 209, 0.04)', border: '#D3ADF7', box: { x: 24, y: 310, w: 1550, h: 280 }, desc: 'AI 对话持久化、结构化健康参考卡片、引用附件溯源、每日小常识及与 Milvus 联动的医学知识库（PRD AI-01~06）。' },
+  { id: 'health', name: '5. 健康指标、趋势与预警', color: '#F53F3F', bg: 'rgba(245, 63, 63, 0.04)', border: '#FFB3B3', box: { x: 1604, y: 310, w: 810, h: 280 }, desc: '实时测量指标、uCharts 趋势数据源、后台审核预警阈值规则与预警记录（PRD HLT-01~05）。' },
+  { id: 'medication', name: '6. 用药管理与微信订阅提醒', color: '#FF7D00', bg: 'rgba(255, 125, 0, 0.04)', border: '#FFD591', box: { x: 24, y: 630, w: 530, h: 270 }, desc: '用药计划频率/时间配置、微信订阅消息授权态及 @Scheduled 幂等提醒日志（PRD MED-01~04）。' },
+  { id: 'device', name: '7. 智能监测设备管理', color: '#0FC6C2', bg: 'rgba(15, 198, 194, 0.04)', border: '#86E8DD', box: { x: 584, y: 630, w: 530, h: 270 }, desc: '平台兼容设备目录、用户绑定设备状态、同步时间戳与模拟蓝牙扩展点（PRD DEV-01~04）。' },
+  { id: 'expert', name: '8. 在线专家咨询与附近医院', color: '#2F54EB', bg: 'rgba(47, 84, 235, 0.04)', border: '#ADC6FF', box: { x: 1144, y: 630, w: 1030, h: 270 }, desc: '专家多维筛选、积分扣减会话订单、文字咨询消息及附近医院定位数据（PRD EXP-01~06）。' },
+  { id: 'commercial', name: '9. 订阅会员、300 积分账本与反馈', color: '#C41D7F', bg: 'rgba(196, 29, 127, 0.04)', border: '#FFADD2', box: { x: 24, y: 940, w: 1050, h: 270 }, desc: '订阅方案（统一每月赠送 300 积分）、用户订阅记录、权威防重积分账本与意见反馈（PRD SUB-01~03, FBK-01）。' },
+  { id: 'vector', name: '外部向量库 · Milvus Standalone', color: '#531DAB', bg: 'rgba(83, 29, 171, 0.05)', border: '#B37FEB', box: { x: 1144, y: 940, w: 430, h: 270 }, desc: '仅 ai-service 访问（127.0.0.1:19530），通过 doc_id 与 MySQL rag_knowledge_doc 保持双向一致性。' }
+];
+
+// ============================================================================
+// 2. 全量 29 张 MySQL 表 + 1 个 Milvus 逻辑节点（单一事实数据源）
+// ============================================================================
+const TABLES = [
+  // ---------- 域 1：auth ----------
+  {
+    name: 'sys_user', cn: '患者用户表', domain: 'auth', phase: 'P0',
+    prd: 'ACC-01/02/05/06/07', proto: '03–10, 19, 32',
+    pos: { x: 46, y: 58 },
+    desc: '患者端核心账户表。首版以手机号验证码登录为主，密码哈希与微信 OpenID 预留 P2 扩展；points_balance 为账本快照余额，须与 points_ledger 同事务更新。',
+    columns: [
+      { name: 'id', type: 'BIGINT', pk: true, nn: true, ai: true, comment: '用户主键 ID' },
+      { name: 'phone', type: 'VARCHAR(20)', uk: true, nn: true, comment: '手机号（唯一登录标识，日志须脱敏）' },
+      { name: 'password_hash', type: 'VARCHAR(128)', nn: false, comment: 'BCrypt 密码哈希（P2 密码登录预留）' },
+      { name: 'wx_openid', type: 'VARCHAR(64)', uk: true, nn: false, comment: '微信小程序 OpenID（P2 快捷登录预留）' },
+      { name: 'nickname', type: 'VARCHAR(64)', nn: true, def: "''", comment: '用户昵称' },
+      { name: 'avatar_url', type: 'VARCHAR(255)', nn: true, def: "''", comment: '用户头像地址或文件鉴权路径' },
+      { name: 'member_status', type: 'VARCHAR(16)', nn: true, def: "'FREE'", comment: '会员状态：FREE 免费 / VIP 会员' },
+      { name: 'member_expire_at', type: 'DATETIME', nn: false, comment: '当前会员到期时间' },
+      { name: 'points_balance', type: 'INT', nn: true, def: '0', comment: '当前可用积分余额（权威账本快照）' },
+      { name: 'status', type: 'VARCHAR(16)', nn: true, def: "'ACTIVE'", comment: '账号状态：ACTIVE 正常 / DISABLED 禁用' },
+      { name: 'last_login_at', type: 'DATETIME', nn: false, comment: '最近登录时间' },
+      { name: 'deleted', type: 'TINYINT', nn: true, def: '0', comment: '逻辑删除：0 未删 / 1 已删' },
+      { name: 'created_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '创建时间' },
+      { name: 'updated_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP', comment: '更新时间' }
+    ],
+    indexes: [
+      { name: 'PRIMARY', type: 'PRIMARY', cols: ['id'], note: '聚簇主键' },
+      { name: 'uk_phone', type: 'UNIQUE', cols: ['phone'], note: '手机号唯一登录校验' },
+      { name: 'uk_wx_openid', type: 'UNIQUE', cols: ['wx_openid'], note: '微信 OpenID 唯一绑定' },
+      { name: 'idx_status_created', type: 'INDEX', cols: ['deleted', 'status', 'created_at'], note: '后台用户管理分页查询' }
+    ]
+  },
+  {
+    name: 'user_agreement_log', cn: '用户协议同意留痕表', domain: 'auth', phase: 'P0',
+    prd: 'ACC-04', proto: '03, 04, 33',
+    pos: { x: 300, y: 58 },
+    desc: '记录用户主动勾选同意服务条款、隐私政策及儿童个人信息保护政策的时间与版本号，只增不改，满足合规追溯。',
+    columns: [
+      { name: 'id', type: 'BIGINT', pk: true, nn: true, ai: true, comment: '主键 ID' },
+      { name: 'user_id', type: 'BIGINT', fk: 'sys_user.id', nn: true, comment: '患者用户 ID' },
+      { name: 'agreement_type', type: 'VARCHAR(32)', nn: true, comment: '协议类型：TERMS / PRIVACY / CHILDREN_PRIVACY' },
+      { name: 'agreement_version', type: 'VARCHAR(32)', nn: true, comment: '协议版本号（如 v1.0）' },
+      { name: 'agreed_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '同意时间' },
+      { name: 'client_ip', type: 'VARCHAR(64)', nn: true, def: "''", comment: '客户端 IP' },
+      { name: 'created_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '记录创建时间' }
+    ],
+    indexes: [
+      { name: 'PRIMARY', type: 'PRIMARY', cols: ['id'], note: '聚簇主键' },
+      { name: 'idx_user_type_ver', type: 'INDEX', cols: ['user_id', 'agreement_type', 'agreement_version'], note: '校验用户是否已同意最新协议版本' }
+    ]
+  },
+  {
+    name: 'sys_admin', cn: '后台管理员表', domain: 'auth', phase: 'P0',
+    prd: '管理端基础支撑', proto: 'admin/ 后台',
+    pos: { x: 544, y: 58 },
+    desc: 'SmartAdmin 精简版后台账号表，复用同一套 Spring Security + JWT，鉴权角色 ROLE_ADMIN。',
+    columns: [
+      { name: 'id', type: 'BIGINT', pk: true, nn: true, ai: true, comment: '管理员主键 ID' },
+      { name: 'username', type: 'VARCHAR(64)', uk: true, nn: true, comment: '后台登录账号' },
+      { name: 'password_hash', type: 'VARCHAR(128)', nn: true, comment: 'BCrypt 密码哈希' },
+      { name: 'real_name', type: 'VARCHAR(64)', nn: true, comment: '管理员姓名' },
+      { name: 'role_code', type: 'VARCHAR(32)', nn: true, def: "'CONTENT_ADMIN'", comment: '角色：SUPER_ADMIN / CONTENT_ADMIN' },
+      { name: 'status', type: 'VARCHAR(16)', nn: true, def: "'ACTIVE'", comment: '状态：ACTIVE 正常 / DISABLED 禁用' },
+      { name: 'last_login_at', type: 'DATETIME', nn: false, comment: '最近登录时间' },
+      { name: 'deleted', type: 'TINYINT', nn: true, def: '0', comment: '逻辑删除' },
+      { name: 'created_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '创建时间' },
+      { name: 'updated_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP', comment: '更新时间' }
+    ],
+    indexes: [
+      { name: 'PRIMARY', type: 'PRIMARY', cols: ['id'], note: '聚簇主键' },
+      { name: 'uk_username', type: 'UNIQUE', cols: ['username'], note: '登录用户名唯一' }
+    ]
+  },
+
+  // ---------- 域 2：profile ----------
+  {
+    name: 'health_profile', cn: '健康档案基本信息表', domain: 'profile', phase: 'P0',
+    prd: 'ARC-01, ARC-02, ARC-05', proto: '22–28',
+    pos: { x: 846, y: 58 },
+    desc: '与 sys_user 为 1:1 关系，存储用户主动录入的基础生理参数与 AI 读取本人档案的隐私授权开关。严禁预填原型虚假示例数据。',
+    columns: [
+      { name: 'id', type: 'BIGINT', pk: true, nn: true, ai: true, comment: '主键 ID' },
+      { name: 'user_id', type: 'BIGINT', fk: 'sys_user.id', uk: true, nn: true, comment: '患者用户 ID（1:1 唯一）' },
+      { name: 'real_name', type: 'VARCHAR(64)', nn: true, def: "''", comment: '姓名（用户主动录入）' },
+      { name: 'gender', type: 'VARCHAR(16)', nn: true, def: "'UNKNOWN'", comment: '性别：UNKNOWN / MALE / FEMALE' },
+      { name: 'blood_type', type: 'VARCHAR(16)', nn: true, def: "'UNKNOWN'", comment: '血型：UNKNOWN / A / B / AB / O' },
+      { name: 'height_cm', type: 'DECIMAL(5,1)', nn: false, comment: '身高（cm）' },
+      { name: 'weight_kg', type: 'DECIMAL(5,1)', nn: false, comment: '体重（kg）' },
+      { name: 'ai_read_authorized', type: 'TINYINT', nn: true, def: '1', comment: '是否授权 AI 问答读取本人档案：1 是 / 0 否' },
+      { name: 'created_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '创建时间' },
+      { name: 'updated_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP', comment: '更新时间' }
+    ],
+    indexes: [
+      { name: 'PRIMARY', type: 'PRIMARY', cols: ['id'], note: '聚簇主键' },
+      { name: 'uk_user_id', type: 'UNIQUE', cols: ['user_id'], note: '保障每名用户仅有一份主健康档案' }
+    ]
+  },
+  {
+    name: 'health_allergy', cn: '过敏史标签表', domain: 'profile', phase: 'P0',
+    prd: 'ARC-03', proto: '22',
+    pos: { x: 1098, y: 58 },
+    desc: '维护用户过敏原标签，联合唯一索引防止同一用户重复添加同一过敏原。',
+    columns: [
+      { name: 'id', type: 'BIGINT', pk: true, nn: true, ai: true, comment: '主键 ID' },
+      { name: 'user_id', type: 'BIGINT', fk: 'sys_user.id', nn: true, comment: '患者用户 ID' },
+      { name: 'allergen_name', type: 'VARCHAR(64)', nn: true, comment: '过敏原名称（如 青霉素、花粉）' },
+      { name: 'created_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '创建时间' }
+    ],
+    indexes: [
+      { name: 'PRIMARY', type: 'PRIMARY', cols: ['id'], note: '聚簇主键' },
+      { name: 'uk_user_allergen', type: 'UNIQUE', cols: ['user_id', 'allergen_name'], note: '按用户防重并兼顾列表查询' }
+    ]
+  },
+  {
+    name: 'health_chronic_disease', cn: '慢性病史表', domain: 'profile', phase: 'P0',
+    prd: 'ARC-03', proto: '29–31',
+    pos: { x: 1350, y: 58 },
+    desc: '维护用户的慢性病名称与确诊年份，支持新增、编辑、删除二次确认。',
+    columns: [
+      { name: 'id', type: 'BIGINT', pk: true, nn: true, ai: true, comment: '主键 ID' },
+      { name: 'user_id', type: 'BIGINT', fk: 'sys_user.id', nn: true, comment: '患者用户 ID' },
+      { name: 'disease_name', type: 'VARCHAR(100)', nn: true, comment: '慢性病名称' },
+      { name: 'diagnosed_year', type: 'SMALLINT', nn: true, comment: '确诊年份（如 2022）' },
+      { name: 'remark', type: 'VARCHAR(255)', nn: true, def: "''", comment: '补充备注' },
+      { name: 'created_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '创建时间' },
+      { name: 'updated_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP', comment: '更新时间' }
+    ],
+    indexes: [
+      { name: 'PRIMARY', type: 'PRIMARY', cols: ['id'], note: '聚簇主键' },
+      { name: 'idx_user_year', type: 'INDEX', cols: ['user_id', 'diagnosed_year'], note: '按用户查询并按确诊年份排序' }
+    ]
+  },
+  {
+    name: 'health_family_history', cn: '家族病史表', domain: 'profile', phase: 'P0',
+    prd: 'ARC-01, ARC-04', proto: '22',
+    pos: { x: 1602, y: 58 },
+    desc: '按家庭成员关系记录遗传或家族病史（仅本人管理，不涉及跨账户共享）。',
+    columns: [
+      { name: 'id', type: 'BIGINT', pk: true, nn: true, ai: true, comment: '主键 ID' },
+      { name: 'user_id', type: 'BIGINT', fk: 'sys_user.id', nn: true, comment: '患者用户 ID' },
+      { name: 'relation', type: 'VARCHAR(32)', nn: true, comment: '家庭成员关系：FATHER / MOTHER / SIBLING / GRANDPARENT / OTHER' },
+      { name: 'disease_name', type: 'VARCHAR(100)', nn: true, comment: '家族病史名称' },
+      { name: 'note', type: 'VARCHAR(255)', nn: true, def: "''", comment: '备注说明' },
+      { name: 'created_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '创建时间' },
+      { name: 'updated_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP', comment: '更新时间' }
+    ],
+    indexes: [
+      { name: 'PRIMARY', type: 'PRIMARY', cols: ['id'], note: '聚簇主键' },
+      { name: 'idx_user_relation', type: 'INDEX', cols: ['user_id', 'relation'], note: '按用户与亲属关系分组展示' }
+    ]
+  },
+
+  // ---------- 域 3：library ----------
+  {
+    name: 'health_doc', cn: '健康资料库记录表', domain: 'library', phase: 'P0',
+    prd: 'DOC-01, DOC-02, DOC-04, DOC-05', proto: '35–39',
+    pos: { x: 1906, y: 58 },
+    desc: '存储用户归档的病历、检查报告、检验单元信息；明确区分元信息与 OCR 解析文本，OCR 结果不作为医疗确认结论。',
+    columns: [
+      { name: 'id', type: 'BIGINT', pk: true, nn: true, ai: true, comment: '资料主键 ID' },
+      { name: 'user_id', type: 'BIGINT', fk: 'sys_user.id', nn: true, comment: '资料所有者用户 ID' },
+      { name: 'title', type: 'VARCHAR(128)', nn: true, comment: '资料标题（支持关键词检索）' },
+      { name: 'doc_type', type: 'VARCHAR(32)', nn: true, comment: '类型：OUTPATIENT / INPATIENT / EXAM_REPORT / LAB_REPORT / PRESCRIPTION / OTHER' },
+      { name: 'visit_date', type: 'DATE', nn: true, comment: '就诊/检查日期（不可默认原型演示日期）' },
+      { name: 'remark', type: 'VARCHAR(500)', nn: true, def: "''", comment: '备注说明' },
+      { name: 'ocr_status', type: 'VARCHAR(16)', nn: true, def: "'NONE'", comment: '解析状态：NONE / PENDING / SUCCESS / FAILED' },
+      { name: 'ocr_text', type: 'MEDIUMTEXT', nn: false, comment: '可选提取正文（仅辅助参考，非医疗确诊）' },
+      { name: 'deleted', type: 'TINYINT', nn: true, def: '0', comment: '逻辑删除' },
+      { name: 'created_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '创建时间' },
+      { name: 'updated_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP', comment: '更新时间' }
+    ],
+    indexes: [
+      { name: 'PRIMARY', type: 'PRIMARY', cols: ['id'], note: '聚簇主键' },
+      { name: 'idx_user_type_date', type: 'INDEX', cols: ['user_id', 'deleted', 'doc_type', 'visit_date'], note: '资料库类型筛选 + 就诊日期排序最左前缀索引' }
+    ]
+  },
+  {
+    name: 'health_file', cn: '鉴权附件元数据表', domain: 'library', phase: 'P0',
+    prd: 'DOC-03, DOC-04, AI-04, FBK-01', proto: '12, 34, 37',
+    pos: { x: 2158, y: 58 },
+    desc: '统一管理本地 backend/uploads/ 下的 PDF/JPG/PNG（≤10MB）文件元信息。采用 UUID storage_key 防路径穿越，严格通过 JWT 鉴权接口按 user_id 校验下载。',
+    columns: [
+      { name: 'id', type: 'BIGINT', pk: true, nn: true, ai: true, comment: '文件主键 ID' },
+      { name: 'user_id', type: 'BIGINT', fk: 'sys_user.id', nn: true, comment: '文件上传者/归属用户 ID' },
+      { name: 'doc_id', type: 'BIGINT', fk: 'health_doc.id', nn: false, comment: '所属健康资料 ID（资料库附件时填充）' },
+      { name: 'biz_type', type: 'VARCHAR(32)', nn: true, comment: '业务归属：HEALTH_DOC / CONSULT_TEMP / FEEDBACK / AVATAR' },
+      { name: 'biz_id', type: 'BIGINT', nn: false, comment: '通用业务记录 ID（如 feedback.id）' },
+      { name: 'original_name', type: 'VARCHAR(255)', nn: true, comment: '原始文件名' },
+      { name: 'storage_key', type: 'VARCHAR(255)', uk: true, nn: true, comment: '磁盘相对存储路径（UUID 命名，位于 uploads/）' },
+      { name: 'file_ext', type: 'VARCHAR(16)', nn: true, comment: '白名单扩展名：pdf / jpg / png' },
+      { name: 'mime_type', type: 'VARCHAR(64)', nn: true, comment: '真实 MIME 类型' },
+      { name: 'file_size', type: 'BIGINT', nn: true, comment: '文件大小（字节，上限 10485760）' },
+      { name: 'deleted', type: 'TINYINT', nn: true, def: '0', comment: '逻辑删除' },
+      { name: 'created_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '上传时间' }
+    ],
+    indexes: [
+      { name: 'PRIMARY', type: 'PRIMARY', cols: ['id'], note: '聚簇主键' },
+      { name: 'uk_storage_key', type: 'UNIQUE', cols: ['storage_key'], note: '存储路径唯一防覆盖' },
+      { name: 'idx_user_doc', type: 'INDEX', cols: ['user_id', 'doc_id', 'deleted'], note: '按资料 ID 批量拉取附件' },
+      { name: 'idx_biz', type: 'INDEX', cols: ['biz_type', 'biz_id'], note: '意见反馈等通用业务反查附件' }
+    ]
+  },
+
+  // ---------- 域 4：consult & RAG ----------
+  {
+    name: 'consult_session', cn: 'AI 问诊会话表', domain: 'consult', phase: 'P0',
+    prd: 'AI-01, AI-02, HLT-04', proto: '11–14, 18',
+    pos: { x: 46, y: 348 },
+    desc: '记录用户每次 AI 健康问答或症状/病历分析会话，同时支撑“历史记录”页面回看。',
+    columns: [
+      { name: 'id', type: 'BIGINT', pk: true, nn: true, ai: true, comment: '会话主键 ID' },
+      { name: 'user_id', type: 'BIGINT', fk: 'sys_user.id', nn: true, comment: '患者用户 ID' },
+      { name: 'title', type: 'VARCHAR(128)', nn: true, comment: '会话标题（首条问题摘要）' },
+      { name: 'session_type', type: 'VARCHAR(32)', nn: true, def: "'GENERAL_QA'", comment: '类型：GENERAL_QA / SYMPTOM_ANALYSIS / RECORD_ANALYSIS' },
+      { name: 'last_message_preview', type: 'VARCHAR(255)', nn: true, def: "''", comment: '末条消息摘要' },
+      { name: 'message_count', type: 'INT', nn: true, def: '0', comment: '消息条数' },
+      { name: 'last_active_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '最近活跃时间' },
+      { name: 'deleted', type: 'TINYINT', nn: true, def: '0', comment: '逻辑删除' },
+      { name: 'created_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '创建时间' },
+      { name: 'updated_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP', comment: '更新时间' }
+    ],
+    indexes: [
+      { name: 'PRIMARY', type: 'PRIMARY', cols: ['id'], note: '聚簇主键' },
+      { name: 'idx_user_active', type: 'INDEX', cols: ['user_id', 'deleted', 'last_active_at'], note: '历史问答列表按最近活跃倒序分页' }
+    ]
+  },
+  {
+    name: 'consult_message', cn: 'AI 问诊消息明细表', domain: 'consult', phase: 'P0',
+    prd: 'AI-02, AI-03, AI-05', proto: '13, 14',
+    pos: { x: 300, y: 348 },
+    desc: '按顺序保存用户提问与 AI 结构化答复。summary_card_json 保存参考要点、引用溯源、就医入口与紧急提示；严格不含伪造确诊概率。',
+    columns: [
+      { name: 'id', type: 'BIGINT', pk: true, nn: true, ai: true, comment: '消息主键 ID' },
+      { name: 'session_id', type: 'BIGINT', fk: 'consult_session.id', nn: true, comment: '所属问诊会话 ID' },
+      { name: 'user_id', type: 'BIGINT', fk: 'sys_user.id', nn: true, comment: '冗余用户 ID（强归属隔离）' },
+      { name: 'role', type: 'VARCHAR(16)', nn: true, comment: '角色：USER 用户 / ASSISTANT AI 助手' },
+      { name: 'content', type: 'TEXT', nn: true, comment: '文本消息正文' },
+      { name: 'summary_card_json', type: 'JSON', nn: false, comment: '结构化参考卡片（focusPoints/references/nextStepActions/urgentNotice）' },
+      { name: 'disclaimer', type: 'VARCHAR(255)', nn: true, def: "''", comment: '医疗免责声明文案快照' },
+      { name: 'status', type: 'VARCHAR(16)', nn: true, def: "'SUCCESS'", comment: '状态：PENDING / SUCCESS / FAILED / TIMEOUT' },
+      { name: 'ai_provider', type: 'VARCHAR(32)', nn: true, def: "''", comment: '模型提供方：mock / openai 等（内部追溯）' },
+      { name: 'latency_ms', type: 'INT', nn: false, comment: 'AI 响应耗时（毫秒）' },
+      { name: 'created_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '发送/生成时间' }
+    ],
+    indexes: [
+      { name: 'PRIMARY', type: 'PRIMARY', cols: ['id'], note: '聚簇主键' },
+      { name: 'idx_session_id', type: 'INDEX', cols: ['session_id', 'id'], note: '按会话顺序拉取聊天记录' },
+      { name: 'idx_user_created', type: 'INDEX', cols: ['user_id', 'created_at'], note: '用户问答审计与统计' }
+    ]
+  },
+  {
+    name: 'consult_message_attachment', cn: 'AI 提问引用资料映射表', domain: 'consult', phase: 'P0',
+    prd: 'AI-03, AI-04', proto: '12, 14',
+    pos: { x: 554, y: 348 },
+    desc: 'N:M 桥接表，精确记录单次 AI 提问引用了哪些健康资料库记录或临时上传附件，确保“输入可确认、结果可溯源”。',
+    columns: [
+      { name: 'id', type: 'BIGINT', pk: true, nn: true, ai: true, comment: '主键 ID' },
+      { name: 'message_id', type: 'BIGINT', fk: 'consult_message.id', nn: true, comment: '关联的用户提问消息 ID' },
+      { name: 'user_id', type: 'BIGINT', fk: 'sys_user.id', nn: true, comment: '患者用户 ID' },
+      { name: 'attach_type', type: 'VARCHAR(24)', nn: true, comment: '来源：LIBRARY_DOC 资料库 / UPLOAD_FILE 临时附件' },
+      { name: 'doc_id', type: 'BIGINT', fk: 'health_doc.id', nn: false, comment: '关联健康资料 ID' },
+      { name: 'file_id', type: 'BIGINT', fk: 'health_file.id', nn: false, comment: '关联上传文件 ID' },
+      { name: 'snapshot_title', type: 'VARCHAR(128)', nn: true, def: "''", comment: '引用时的资料/文件名称快照' },
+      { name: 'created_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '创建时间' }
+    ],
+    indexes: [
+      { name: 'PRIMARY', type: 'PRIMARY', cols: ['id'], note: '聚簇主键' },
+      { name: 'idx_message_id', type: 'INDEX', cols: ['message_id'], note: '按消息展示引用资料卡片' },
+      { name: 'idx_doc_id', type: 'INDEX', cols: ['doc_id'], note: '反查资料被哪些问答引用' },
+      { name: 'idx_file_id', type: 'INDEX', cols: ['file_id'], note: '反查临时附件关联消息' }
+    ]
+  },
+  {
+    name: 'rag_knowledge_doc', cn: 'RAG 医学知识库文档表', domain: 'consult', phase: 'P0',
+    prd: '6.1 内容审校 + RAG', proto: 'admin/ 知识库管理',
+    pos: { x: 808, y: 348 },
+    desc: '管理端上传的医学科普/指南/药品文档元数据、审核版本号及 Milvus 向量入库状态。其主键 id 直接作为 Milvus Chunk 的 doc_id。',
+    columns: [
+      { name: 'id', type: 'BIGINT', pk: true, nn: true, ai: true, comment: '知识文档主键 ID（映射 Milvus doc_id）' },
+      { name: 'title', type: 'VARCHAR(200)', nn: true, comment: '文档标题' },
+      { name: 'category', type: 'VARCHAR(64)', nn: true, comment: '医学分类（内科/慢病/用药安全/急诊提示）' },
+      { name: 'source', type: 'VARCHAR(128)', nn: true, def: "''", comment: '权威出处/参考指南' },
+      { name: 'version', type: 'VARCHAR(32)', nn: true, def: "'v1.0'", comment: '内容版本号' },
+      { name: 'file_name', type: 'VARCHAR(255)', nn: true, comment: '原始文档名' },
+      { name: 'storage_key', type: 'VARCHAR(255)', uk: true, nn: true, comment: '本地存储路径（pdf/txt/md）' },
+      { name: 'file_ext', type: 'VARCHAR(16)', nn: true, comment: '文件格式：pdf / txt / md' },
+      { name: 'chunk_count', type: 'INT', nn: true, def: '0', comment: 'Milvus 切片总数' },
+      { name: 'index_status', type: 'VARCHAR(20)', nn: true, def: "'PENDING'", comment: '向量状态：PENDING / INDEXING / INDEXED / FAILED' },
+      { name: 'error_msg', type: 'VARCHAR(500)', nn: true, def: "''", comment: '入库失败原因' },
+      { name: 'review_status', type: 'VARCHAR(20)', nn: true, def: "'DRAFT'", comment: '审校状态：DRAFT / APPROVED / ARCHIVED' },
+      { name: 'reviewer_id', type: 'BIGINT', fk: 'sys_admin.id', nn: false, comment: '内容审核人 ID' },
+      { name: 'effective_at', type: 'DATETIME', nn: false, comment: '生效时间' },
+      { name: 'created_by', type: 'BIGINT', fk: 'sys_admin.id', nn: true, comment: '上传管理员 ID' },
+      { name: 'deleted', type: 'TINYINT', nn: true, def: '0', comment: '逻辑删除' },
+      { name: 'created_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '创建时间' },
+      { name: 'updated_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP', comment: '更新时间' }
+    ],
+    indexes: [
+      { name: 'PRIMARY', type: 'PRIMARY', cols: ['id'], note: '聚簇主键（同步至 Milvus doc_id）' },
+      { name: 'uk_storage_key', type: 'UNIQUE', cols: ['storage_key'], note: '知识库文件路径唯一' },
+      { name: 'idx_cat_status', type: 'INDEX', cols: ['deleted', 'category', 'index_status'], note: '管理端分类与索引状态筛选' }
+    ]
+  },
+  {
+    name: 'daily_health_tip', cn: '每日小常识与推荐提问表', domain: 'consult', phase: 'P0',
+    prd: 'AI-01 + 管理端运营', proto: '11',
+    pos: { x: 1062, y: 348 },
+    desc: '承载问一问首页的“每日药物小常识”卡片与“常见推荐提问”列表，由后台统一审核上架，过期或禁用项不下发。',
+    columns: [
+      { name: 'id', type: 'BIGINT', pk: true, nn: true, ai: true, comment: '主键 ID' },
+      { name: 'tip_type', type: 'VARCHAR(24)', nn: true, comment: '类型：DAILY_TIP 每日小常识 / QUICK_PROMPT 推荐提问' },
+      { name: 'title', type: 'VARCHAR(128)', nn: true, comment: '标题或推荐提问文案' },
+      { name: 'content', type: 'TEXT', nn: true, comment: '常识正文内容' },
+      { name: 'source', type: 'VARCHAR(128)', nn: true, def: "''", comment: '内容出处' },
+      { name: 'publish_date', type: 'DATE', nn: false, comment: '指定展示日期（每日小常识用）' },
+      { name: 'sort_order', type: 'INT', nn: true, def: '0', comment: '展示排序（越小越靠前）' },
+      { name: 'status', type: 'VARCHAR(16)', nn: true, def: "'ENABLED'", comment: '状态：ENABLED 启用 / DISABLED 停用' },
+      { name: 'created_by', type: 'BIGINT', fk: 'sys_admin.id', nn: true, comment: '维护管理员 ID' },
+      { name: 'created_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '创建时间' },
+      { name: 'updated_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP', comment: '更新时间' }
+    ],
+    indexes: [
+      { name: 'PRIMARY', type: 'PRIMARY', cols: ['id'], note: '聚簇主键' },
+      { name: 'idx_type_status_date', type: 'INDEX', cols: ['tip_type', 'status', 'publish_date', 'sort_order'], note: '首页极速拉取当日小常识与推荐问' }
+    ]
+  },
+
+  // ---------- 域 5：health ----------
+  {
+    name: 'health_warning_rule', cn: '健康预警规则配置表', domain: 'health', phase: 'P1',
+    prd: 'HLT-03, HLT-05', proto: '15, 16, admin/',
+    pos: { x: 1626, y: 348 },
+    desc: '由后台经医疗内容审核后配置的预警阈值、风险级别与提示文案模板，带版本号与生效时间留档。',
+    columns: [
+      { name: 'id', type: 'BIGINT', pk: true, nn: true, ai: true, comment: '规则主键 ID' },
+      { name: 'rule_code', type: 'VARCHAR(64)', uk: true, nn: true, comment: '规则唯一编码（如 BP_HIGH_STAGE1）' },
+      { name: 'metric_type', type: 'VARCHAR(32)', nn: true, comment: '指标类型：BLOOD_PRESSURE / HEART_RATE / BLOOD_GLUCOSE / BLOOD_OXYGEN' },
+      { name: 'risk_level', type: 'VARCHAR(16)', nn: true, comment: '风险级别：LOW / MEDIUM / HIGH' },
+      { name: 'condition_expr', type: 'JSON', nn: true, comment: '阈值条件表达式（JSON）' },
+      { name: 'title_template', type: 'VARCHAR(128)', nn: true, comment: '预警标题模板' },
+      { name: 'advice_template', type: 'TEXT', nn: true, comment: '经审核的健康提示与就医建议模板' },
+      { name: 'version', type: 'VARCHAR(32)', nn: true, def: "'v1.0'", comment: '规则版本号' },
+      { name: 'status', type: 'VARCHAR(16)', nn: true, def: "'ENABLED'", comment: '状态：ENABLED / DISABLED' },
+      { name: 'reviewed_by', type: 'BIGINT', fk: 'sys_admin.id', nn: false, comment: '审核管理员 ID' },
+      { name: 'effective_at', type: 'DATETIME', nn: false, comment: '生效时间' },
+      { name: 'created_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '创建时间' },
+      { name: 'updated_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP', comment: '更新时间' }
+    ],
+    indexes: [
+      { name: 'PRIMARY', type: 'PRIMARY', cols: ['id'], note: '聚簇主键' },
+      { name: 'uk_rule_code', type: 'UNIQUE', cols: ['rule_code'], note: '规则编码唯一' },
+      { name: 'idx_metric_status', type: 'INDEX', cols: ['metric_type', 'status'], note: '指标写入时快速匹配启用规则' }
+    ]
+  },
+  {
+    name: 'health_metric_record', cn: '健康指标测量记录表', domain: 'health', phase: 'P1',
+    prd: 'HLT-01, HLT-02', proto: '16, 17',
+    pos: { x: 1882, y: 348 },
+    desc: '保存用户血压（主值收缩压/副值舒张压）、心率、血糖、血氧等时序测量值，支持来源追溯与 uCharts 趋势渲染，不伪造缺失点。',
+    columns: [
+      { name: 'id', type: 'BIGINT', pk: true, nn: true, ai: true, comment: '记录主键 ID' },
+      { name: 'user_id', type: 'BIGINT', fk: 'sys_user.id', nn: true, comment: '患者用户 ID' },
+      { name: 'device_id', type: 'BIGINT', fk: 'user_device.id', nn: false, comment: '来源设备 ID（手动录入可空）' },
+      { name: 'metric_type', type: 'VARCHAR(32)', nn: true, comment: '指标：BLOOD_PRESSURE / HEART_RATE / BLOOD_GLUCOSE / BLOOD_OXYGEN / WEIGHT' },
+      { name: 'value_primary', type: 'DECIMAL(8,2)', nn: true, comment: '主测量值（如收缩压 128.00 / 心率 74.00）' },
+      { name: 'value_secondary', type: 'DECIMAL(8,2)', nn: false, comment: '副测量值（如舒张压 82.00，单值指标可空）' },
+      { name: 'unit', type: 'VARCHAR(16)', nn: true, comment: '计量单位（mmHg / bpm / mmol/L / %）' },
+      { name: 'source_type', type: 'VARCHAR(24)', nn: true, comment: '数据来源：DEVICE_SYNC / MANUAL / SIMULATED' },
+      { name: 'measured_at', type: 'DATETIME', nn: true, comment: '实际测量时间' },
+      { name: 'synced_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '同步入库时间' },
+      { name: 'created_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '创建时间' }
+    ],
+    indexes: [
+      { name: 'PRIMARY', type: 'PRIMARY', cols: ['id'], note: '聚簇主键' },
+      { name: 'idx_user_metric_time', type: 'INDEX', cols: ['user_id', 'metric_type', 'measured_at'], note: '趋势图时间区间查询 + 最新实时指标查询' },
+      { name: 'idx_device_time', type: 'INDEX', cols: ['device_id', 'measured_at'], note: '按设备追溯历史同步数据' }
+    ]
+  },
+  {
+    name: 'health_warning_record', cn: '用户健康预警记录表', domain: 'health', phase: 'P1',
+    prd: 'HLT-03', proto: '15, 16',
+    pos: { x: 2138, y: 348 },
+    desc: '当指标命中启用中的预警规则时生成，完整记录触发指标快照、规则版本、风险等级及用户已读状态。',
+    columns: [
+      { name: 'id', type: 'BIGINT', pk: true, nn: true, ai: true, comment: '预警主键 ID' },
+      { name: 'user_id', type: 'BIGINT', fk: 'sys_user.id', nn: true, comment: '患者用户 ID' },
+      { name: 'rule_id', type: 'BIGINT', fk: 'health_warning_rule.id', nn: true, comment: '命中的预警规则 ID' },
+      { name: 'metric_record_id', type: 'BIGINT', fk: 'health_metric_record.id', nn: false, comment: '触发本次预警的指标记录 ID' },
+      { name: 'metric_type', type: 'VARCHAR(32)', nn: true, comment: '指标类型快照' },
+      { name: 'risk_level', type: 'VARCHAR(16)', nn: true, comment: '风险级别：LOW / MEDIUM / HIGH' },
+      { name: 'title', type: 'VARCHAR(128)', nn: true, comment: '预警标题' },
+      { name: 'detail_text', type: 'TEXT', nn: true, comment: '预警详情与建议文案' },
+      { name: 'trigger_value', type: 'VARCHAR(64)', nn: true, comment: '触发数值展示（如 146/94 mmHg）' },
+      { name: 'read_status', type: 'VARCHAR(16)', nn: true, def: "'UNREAD'", comment: '阅读态：UNREAD 未读 / READ 已读' },
+      { name: 'triggered_at', type: 'DATETIME', nn: true, comment: '预警触发时间' },
+      { name: 'created_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '创建时间' }
+    ],
+    indexes: [
+      { name: 'PRIMARY', type: 'PRIMARY', cols: ['id'], note: '聚簇主键' },
+      { name: 'idx_user_triggered', type: 'INDEX', cols: ['user_id', 'triggered_at'], note: '用户预警列表倒序展示' },
+      { name: 'idx_user_read', type: 'INDEX', cols: ['user_id', 'read_status'], note: '统计首页未读预警数' }
+    ]
+  },
+
+  // ---------- 域 6：medication ----------
+  {
+    name: 'medication_plan', cn: '用户用药计划表', domain: 'medication', phase: 'P1',
+    prd: 'MED-01, MED-02, MED-03, MED-04', proto: '40–44',
+    pos: { x: 46, y: 668 },
+    desc: '维护用户手动录入的药品、剂量、每日/每周/每月/自定义频率、服用时间数组及微信订阅消息授权态（不自动构成处方）。',
+    columns: [
+      { name: 'id', type: 'BIGINT', pk: true, nn: true, ai: true, comment: '用药计划主键 ID' },
+      { name: 'user_id', type: 'BIGINT', fk: 'sys_user.id', nn: true, comment: '患者用户 ID' },
+      { name: 'drug_name', type: 'VARCHAR(100)', nn: true, comment: '药品名称' },
+      { name: 'dosage', type: 'VARCHAR(64)', nn: true, comment: '单次剂量（如 1片 / 5mg）' },
+      { name: 'start_date', type: 'DATE', nn: true, comment: '开始服用日期' },
+      { name: 'end_date', type: 'DATE', nn: false, comment: '结束日期（空表示长期）' },
+      { name: 'freq_type', type: 'VARCHAR(16)', nn: true, comment: '频率类型：DAILY / WEEKLY / MONTHLY / CUSTOM' },
+      { name: 'freq_interval', type: 'INT', nn: true, def: '1', comment: '周期步长（正整数，如每 2 天）' },
+      { name: 'freq_unit', type: 'VARCHAR(16)', nn: true, def: "'DAY'", comment: '周期单位：DAY / WEEK / MONTH' },
+      { name: 'remind_times_json', type: 'JSON', nn: true, comment: '提醒时间列表（如 ["08:00","20:00"]）' },
+      { name: 'remark', type: 'VARCHAR(255)', nn: true, def: "''", comment: '服药备注（如 饭后半小时）' },
+      { name: 'remind_enabled', type: 'TINYINT', nn: true, def: '1', comment: '提醒总开关：1 开启 / 0 关闭' },
+      { name: 'wx_subscribe_status', type: 'VARCHAR(20)', nn: true, def: "'NOT_ASKED'", comment: '微信订阅授权：NOT_ASKED / ACCEPTED / REJECTED / UNAVAILABLE' },
+      { name: 'status', type: 'VARCHAR(16)', nn: true, def: "'ACTIVE'", comment: '计划状态：ACTIVE 当前用药 / EXPIRED 已过期 / STOPPED 已停用' },
+      { name: 'deleted', type: 'TINYINT', nn: true, def: '0', comment: '逻辑删除' },
+      { name: 'created_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '创建时间' },
+      { name: 'updated_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP', comment: '更新时间' }
+    ],
+    indexes: [
+      { name: 'PRIMARY', type: 'PRIMARY', cols: ['id'], note: '聚簇主键' },
+      { name: 'idx_user_status', type: 'INDEX', cols: ['user_id', 'deleted', 'status', 'start_date'], note: '区分当前用药与已过期用药列表' },
+      { name: 'idx_remind_scan', type: 'INDEX', cols: ['deleted', 'status', 'remind_enabled'], note: '供 @Scheduled 定时扫描启用中的用药计划' }
+    ]
+  },
+  {
+    name: 'medication_remind_log', cn: '用药提醒发送日志表', domain: 'medication', phase: 'P1',
+    prd: 'MED-03, NFR-05', proto: '44',
+    pos: { x: 300, y: 668 },
+    desc: '记录每次定时任务触发的用药提醒发送结果，通过 (plan_id, scheduled_date, scheduled_time) 唯一索引保证绝对幂等，不重复骚扰用户。',
+    columns: [
+      { name: 'id', type: 'BIGINT', pk: true, nn: true, ai: true, comment: '日志主键 ID' },
+      { name: 'plan_id', type: 'BIGINT', fk: 'medication_plan.id', nn: true, comment: '所属用药计划 ID' },
+      { name: 'user_id', type: 'BIGINT', fk: 'sys_user.id', nn: true, comment: '患者用户 ID' },
+      { name: 'scheduled_date', type: 'DATE', nn: true, comment: '计划提醒日期' },
+      { name: 'scheduled_time', type: 'VARCHAR(8)', nn: true, comment: '计划提醒时分（HH:mm）' },
+      { name: 'channel', type: 'VARCHAR(24)', nn: true, def: "'WX_SUBSCRIBE'", comment: '通道：WX_SUBSCRIBE / IN_APP_MOCK' },
+      { name: 'send_status', type: 'VARCHAR(16)', nn: true, def: "'PENDING'", comment: '状态：PENDING / SENT / FAILED / SKIPPED' },
+      { name: 'fail_reason', type: 'VARCHAR(255)', nn: true, def: "''", comment: '失败或跳过原因' },
+      { name: 'sent_at', type: 'DATETIME', nn: false, comment: '实际发送时间' },
+      { name: 'created_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '创建时间' }
+    ],
+    indexes: [
+      { name: 'PRIMARY', type: 'PRIMARY', cols: ['id'], note: '聚簇主键' },
+      { name: 'uk_plan_slot', type: 'UNIQUE', cols: ['plan_id', 'scheduled_date', 'scheduled_time'], note: '核心定时任务防重发幂等唯一键' },
+      { name: 'idx_user_date', type: 'INDEX', cols: ['user_id', 'scheduled_date'], note: '按用户回查提醒历史' }
+    ]
+  },
+
+  // ---------- 域 7：device ----------
+  {
+    name: 'device_catalog', cn: '兼容智能设备目录表', domain: 'device', phase: 'P1',
+    prd: 'DEV-01, DEV-04', proto: '47, 48',
+    pos: { x: 606, y: 668 },
+    desc: '维护平台兼容的血压计、血糖仪、血氧仪、智能手表等型号目录与配对指引，供添加设备搜索与分类浏览。',
+    columns: [
+      { name: 'id', type: 'BIGINT', pk: true, nn: true, ai: true, comment: '目录主键 ID' },
+      { name: 'category', type: 'VARCHAR(32)', nn: true, comment: '类别：BLOOD_PRESSURE / GLUCOMETER / OXIMETER / SMART_WATCH / SCALE' },
+      { name: 'brand', type: 'VARCHAR(64)', nn: true, comment: '品牌名称' },
+      { name: 'model_name', type: 'VARCHAR(100)', nn: true, comment: '设备型号名称' },
+      { name: 'icon_url', type: 'VARCHAR(255)', nn: true, def: "''", comment: '设备图标地址' },
+      { name: 'supported_metrics_json', type: 'JSON', nn: true, comment: '支持采集的指标列表（JSON 数组）' },
+      { name: 'connect_guide', type: 'TEXT', nn: false, comment: '蓝牙配对与连接帮助说明' },
+      { name: 'status', type: 'VARCHAR(16)', nn: true, def: "'ENABLED'", comment: '状态：ENABLED / DISABLED' },
+      { name: 'created_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '创建时间' },
+      { name: 'updated_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP', comment: '更新时间' }
+    ],
+    indexes: [
+      { name: 'PRIMARY', type: 'PRIMARY', cols: ['id'], note: '聚簇主键' },
+      { name: 'idx_category_status', type: 'INDEX', cols: ['category', 'status'], note: '按设备类别筛选展示' }
+    ]
+  },
+  {
+    name: 'user_device', cn: '用户已绑定设备表', domain: 'device', phase: 'P1',
+    prd: 'DEV-02, DEV-03', proto: '45, 46',
+    pos: { x: 860, y: 668 },
+    desc: '记录用户绑定的监测设备连接状态、自定义别名与最近同步时间；删除设备时采用逻辑删除，保障历史测量数据可按策略追溯。',
+    columns: [
+      { name: 'id', type: 'BIGINT', pk: true, nn: true, ai: true, comment: '用户设备主键 ID' },
+      { name: 'user_id', type: 'BIGINT', fk: 'sys_user.id', nn: true, comment: '患者用户 ID' },
+      { name: 'catalog_id', type: 'BIGINT', fk: 'device_catalog.id', nn: true, comment: '关联兼容设备目录 ID' },
+      { name: 'device_sn', type: 'VARCHAR(64)', nn: true, comment: '设备唯一序列号或模拟蓝牙 MAC' },
+      { name: 'alias_name', type: 'VARCHAR(64)', nn: true, comment: '用户自定义设备名称' },
+      { name: 'connect_status', type: 'VARCHAR(20)', nn: true, def: "'DISCONNECTED'", comment: '状态：DISCONNECTED / CONNECTING / CONNECTED / FAILED' },
+      { name: 'last_sync_at', type: 'DATETIME', nn: false, comment: '最近一次同步成功时间' },
+      { name: 'deleted', type: 'TINYINT', nn: true, def: '0', comment: '逻辑删除' },
+      { name: 'created_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '绑定时间' },
+      { name: 'updated_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP', comment: '更新时间' }
+    ],
+    indexes: [
+      { name: 'PRIMARY', type: 'PRIMARY', cols: ['id'], note: '聚簇主键' },
+      { name: 'idx_user_deleted', type: 'INDEX', cols: ['user_id', 'deleted', 'updated_at'], note: '拉取用户已绑定设备列表' },
+      { name: 'idx_user_sn', type: 'INDEX', cols: ['user_id', 'device_sn', 'deleted'], note: '防止同一用户重复绑定同台活跃设备' }
+    ]
+  },
+
+  // ---------- 域 8：expert & hospital ----------
+  {
+    name: 'expert_profile', cn: '在线专家资料表', domain: 'expert', phase: 'P1',
+    prd: 'EXP-01, EXP-02, EXP-03', proto: '49–52, 56, admin/',
+    pos: { x: 1166, y: 668 },
+    desc: '后台审核维护的在线专家库，支持省市、科室筛选及综合/评分/问诊量排序；默认开放文字咨询，语音/视频按开关配置。',
+    columns: [
+      { name: 'id', type: 'BIGINT', pk: true, nn: true, ai: true, comment: '专家主键 ID' },
+      { name: 'name', type: 'VARCHAR(64)', nn: true, comment: '专家姓名' },
+      { name: 'avatar_url', type: 'VARCHAR(255)', nn: true, def: "''", comment: '专家头像' },
+      { name: 'title', type: 'VARCHAR(64)', nn: true, comment: '职称（主任医师/副主任医师等）' },
+      { name: 'department', type: 'VARCHAR(64)', nn: true, comment: '所属科室' },
+      { name: 'hospital_name', type: 'VARCHAR(128)', nn: true, comment: '执业医院名称' },
+      { name: 'province', type: 'VARCHAR(32)', nn: true, comment: '所在省份' },
+      { name: 'city', type: 'VARCHAR(32)', nn: true, comment: '所在城市' },
+      { name: 'rating', type: 'DECIMAL(3,2)', nn: true, def: '5.00', comment: '综合评分（0.00~5.00）' },
+      { name: 'consult_count', type: 'INT', nn: true, def: '0', comment: '累计问诊量' },
+      { name: 'specialty_tags_json', type: 'JSON', nn: true, comment: '擅长领域标签数组' },
+      { name: 'bio', type: 'TEXT', nn: false, comment: '专家履历与个人简介' },
+      { name: 'text_consult_points', type: 'INT', nn: true, def: '10', comment: '文字咨询每次消耗积分' },
+      { name: 'voice_enabled', type: 'TINYINT', nn: true, def: '0', comment: '是否开放语音咨询（P2）' },
+      { name: 'video_enabled', type: 'TINYINT', nn: true, def: '0', comment: '是否开放视频咨询（P2）' },
+      { name: 'status', type: 'VARCHAR(16)', nn: true, def: "'ONLINE'", comment: '状态：ONLINE / OFFLINE / DISABLED' },
+      { name: 'deleted', type: 'TINYINT', nn: true, def: '0', comment: '逻辑删除' },
+      { name: 'created_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '创建时间' },
+      { name: 'updated_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP', comment: '更新时间' }
+    ],
+    indexes: [
+      { name: 'PRIMARY', type: 'PRIMARY', cols: ['id'], note: '聚簇主键' },
+      { name: 'idx_filter', type: 'INDEX', cols: ['deleted', 'status', 'province', 'city', 'department'], note: '覆盖省市+科室组合筛选' },
+      { name: 'idx_sort_rating', type: 'INDEX', cols: ['deleted', 'status', 'rating'], note: '按评分排序' },
+      { name: 'idx_sort_count', type: 'INDEX', cols: ['deleted', 'status', 'consult_count'], note: '按问诊量排序' }
+    ]
+  },
+  {
+    name: 'expert_consult_order', cn: '专家咨询会话订单表', domain: 'expert', phase: 'P1',
+    prd: 'EXP-03, EXP-04', proto: '53, 54',
+    pos: { x: 1420, y: 668 },
+    desc: '用户确认消耗积分后创建的专家咨询会话订单，通过 ledger_id 与权威积分账本一一绑定，扣分失败绝不创建会话。',
+    columns: [
+      { name: 'id', type: 'BIGINT', pk: true, nn: true, ai: true, comment: '订单主键 ID' },
+      { name: 'order_no', type: 'VARCHAR(32)', uk: true, nn: true, comment: '咨询业务单号' },
+      { name: 'user_id', type: 'BIGINT', fk: 'sys_user.id', nn: true, comment: '患者用户 ID' },
+      { name: 'expert_id', type: 'BIGINT', fk: 'expert_profile.id', nn: true, comment: '咨询专家 ID' },
+      { name: 'consult_type', type: 'VARCHAR(16)', nn: true, def: "'TEXT'", comment: '形式：TEXT 文字 / VOICE 语音 / VIDEO 视频' },
+      { name: 'points_cost', type: 'INT', nn: true, comment: '本次消耗积分数' },
+      { name: 'ledger_id', type: 'BIGINT', fk: 'points_ledger.id', nn: false, comment: '关联积分扣减流水 ID' },
+      { name: 'status', type: 'VARCHAR(16)', nn: true, def: "'ACTIVE'", comment: '会话状态：ACTIVE 进行中 / COMPLETED 已结束 / CANCELLED 已取消' },
+      { name: 'started_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '开始时间' },
+      { name: 'ended_at', type: 'DATETIME', nn: false, comment: '结束时间' },
+      { name: 'created_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '创建时间' },
+      { name: 'updated_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP', comment: '更新时间' }
+    ],
+    indexes: [
+      { name: 'PRIMARY', type: 'PRIMARY', cols: ['id'], note: '聚簇主键' },
+      { name: 'uk_order_no', type: 'UNIQUE', cols: ['order_no'], note: '业务单号唯一' },
+      { name: 'idx_user_created', type: 'INDEX', cols: ['user_id', 'created_at'], note: '用户历史专家咨询列表' },
+      { name: 'idx_expert_status', type: 'INDEX', cols: ['expert_id', 'status'], note: '专家侧活跃会话查询' }
+    ]
+  },
+  {
+    name: 'expert_consult_message', cn: '专家咨询对话消息表', domain: 'expert', phase: 'P1',
+    prd: 'EXP-04', proto: '53',
+    pos: { x: 1674, y: 668 },
+    desc: '持久化用户与在线专家（含本地模拟专家回复）的文字/图片对话流，支持断网恢复与记录回看。',
+    columns: [
+      { name: 'id', type: 'BIGINT', pk: true, nn: true, ai: true, comment: '消息主键 ID' },
+      { name: 'order_id', type: 'BIGINT', fk: 'expert_consult_order.id', nn: true, comment: '所属专家咨询订单 ID' },
+      { name: 'sender_role', type: 'VARCHAR(16)', nn: true, comment: '发送方：USER / EXPERT / SYSTEM' },
+      { name: 'msg_type', type: 'VARCHAR(16)', nn: true, def: "'TEXT'", comment: '消息类型：TEXT / IMAGE' },
+      { name: 'content', type: 'TEXT', nn: true, comment: '消息内容或图片文件 ID' },
+      { name: 'send_status', type: 'VARCHAR(16)', nn: true, def: "'SENT'", comment: '发送状态：SENT / FAILED' },
+      { name: 'created_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '发送时间' }
+    ],
+    indexes: [
+      { name: 'PRIMARY', type: 'PRIMARY', cols: ['id'], note: '聚簇主键' },
+      { name: 'idx_order_id', type: 'INDEX', cols: ['order_id', 'id'], note: '按订单顺序拉取对话记录' }
+    ]
+  },
+  {
+    name: 'hospital_info', cn: '附近医院信息表', domain: 'expert', phase: 'P1',
+    prd: 'EXP-05, EXP-06', proto: '57, admin/',
+    pos: { x: 1928, y: 668 },
+    desc: '本地预置并由管理端维护的医院基础数据（含经纬度、电话、营业时间与预留挂号链接），支持距离计算与后续无缝替换地图服务。',
+    columns: [
+      { name: 'id', type: 'BIGINT', pk: true, nn: true, ai: true, comment: '医院主键 ID' },
+      { name: 'name', type: 'VARCHAR(128)', nn: true, comment: '医院名称' },
+      { name: 'level_tag', type: 'VARCHAR(32)', nn: true, def: "''", comment: '等级标签（如 三甲）' },
+      { name: 'province', type: 'VARCHAR(32)', nn: true, comment: '省份' },
+      { name: 'city', type: 'VARCHAR(32)', nn: true, comment: '城市' },
+      { name: 'address', type: 'VARCHAR(255)', nn: true, comment: '详细地址' },
+      { name: 'phone', type: 'VARCHAR(32)', nn: true, def: "''", comment: '联系电话' },
+      { name: 'business_hours', type: 'VARCHAR(128)', nn: true, def: "''", comment: '门诊/营业时间' },
+      { name: 'latitude', type: 'DECIMAL(10,6)', nn: true, comment: '纬度（GCJ-02）' },
+      { name: 'longitude', type: 'DECIMAL(10,6)', nn: true, comment: '经度（GCJ-02）' },
+      { name: 'booking_url', type: 'VARCHAR(255)', nn: true, def: "''", comment: '第三方挂号跳转链接（P2 预留）' },
+      { name: 'status', type: 'VARCHAR(16)', nn: true, def: "'ENABLED'", comment: '状态：ENABLED / DISABLED' },
+      { name: 'created_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '创建时间' },
+      { name: 'updated_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP', comment: '更新时间' }
+    ],
+    indexes: [
+      { name: 'PRIMARY', type: 'PRIMARY', cols: ['id'], note: '聚簇主键' },
+      { name: 'idx_city_status', type: 'INDEX', cols: ['city', 'status'], note: '按城市筛选可用医院' },
+      { name: 'idx_geo', type: 'INDEX', cols: ['latitude', 'longitude'], note: '配合矩形边界框筛选附近医院' }
+    ]
+  },
+
+  // ---------- 域 9：commercial ----------
+  {
+    name: 'subscription_plan', cn: '订阅会员方案表', domain: 'commercial', phase: 'P2',
+    prd: 'SUB-01', proto: '20, 21',
+    pos: { x: 46, y: 978 },
+    desc: '配置会员价格、周期与权益说明；连续包月方案统一强约束为每月赠送 300 积分（严禁旧版 200 积分口径）。',
+    columns: [
+      { name: 'id', type: 'BIGINT', pk: true, nn: true, ai: true, comment: '方案主键 ID' },
+      { name: 'plan_code', type: 'VARCHAR(32)', uk: true, nn: true, comment: '方案编码（如 MONTHLY_VIP_300）' },
+      { name: 'plan_name', type: 'VARCHAR(64)', nn: true, comment: '方案名称（如 连续包月会员）' },
+      { name: 'price_amount', type: 'DECIMAL(10,2)', nn: true, comment: '价格（元，如 19.90）' },
+      { name: 'duration_days', type: 'INT', nn: true, def: '30', comment: '有效天数（月度 30 天）' },
+      { name: 'monthly_points_grant', type: 'INT', nn: true, def: '300', comment: '每月赠送积分（统一 300 积分）' },
+      { name: 'auto_renew', type: 'TINYINT', nn: true, def: '1', comment: '是否连续订阅：1 是 / 0 否' },
+      { name: 'benefits_json', type: 'JSON', nn: true, comment: '权益列表文案（JSON 数组）' },
+      { name: 'status', type: 'VARCHAR(16)', nn: true, def: "'ENABLED'", comment: '状态：ENABLED / DISABLED' },
+      { name: 'created_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '创建时间' },
+      { name: 'updated_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP', comment: '更新时间' }
+    ],
+    indexes: [
+      { name: 'PRIMARY', type: 'PRIMARY', cols: ['id'], note: '聚簇主键' },
+      { name: 'uk_plan_code', type: 'UNIQUE', cols: ['plan_code'], note: '方案编码唯一' }
+    ]
+  },
+  {
+    name: 'user_subscription', cn: '用户订阅订单表', domain: 'commercial', phase: 'P2',
+    prd: 'SUB-01, SUB-03', proto: '19, 20, 21',
+    pos: { x: 300, y: 978 },
+    desc: '记录用户开通订阅的支付回执、有效期与续费/取消态，支持恢复购买核验，支付成功后同步向 points_ledger 发放 300 积分。',
+    columns: [
+      { name: 'id', type: 'BIGINT', pk: true, nn: true, ai: true, comment: '订阅记录主键 ID' },
+      { name: 'sub_no', type: 'VARCHAR(32)', uk: true, nn: true, comment: '订阅单号' },
+      { name: 'user_id', type: 'BIGINT', fk: 'sys_user.id', nn: true, comment: '患者用户 ID' },
+      { name: 'plan_id', type: 'BIGINT', fk: 'subscription_plan.id', nn: true, comment: '订阅方案 ID' },
+      { name: 'pay_amount', type: 'DECIMAL(10,2)', nn: true, comment: '实付金额（元）' },
+      { name: 'pay_channel', type: 'VARCHAR(24)', nn: true, def: "'MOCK_PAY'", comment: '支付渠道：MOCK_PAY / WECHAT_PAY' },
+      { name: 'pay_status', type: 'VARCHAR(16)', nn: true, def: "'PENDING'", comment: '支付态：PENDING / PAID / CANCELLED / REFUNDED' },
+      { name: 'status', type: 'VARCHAR(16)', nn: true, def: "'ACTIVE'", comment: '权益态：ACTIVE 生效中 / EXPIRED 已过期 / CANCELLED 已取消' },
+      { name: 'start_at', type: 'DATETIME', nn: false, comment: '权益生效时间' },
+      { name: 'expire_at', type: 'DATETIME', nn: false, comment: '权益到期时间' },
+      { name: 'paid_at', type: 'DATETIME', nn: false, comment: '支付确认时间' },
+      { name: 'created_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '创建时间' },
+      { name: 'updated_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP', comment: '更新时间' }
+    ],
+    indexes: [
+      { name: 'PRIMARY', type: 'PRIMARY', cols: ['id'], note: '聚簇主键' },
+      { name: 'uk_sub_no', type: 'UNIQUE', cols: ['sub_no'], note: '订阅单号唯一防重' },
+      { name: 'idx_user_status_expire', type: 'INDEX', cols: ['user_id', 'status', 'expire_at'], note: '快速判断当前会员是否生效' }
+    ]
+  },
+  {
+    name: 'points_ledger', cn: '权威积分流水账本表', domain: 'commercial', phase: 'P2',
+    prd: 'SUB-02, EXP-03', proto: '54, 55',
+    pos: { x: 554, y: 978 },
+    desc: '所有积分发放（每月 300 积分）、专家咨询扣减、退款与过期均由本表作为唯一权威账本，凭 idempotency_key 防重复提交重复扣分。',
+    columns: [
+      { name: 'id', type: 'BIGINT', pk: true, nn: true, ai: true, comment: '流水主键 ID' },
+      { name: 'user_id', type: 'BIGINT', fk: 'sys_user.id', nn: true, comment: '患者用户 ID' },
+      { name: 'change_type', type: 'VARCHAR(24)', nn: true, comment: '变动类型：SUB_GRANT / EXPERT_CONSUME / EXPERT_REFUND / ADMIN_ADJUST / EXPIRE' },
+      { name: 'points_delta', type: 'INT', nn: true, comment: '变动积分值（发放为正，如 +300；扣减为负，如 -10）' },
+      { name: 'balance_after', type: 'INT', nn: true, comment: '本次变动后的结余积分' },
+      { name: 'biz_type', type: 'VARCHAR(24)', nn: true, comment: '关联业务：SUBSCRIPTION / EXPERT_CONSULT / ADMIN' },
+      { name: 'biz_id', type: 'BIGINT', nn: false, comment: '关联业务记录 ID（如 user_subscription.id）' },
+      { name: 'idempotency_key', type: 'VARCHAR(64)', uk: true, nn: true, comment: '全局幂等键（防重复扣分/重复发分）' },
+      { name: 'remark', type: 'VARCHAR(255)', nn: true, def: "''", comment: '流水摘要说明' },
+      { name: 'created_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '发生时间' }
+    ],
+    indexes: [
+      { name: 'PRIMARY', type: 'PRIMARY', cols: ['id'], note: '聚簇主键' },
+      { name: 'uk_idempotency_key', type: 'UNIQUE', cols: ['idempotency_key'], note: '核心防重复扣分/发分幂等唯一键' },
+      { name: 'idx_user_created', type: 'INDEX', cols: ['user_id', 'created_at'], note: '用户积分明细页倒序分页' }
+    ]
+  },
+  {
+    name: 'user_feedback', cn: '用户意见反馈表', domain: 'commercial', phase: 'P2',
+    prd: 'FBK-01', proto: '34, admin/',
+    pos: { x: 808, y: 978 },
+    desc: '承接用户提交的文本建议与故障反馈，关联图片通过 health_file（biz_type=FEEDBACK, biz_id=feedback.id）鉴权管理，支持后台处理回复。',
+    columns: [
+      { name: 'id', type: 'BIGINT', pk: true, nn: true, ai: true, comment: '反馈主键 ID' },
+      { name: 'user_id', type: 'BIGINT', fk: 'sys_user.id', nn: true, comment: '反馈提交用户 ID' },
+      { name: 'content', type: 'TEXT', nn: true, comment: '反馈正文内容' },
+      { name: 'contact', type: 'VARCHAR(64)', nn: true, def: "''", comment: '可选联系方式' },
+      { name: 'status', type: 'VARCHAR(16)', nn: true, def: "'PENDING'", comment: '处理状态：PENDING 待处理 / PROCESSING 处理中 / RESOLVED 已处理' },
+      { name: 'admin_reply', type: 'TEXT', nn: false, comment: '管理员处理回复' },
+      { name: 'handled_by', type: 'BIGINT', fk: 'sys_admin.id', nn: false, comment: '处理管理员 ID' },
+      { name: 'handled_at', type: 'DATETIME', nn: false, comment: '处理完成时间' },
+      { name: 'created_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP', comment: '提交时间' },
+      { name: 'updated_at', type: 'DATETIME', nn: true, def: 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP', comment: '更新时间' }
+    ],
+    indexes: [
+      { name: 'PRIMARY', type: 'PRIMARY', cols: ['id'], note: '聚簇主键' },
+      { name: 'idx_user_created', type: 'INDEX', cols: ['user_id', 'created_at'], note: '用户查看本人反馈记录' },
+      { name: 'idx_status_created', type: 'INDEX', cols: ['status', 'created_at'], note: '管理端按待处理状态筛查' }
+    ]
+  },
+
+  // ---------- 外部向量库逻辑节点（仅展示关联，不生成 MySQL DDL） ----------
+  {
+    name: 'milvus_medical_chunks', cn: 'Milvus 医学向量切片集合 (非MySQL)', domain: 'vector', phase: 'P0',
+    external: true,
+    prd: 'ai-service/AGENTS.md', proto: '127.0.0.1:19530',
+    pos: { x: 1236, y: 990 },
+    desc: '位于 Milvus Standalone 的向量集合（Dense 向量 + BM25 稀疏向量 + RRF 混合检索）。通过 doc_id 与 MySQL rag_knowledge_doc.id 联动。',
+    columns: [
+      { name: 'id', type: 'VARCHAR(64)', pk: true, nn: true, comment: 'Chunk 唯一 ID' },
+      { name: 'doc_id', type: 'INT64', fk: 'rag_knowledge_doc.id', nn: true, comment: '对应 MySQL rag_knowledge_doc.id' },
+      { name: 'title', type: 'VARCHAR(256)', nn: true, comment: '文档标题元数据' },
+      { name: 'category', type: 'VARCHAR(64)', nn: true, comment: '医学分类元数据' },
+      { name: 'section', type: 'VARCHAR(128)', nn: true, comment: '章节段落定位' },
+      { name: 'text', type: 'VARCHAR(2048)', nn: true, comment: '切片正文（300~500字，用于 BM25）' },
+      { name: 'dense_vector', type: 'FLOAT_VECTOR', nn: true, comment: 'Embedding 稠密语义向量' },
+      { name: 'updated_at', type: 'INT64', nn: true, comment: '更新时间戳' }
+    ],
+    indexes: [
+      { name: 'HNSW / AUTOINDEX', type: 'INDEX', cols: ['dense_vector'], note: '语义相似度召回 + BM25 稀疏检索 RRF 融合' }
+    ]
+  }
+];
+
+// ============================================================================
+// 3. 全库表间对应关系定义（精确驱动 ER 连线与关系矩阵）
+// ============================================================================
+const RELATIONS = [
+  // 域 1：账号与协议
+  { from: 'user_agreement_log', fromCol: 'user_id', to: 'sys_user', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P0', desc: '一名用户可有多条不同类型/版本的协议同意留痕' },
+
+  // 域 2：健康档案
+  { from: 'health_profile', fromCol: 'user_id', to: 'sys_user', toCol: 'id', card: '1:1', type: '1:1', phase: 'P0', desc: '每名患者拥有唯一一份主健康档案（含 AI 读取授权开关）' },
+  { from: 'health_allergy', fromCol: 'user_id', to: 'sys_user', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P0', desc: '一名用户可维护多条不重复的过敏原标签' },
+  { from: 'health_chronic_disease', fromCol: 'user_id', to: 'sys_user', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P0', desc: '一名用户可维护多条慢性病史记录' },
+  { from: 'health_family_history', fromCol: 'user_id', to: 'sys_user', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P0', desc: '一名用户按亲属关系维护多条家族病史' },
+
+  // 域 3：资料库与文件
+  { from: 'health_doc', fromCol: 'user_id', to: 'sys_user', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P0', desc: '患者个人健康资料归属隔离，仅所有者可检索与删除' },
+  { from: 'health_file', fromCol: 'user_id', to: 'sys_user', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P0', desc: '鉴权下载时强制核验文件归属 user_id == currentUserId' },
+  { from: 'health_file', fromCol: 'doc_id', to: 'health_doc', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P0', desc: '一条健康资料记录可挂载多个 PDF/JPG/PNG 附件' },
+
+  // 域 4：AI 问诊与知识库
+  { from: 'consult_session', fromCol: 'user_id', to: 'sys_user', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P0', desc: '患者拥有多个历史 AI 问答与症状分析会话' },
+  { from: 'consult_message', fromCol: 'session_id', to: 'consult_session', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P0', desc: '一次会话包含多条按时间排序的用户提问与 AI 结构化回复' },
+  { from: 'consult_message', fromCol: 'user_id', to: 'sys_user', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P0', desc: '冗余归属用户 ID，单表即可快速校验越权' },
+  { from: 'consult_message_attachment', fromCol: 'message_id', to: 'consult_message', toCol: 'id', card: 'N:1', type: 'N:M', phase: 'P0', desc: '桥接单次 AI 提问与用户勾选的多份参考资料/附件' },
+  { from: 'consult_message_attachment', fromCol: 'doc_id', to: 'health_doc', toCol: 'id', card: 'N:1', type: 'N:M', phase: 'P0', desc: '追溯 AI 症状/病历分析引用了哪条健康资料库记录' },
+  { from: 'consult_message_attachment', fromCol: 'file_id', to: 'health_file', toCol: 'id', card: 'N:1', type: 'N:M', phase: 'P0', desc: '追溯 AI 提问临时上传的相册/拍照/本地文件' },
+  { from: 'rag_knowledge_doc', fromCol: 'created_by', to: 'sys_admin', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P0', desc: '记录医学知识库文档的后台上传管理员' },
+  { from: 'rag_knowledge_doc', fromCol: 'reviewer_id', to: 'sys_admin', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P0', desc: '记录医学知识库文档的医疗内容审核人' },
+  { from: 'daily_health_tip', fromCol: 'created_by', to: 'sys_admin', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P0', desc: '后台管理员维护每日药物小常识与首页推荐提问' },
+  { from: 'milvus_medical_chunks', fromCol: 'doc_id', to: 'rag_knowledge_doc', toCol: 'id', card: 'N:1', type: '跨库联动', phase: 'P0', external: true, desc: '一篇 MySQL 医学文档切片为多条 Milvus 向量 Chunk，按 doc_id 精准删除/重建' },
+
+  // 域 5：健康指标与预警
+  { from: 'health_warning_rule', fromCol: 'reviewed_by', to: 'sys_admin', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P1', desc: '预警阈值规则由后台管理员审批维护并留存版本' },
+  { from: 'health_metric_record', fromCol: 'user_id', to: 'sys_user', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P1', desc: '用户个人血压/心率/血糖等时序测量数据' },
+  { from: 'health_metric_record', fromCol: 'device_id', to: 'user_device', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P1', desc: '追溯测量值来自哪台已绑定的监测设备（手动录入可空）' },
+  { from: 'health_warning_record', fromCol: 'user_id', to: 'sys_user', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P1', desc: '用户的个人健康预警通知列表' },
+  { from: 'health_warning_record', fromCol: 'rule_id', to: 'health_warning_rule', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P1', desc: '记录本次预警命中的具体审核规则与风险级别' },
+  { from: 'health_warning_record', fromCol: 'metric_record_id', to: 'health_metric_record', toCol: 'id', card: '1:1', type: '1:N', phase: 'P1', desc: '关联触发本次预警的原始实测指标记录' },
+
+  // 域 6：用药管理
+  { from: 'medication_plan', fromCol: 'user_id', to: 'sys_user', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P1', desc: '患者创建的多条当前/已过期用药计划' },
+  { from: 'medication_remind_log', fromCol: 'plan_id', to: 'medication_plan', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P1', desc: '一条用药计划每日按提醒时间点生成多条幂等发送记录' },
+  { from: 'medication_remind_log', fromCol: 'user_id', to: 'sys_user', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P1', desc: '按用户维度回查微信订阅消息发送历史' },
+
+  // 域 7：智能设备
+  { from: 'user_device', fromCol: 'user_id', to: 'sys_user', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P1', desc: '一名用户可绑定多台不同类型的健康监测设备' },
+  { from: 'user_device', fromCol: 'catalog_id', to: 'device_catalog', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P1', desc: '用户绑定设备实例指向平台兼容设备型号目录' },
+
+  // 域 8：专家咨询
+  { from: 'expert_consult_order', fromCol: 'user_id', to: 'sys_user', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P1', desc: '患者发起的在线专家咨询订单' },
+  { from: 'expert_consult_order', fromCol: 'expert_id', to: 'expert_profile', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P1', desc: '订单关联具体在线专家档案' },
+  { from: 'expert_consult_order', fromCol: 'ledger_id', to: 'points_ledger', toCol: 'id', card: '1:1', type: '1:1', phase: 'P1', desc: '与权威积分账本的扣分流水强关联，确保先扣分再开会话' },
+  { from: 'expert_consult_message', fromCol: 'order_id', to: 'expert_consult_order', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P1', desc: '一次专家咨询订单下包含多条文字/图片沟通消息' },
+
+  // 域 9：订阅、积分与反馈
+  { from: 'user_subscription', fromCol: 'user_id', to: 'sys_user', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P2', desc: '用户的历次会员订阅购买与续费记录' },
+  { from: 'user_subscription', fromCol: 'plan_id', to: 'subscription_plan', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P2', desc: '关联购买的具体订阅方案（每月赠送 300 积分）' },
+  { from: 'points_ledger', fromCol: 'user_id', to: 'sys_user', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P2', desc: '用户全部积分变动（发放/扣减/退款/过期）的唯一权威账本' },
+  { from: 'user_feedback', fromCol: 'user_id', to: 'sys_user', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P2', desc: '患者提交的意见反馈文本记录' },
+  { from: 'user_feedback', fromCol: 'handled_by', to: 'sys_admin', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P2', desc: '处理并回复该反馈的后台管理员' },
+  { from: 'health_file', fromCol: 'biz_id', to: 'user_feedback', toCol: 'id', card: 'N:1', type: '1:N', phase: 'P2', desc: '当 biz_type=FEEDBACK 时，复用鉴权文件表管理反馈图片附件' }
+];
+
+// 辅助索引映射
+const TABLE_MAP = Object.fromEntries(TABLES.map(t => [t.name, t]));
+const DOMAIN_MAP = Object.fromEntries(DOMAINS.map(d => [d.id, d]));
+
+// 全局状态
+const state = {
+  view: 'er',
+  search: '',
+  phase: 'ALL',
+  domain: 'ALL',
+  selectedTable: null,
+  sqlScope: 'ALL',
+  zoom: 0.72,
+  panX: 18,
+  panY: 16
+};
+
+// ============================================================================
+// 4. 初始化 KPI 与下拉选项
+// ============================================================================
+function initHeaderAndFilters() {
+  const mysqlTables = TABLES.filter(t => !t.external);
+  const p0Count = mysqlTables.filter(t => t.phase === 'P0').length;
+  const p1Count = mysqlTables.filter(t => t.phase === 'P1').length;
+  const p2Count = mysqlTables.filter(t => t.phase === 'P2').length;
+
+  document.getElementById('kpiRow').innerHTML = `
+    <div class="kpi-pill"><div class="num">9</div><div class="lbl">业务域</div></div>
+    <div class="kpi-pill"><div class="num">${mysqlTables.length}</div><div class="lbl">MySQL 表</div></div>
+    <div class="kpi-pill"><div class="num">${RELATIONS.length}</div><div class="lbl">显式关联</div></div>
+    <div class="kpi-pill"><div class="num">${p0Count} / ${p1Count} / ${p2Count}</div><div class="lbl">P0 / P1 / P2</div></div>
+    <div class="kpi-pill"><div class="num">300</div><div class="lbl">月赠积分口径</div></div>
+  `;
+
+  const sel = document.getElementById('domainFilter');
+  DOMAINS.forEach(d => {
+    const opt = document.createElement('option');
+    opt.value = d.id;
+    opt.textContent = d.name;
+    sel.appendChild(opt);
+  });
+}
+
+function tableMatchesFilter(t) {
+  if (state.phase !== 'ALL' && t.phase !== state.phase) return false;
+  if (state.domain !== 'ALL' && t.domain !== state.domain) return false;
+  if (state.search.trim()) {
+    const q = state.search.trim().toLowerCase();
+    const hitMeta =
+      t.name.toLowerCase().includes(q) ||
+      t.cn.toLowerCase().includes(q) ||
+      (t.prd && t.prd.toLowerCase().includes(q)) ||
+      (t.desc && t.desc.toLowerCase().includes(q));
+    const hitCol = t.columns.some(c =>
+      c.name.toLowerCase().includes(q) || (c.comment && c.comment.toLowerCase().includes(q))
+    );
+    return hitMeta || hitCol;
+  }
+  return true;
+}
+
+// ============================================================================
+// 5. 视图 1：渲染交互式 ER 关系全景图
+// ============================================================================
+function renderER() {
+  const domainsLayer = document.getElementById('erDomainsLayer');
+  const nodesLayer = document.getElementById('erNodesLayer');
+  domainsLayer.innerHTML = '';
+  nodesLayer.innerHTML = '';
+
+  // 1) 绘制业务域分区框
+  DOMAINS.forEach(d => {
+    const div = document.createElement('div');
+    div.className = 'er-domain-box';
+    div.style.left = d.box.x + 'px';
+    div.style.top = d.box.y + 'px';
+    div.style.width = d.box.w + 'px';
+    div.style.height = d.box.h + 'px';
+    div.style.background = d.bg;
+    div.style.borderColor = d.border;
+
+    const title = document.createElement('div');
+    title.className = 'er-domain-title';
+    title.style.color = d.color;
+    title.style.borderColor = d.border;
+    title.textContent = d.name;
+    div.appendChild(title);
+    domainsLayer.appendChild(div);
+  });
+
+  // 2) 绘制每个表卡片（展示 PK/FK/UK 及前 6 个核心字段，保证画布清晰）
+  TABLES.forEach(t => {
+    const dom = DOMAIN_MAP[t.domain];
+    const node = document.createElement('div');
+    node.className = 'er-node' + (t.external ? ' external-node' : '');
+    node.dataset.table = t.name;
+    node.style.left = t.pos.x + 'px';
+    node.style.top = t.pos.y + 'px';
+
+    // 精选展示在 ER 节点上的关键列（所有 PK/FK/UK + 补充业务核心列，最多 6 行）
+    const keyCols = t.columns.filter(c => c.pk || c.fk || c.uk);
+    const otherCols = t.columns.filter(c => !(c.pk || c.fk || c.uk) && !['created_at','updated_at','deleted'].includes(c.name));
+    const displayCols = [...keyCols, ...otherCols].slice(0, 6);
+    const hiddenCount = t.columns.length - displayCols.length;
+
+    const phaseCls = t.phase === 'P0' ? 'tag-p0' : (t.phase === 'P1' ? 'tag-p1' : 'tag-p2');
+
+    node.innerHTML = `
+      <div class="er-node-head" style="border-top: 3px solid ${dom.color};">
+        <span class="er-node-name" title="${t.name}">${t.name}</span>
+        <span class="tag ${phaseCls}">${t.phase}</span>
+      </div>
+      <div class="er-node-cn">${t.cn}</div>
+      <div class="er-node-cols">
+        ${displayCols.map(c => {
+          const badge = c.pk ? '<span class="er-col-key pk">PK</span>'
+            : (c.fk ? '<span class="er-col-key fk">FK</span>'
+            : (c.uk ? '<span class="er-col-key uk">UK</span>' : '<span style="width:18px;display:inline-block;"></span>'));
+          return `
+            <div class="er-col-row ${c.fk ? 'is-fk' : ''}">
+              <div class="er-col-left">${badge}<span class="er-col-name">${c.name}</span></div>
+              <span class="er-col-type">${c.type.replace(/\(.+\)/, '')}</span>
+            </div>
+          `;
+        }).join('')}
+        ${hiddenCount > 0 ? `<div style="font-size:10.5px;color:var(--text-3);text-align:center;margin-top:3px;">+ 其余 ${hiddenCount} 个字段（点击查看）</div>` : ''}
+      </div>
+    `;
+
+    node.addEventListener('click', (e) => {
+      e.stopPropagation();
+      selectERTable(t.name);
+    });
+
+    nodesLayer.appendChild(node);
+  });
+
+  // 等 DOM 挂载完毕，精准读取节点宽高绘制贝塞尔 SVG 连线
+  requestAnimationFrame(() => {
+    drawERLines();
+    applyERState();
+  });
+}
+
+function drawERLines() {
+  const svg = document.getElementById('erSvgLayer');
+  svg.innerHTML = `
+    <defs>
+      <marker id="arrow-default" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#9AA5B8" />
+      </marker>
+      <marker id="arrow-out" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#165DFF" />
+      </marker>
+      <marker id="arrow-in" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#00B42A" />
+      </marker>
+      <marker id="arrow-ext" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#722ED1" />
+      </marker>
+    </defs>
+  `;
+
+  // 预先测算每个表节点的矩形坐标
+  const rects = {};
+  document.querySelectorAll('.er-node').forEach(el => {
+    rects[el.dataset.table] = {
+      x: el.offsetLeft,
+      y: el.offsetTop,
+      w: el.offsetWidth,
+      h: el.offsetHeight,
+      cx: el.offsetLeft + el.offsetWidth / 2,
+      cy: el.offsetTop + el.offsetHeight / 2
+    };
+  });
+
+  RELATIONS.forEach((rel, idx) => {
+    const a = rects[rel.from];
+    const b = rects[rel.to];
+    if (!a || !b) return;
+
+    // 选择最优锚点（上/下/左/右边缘）并错开轻微偏移，减少线条重叠
+    const dx = b.cx - a.cx;
+    const dy = b.cy - a.cy;
+    const jitter = ((idx % 5) - 2) * 8;
+
+    let x1, y1, x2, y2, cx1, cy1, cx2, cy2;
+    if (Math.abs(dx) > Math.abs(dy)) {
+      if (dx > 0) {
+        x1 = a.x + a.w; y1 = a.cy + jitter;
+        x2 = b.x;       y2 = b.cy + jitter;
+      } else {
+        x1 = a.x;       y1 = a.cy + jitter;
+        x2 = b.x + b.w; y2 = b.cy + jitter;
+      }
+      const bend = Math.min(Math.abs(x2 - x1) * 0.45, 160);
+      cx1 = x1 + (dx > 0 ? bend : -bend); cy1 = y1;
+      cx2 = x2 + (dx > 0 ? -bend : bend); cy2 = y2;
+    } else {
+      if (dy > 0) {
+        x1 = a.cx + jitter; y1 = a.y + a.h;
+        x2 = b.cx + jitter; y2 = b.y;
+      } else {
+        x1 = a.cx + jitter; y1 = a.y;
+        x2 = b.cx + jitter; y2 = b.y + b.h;
+      }
+      const bend = Math.min(Math.abs(y2 - y1) * 0.45, 130);
+      cx1 = x1; cy1 = y1 + (dy > 0 ? bend : -bend);
+      cx2 = x2; cy2 = y2 + (dy > 0 ? -bend : bend);
+    }
+
+    const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    g.dataset.relIdx = idx;
+    g.dataset.from = rel.from;
+    g.dataset.to = rel.to;
+
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', `M ${x1} ${y1} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${x2} ${y2}`);
+    path.setAttribute('class', 'rel-path' + (rel.external ? ' ext' : ''));
+    path.setAttribute('marker-end', rel.external ? 'url(#arrow-ext)' : 'url(#arrow-default)');
+    g.appendChild(path);
+
+    // 在贝塞尔曲线中点放置基数小标签（默认仅在高亮时清晰显示）
+    const mx = 0.125 * x1 + 0.375 * cx1 + 0.375 * cx2 + 0.125 * x2;
+    const my = 0.125 * y1 + 0.375 * cy1 + 0.375 * cy2 + 0.125 * y2;
+
+    const lblGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    lblGroup.setAttribute('class', 'rel-lbl-group');
+    lblGroup.style.display = 'none';
+
+    const labelStr = `${rel.card} · ${rel.fromCol}`;
+    const boxW = Math.max(54, labelStr.length * 6.5 + 12);
+    const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    rect.setAttribute('x', mx - boxW / 2);
+    rect.setAttribute('y', my - 9);
+    rect.setAttribute('width', boxW);
+    rect.setAttribute('height', 18);
+    rect.setAttribute('class', 'rel-label-bg');
+
+    const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    text.setAttribute('x', mx);
+    text.setAttribute('y', my);
+    text.setAttribute('class', 'rel-label-text');
+    text.textContent = labelStr;
+
+    lblGroup.appendChild(rect);
+    lblGroup.appendChild(text);
+    g.appendChild(lblGroup);
+
+    svg.appendChild(g);
+  });
+}
+
+function selectERTable(tableName) {
+  state.selectedTable = tableName;
+  applyERState();
+  renderInspector(tableName);
+}
+
+function applyERState() {
+  const sel = state.selectedTable;
+  const relatedTables = new Set();
+
+  if (sel) {
+    RELATIONS.forEach(r => {
+      if (r.from === sel) relatedTables.add(r.to);
+      if (r.to === sel) relatedTables.add(r.from);
+    });
+  }
+
+  // 更新节点高亮/过滤状态
+  document.querySelectorAll('.er-node').forEach(el => {
+    const tName = el.dataset.table;
+    const t = TABLE_MAP[tName];
+    const match = tableMatchesFilter(t);
+    el.classList.remove('selected', 'related', 'dimmed');
+
+    if (sel) {
+      if (tName === sel) el.classList.add('selected');
+      else if (relatedTables.has(tName)) el.classList.add('related');
+      else el.classList.add('dimmed');
+    } else if (!match) {
+      el.classList.add('dimmed');
+    }
+  });
+
+  // 更新连线高亮状态
+  document.querySelectorAll('#erSvgLayer > g').forEach(g => {
+    const from = g.dataset.from;
+    const to = g.dataset.to;
+    const idx = Number(g.dataset.relIdx);
+    const rel = RELATIONS[idx];
+    const path = g.querySelector('path');
+    const lbl = g.querySelector('.rel-lbl-group');
+
+    path.classList.remove('dimmed', 'highlighted-out', 'highlighted-in', 'highlighted-ext');
+    lbl.style.display = 'none';
+
+    if (sel) {
+      if (from === sel) {
+        path.classList.add(rel.external ? 'highlighted-ext' : 'highlighted-out');
+        path.setAttribute('marker-end', rel.external ? 'url(#arrow-ext)' : 'url(#arrow-out)');
+        lbl.style.display = 'block';
+      } else if (to === sel) {
+        path.classList.add(rel.external ? 'highlighted-ext' : 'highlighted-in');
+        path.setAttribute('marker-end', rel.external ? 'url(#arrow-ext)' : 'url(#arrow-in)');
+        lbl.style.display = 'block';
+      } else {
+        path.classList.add('dimmed');
+        path.setAttribute('marker-end', 'url(#arrow-default)');
+      }
+    } else {
+      const m1 = tableMatchesFilter(TABLE_MAP[from]);
+      const m2 = tableMatchesFilter(TABLE_MAP[to]);
+      if (!(m1 && m2)) {
+        path.classList.add('dimmed');
+      }
+      path.setAttribute('marker-end', rel.external ? 'url(#arrow-ext)' : 'url(#arrow-default)');
+    }
+  });
+}
+
+function renderInspector(tableName) {
+  const box = document.getElementById('erInspector');
+  if (!tableName || !TABLE_MAP[tableName]) {
+    box.innerHTML = `
+      <div class="inspector-empty">
+        <div class="icon">🧭</div>
+        <h3 style="color:var(--text-1);margin-bottom:6px;">点击左侧任意数据表</h3>
+        <p style="font-size:12.5px;line-height:1.7;">查看该表的字段、索引、上游父表与下游子表关联。</p>
+      </div>`;
+    return;
+  }
+
+  const t = TABLE_MAP[tableName];
+  const dom = DOMAIN_MAP[t.domain];
+  const outs = RELATIONS.filter(r => r.from === tableName);
+  const ins = RELATIONS.filter(r => r.to === tableName);
+  const phaseCls = t.phase === 'P0' ? 'tag-p0' : (t.phase === 'P1' ? 'tag-p1' : 'tag-p2');
+
+  box.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+      <div>
+        <div class="insp-title">${t.name}</div>
+        <div class="insp-cn">${t.cn}</div>
+      </div>
+      <span class="tag ${phaseCls}">${t.phase}</span>
+    </div>
+    <div class="insp-meta">
+      <span class="tag" style="background:${dom.bg};color:${dom.color};border:1px solid ${dom.border};">${dom.name}</span>
+      <span class="tag tag-idx">PRD: ${t.prd}</span>
+      <span class="tag tag-idx">原型: ${t.proto}</span>
+    </div>
+    <p style="font-size:12.5px;color:var(--text-2);line-height:1.6;">${t.desc}</p>
+
+    <div style="margin-top:10px;display:flex;gap:6px;">
+      <button class="btn-sm primary" onclick="jumpToDict('${t.name}')">📋 在数据字典中查看</button>
+      ${!t.external ? `<button class="btn-sm" onclick="copyText(generateTableDDL(TABLE_MAP['${t.name}']), '已复制 ${t.name} 建表 DDL')">📑 复制 DDL</button>` : ''}
+    </div>
+
+    <div class="insp-sec-title">➡️ 本表引用（外键出边 · ${outs.length}）</div>
+    ${outs.length ? outs.map(r => `
+      <div class="insp-rel-item" onclick="selectERTable('${r.to}')">
+        <div><strong class="mono" style="color:var(--primary);">${r.fromCol}</strong> → <strong class="mono">${r.to}.${r.toCol}</strong> <span class="tag tag-rel-1n">${r.card}</span></div>
+        <div style="color:var(--text-3);margin-top:2px;">${r.desc}</div>
+      </div>
+    `).join('') : '<div style="font-size:12px;color:var(--text-3);">无外键引用（独立主表/字典表）</div>'}
+
+    <div class="insp-sec-title">⬅️ 被哪些表引用（子表入边 · ${ins.length}）</div>
+    ${ins.length ? ins.map(r => `
+      <div class="insp-rel-item" onclick="selectERTable('${r.from}')">
+        <div><strong class="mono" style="color:#008026;">${r.from}.${r.fromCol}</strong> → <span class="mono">${r.toCol}</span> <span class="tag ${r.external ? 'tag-rel-ext' : 'tag-rel-11'}">${r.type}</span></div>
+        <div style="color:var(--text-3);margin-top:2px;">${r.desc}</div>
+      </div>
+    `).join('') : '<div style="font-size:12px;color:var(--text-3);">叶子明细表，暂未被其他表引用</div>'}
+
+    <div class="insp-sec-title">📊 字段明细（${t.columns.length} 列）</div>
+    <div class="insp-col-list">
+      ${t.columns.map(c => `
+        <div class="insp-col-item">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+            <div>
+              <strong class="mono">${c.name}</strong>
+              ${c.pk ? '<span class="tag tag-pk">PK</span>' : ''}
+              ${c.fk ? '<span class="tag tag-fk">FK</span>' : ''}
+              ${c.uk ? '<span class="tag tag-uk">UK</span>' : ''}
+            </div>
+            <span class="mono" style="color:var(--text-3);font-size:11.5px;">${c.type}${c.nn ? ' NN' : ''}</span>
+          </div>
+          <div style="color:var(--text-2);font-size:11.5px;margin-top:2px;">${c.comment}</div>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
+// ER 画布拖拽与缩放控制
+function updateStageTransform() {
+  const stage = document.getElementById('erStage');
+  stage.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.zoom})`;
+}
+
+function initERPanZoom() {
+  const wrap = document.getElementById('erCanvasWrap');
+  let dragging = false, startX = 0, startY = 0;
+
+  wrap.addEventListener('mousedown', (e) => {
+    if (e.target.closest('.er-node')) return;
+    dragging = true;
+    startX = e.clientX - state.panX;
+    startY = e.clientY - state.panY;
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    state.panX = e.clientX - startX;
+    state.panY = e.clientY - startY;
+    updateStageTransform();
+  });
+  window.addEventListener('mouseup', () => { dragging = false; });
+
+  wrap.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 0.08 : -0.08;
+    state.zoom = Math.min(1.35, Math.max(0.38, +(state.zoom + delta).toFixed(2)));
+    updateStageTransform();
+  }, { passive: false });
+
+  wrap.addEventListener('click', (e) => {
+    if (!e.target.closest('.er-node') && state.selectedTable) {
+      state.selectedTable = null;
+      applyERState();
+      renderInspector(null);
+    }
+  });
+
+  document.getElementById('btnZoomIn').addEventListener('click', () => {
+    state.zoom = Math.min(1.35, +(state.zoom + 0.1).toFixed(2));
+    updateStageTransform();
+  });
+  document.getElementById('btnZoomOut').addEventListener('click', () => {
+    state.zoom = Math.max(0.38, +(state.zoom - 0.1).toFixed(2));
+    updateStageTransform();
+  });
+  document.getElementById('btnZoomReset').addEventListener('click', () => {
+    state.zoom = 0.72; state.panX = 18; state.panY = 16;
+    updateStageTransform();
+  });
+  document.getElementById('btnClearSelect').addEventListener('click', () => {
+    state.selectedTable = null;
+    applyERState();
+    renderInspector(null);
+  });
+
+  updateStageTransform();
+}
+
+// ============================================================================
+// 6. 视图 2：表间对应关系矩阵
+// ============================================================================
+function renderRelationsTable() {
+  const tbody = document.getElementById('relationsTableBody');
+  const filtered = RELATIONS.filter(r => {
+    const tFrom = TABLE_MAP[r.from];
+    const tTo = TABLE_MAP[r.to];
+    if (state.phase !== 'ALL' && r.phase !== state.phase) return false;
+    if (state.domain !== 'ALL' && tFrom.domain !== state.domain && tTo.domain !== state.domain) return false;
+    if (state.search.trim()) {
+      const q = state.search.trim().toLowerCase();
+      return (
+        r.from.toLowerCase().includes(q) || r.to.toLowerCase().includes(q) ||
+        tFrom.cn.toLowerCase().includes(q) || tTo.cn.toLowerCase().includes(q) ||
+        r.fromCol.toLowerCase().includes(q) || r.desc.toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
+
+  document.getElementById('relCountText').textContent = `当前展示 ${filtered.length} / ${RELATIONS.length} 条关联关系`;
+
+  tbody.innerHTML = filtered.map((r, i) => {
+    const tFrom = TABLE_MAP[r.from];
+    const tTo = TABLE_MAP[r.to];
+    const relTagCls = r.external ? 'tag-rel-ext' : (r.type === '1:1' ? 'tag-rel-11' : (r.type === 'N:M' ? 'tag-rel-nm' : 'tag-rel-1n'));
+    const phaseCls = r.phase === 'P0' ? 'tag-p0' : (r.phase === 'P1' ? 'tag-p1' : 'tag-p2');
+    return `
+      <tr>
+        <td style="color:var(--text-3);">${i + 1}</td>
+        <td>
+          <a class="tbl-link" onclick="jumpToDict('${r.from}')">${r.from}</a>
+          <div style="font-size:11.5px;color:var(--text-3);">${tFrom.cn}</div>
+        </td>
+        <td><span class="tag tag-fk">${r.fromCol}</span></td>
+        <td><span class="tag ${relTagCls}">${r.type} (${r.card})</span></td>
+        <td>
+          <a class="tbl-link" onclick="jumpToDict('${r.to}')">${r.to}</a>
+          <div style="font-size:11.5px;color:var(--text-3);">${tTo.cn}</div>
+        </td>
+        <td><span class="tag tag-pk">${r.toCol}</span></td>
+        <td style="color:var(--text-2);max-width:420px;">${r.desc}</td>
+        <td><span class="tag ${phaseCls}">${r.phase}</span></td>
+      </tr>
+    `;
+  }).join('');
+}
+
+// ============================================================================
+// 7. 视图 3：全量数据字典
+// ============================================================================
+function renderDictionary() {
+  const container = document.getElementById('dictContainer');
+  container.innerHTML = '';
+
+  DOMAINS.forEach(dom => {
+    const tables = TABLES.filter(t => t.domain === dom.id && tableMatchesFilter(t));
+    if (!tables.length) return;
+
+    const sec = document.createElement('div');
+    sec.className = 'domain-section';
+    sec.innerHTML = `
+      <div class="domain-header" style="border-left-color:${dom.color};">
+        <div>
+          <h2 style="color:${dom.color};">${dom.name}</h2>
+          <p>${dom.desc}</p>
+        </div>
+        <span class="tag" style="background:${dom.bg};color:${dom.color};border:1px solid ${dom.border};">共 ${tables.length} 张表</span>
+      </div>
+    `;
+
+    tables.forEach(t => {
+      const outs = RELATIONS.filter(r => r.from === t.name);
+      const ins = RELATIONS.filter(r => r.to === t.name);
+      const phaseCls = t.phase === 'P0' ? 'tag-p0' : (t.phase === 'P1' ? 'tag-p1' : 'tag-p2');
+      const flywayFile = t.external ? 'Milvus Collection Schema' : (t.phase === 'P0' ? 'V1__init_p0.sql' : (t.phase === 'P1' ? 'V2__init_p1.sql' : 'V3__init_p2.sql'));
+
+      const card = document.createElement('div');
+      card.className = 'dict-table-card';
+      card.id = 'dict-' + t.name;
+
+      card.innerHTML = `
+        <div class="dict-head">
+          <div class="dict-head-left">
+            <span class="dict-tname">${t.name}</span>
+            <span class="dict-tcn">· ${t.cn}</span>
+            <span class="tag ${phaseCls}">${t.phase}</span>
+            <span class="tag tag-idx">${flywayFile}</span>
+            <span class="tag tag-idx">PRD: ${t.prd}</span>
+            <span class="tag tag-idx">原型: ${t.proto}</span>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button class="btn-sm" onclick="locateInER('${t.name}')">🕸️ 在 ER 图中高亮</button>
+            ${!t.external ? `
+              <button class="btn-sm" onclick="toggleInlineDDL('${t.name}')">SQL 预览</button>
+              <button class="btn-sm primary" onclick="copyText(generateTableDDL(TABLE_MAP['${t.name}']), '已复制 ${t.name} 建表 SQL')">复制 DDL</button>
+            ` : ''}
+          </div>
+        </div>
+        <div class="dict-desc">
+          <span>${t.desc}</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>字段名</th>
+                <th>数据类型</th>
+                <th>约束 / 键</th>
+                <th>可空</th>
+                <th>默认值</th>
+                <th>字段说明与业务规则</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${t.columns.map(c => `
+                <tr>
+                  <td class="mono" style="font-weight:600;">${c.name}</td>
+                  <td class="mono" style="color:var(--primary);">${c.type}${c.ai ? ' AUTO_INCREMENT' : ''}</td>
+                  <td>
+                    ${c.pk ? '<span class="tag tag-pk">PK</span> ' : ''}
+                    ${c.uk ? '<span class="tag tag-uk">UK</span> ' : ''}
+                    ${c.fk ? `<span class="tag tag-fk" style="cursor:pointer;" onclick="jumpToDict('${c.fk.split('.')[0]}')">FK → ${c.fk}</span>` : ''}
+                  </td>
+                  <td>${c.nn ? '<span style="color:var(--danger);font-weight:600;">NO</span>' : '<span style="color:var(--text-3);">YES</span>'}</td>
+                  <td class="mono" style="color:var(--text-3);">${c.def !== undefined ? c.def : 'NULL'}</td>
+                  <td style="color:var(--text-2);">${c.comment}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div class="dict-footer">
+          <div>
+            <strong style="color:var(--text-2);margin-right:6px;">索引设计：</strong>
+            <div class="idx-pills" style="margin-top:4px;">
+              ${t.indexes.map(ix => `<span class="idx-pill"><strong>${ix.type}</strong> ${ix.name} (${ix.cols.join(', ')}) — ${ix.note}</span>`).join('')}
+            </div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:14px;padding-top:4px;border-top:1px dashed #ECEEF2;">
+            <div>
+              <strong style="color:var(--text-2);">引用上游表：</strong>
+              ${outs.length ? outs.map(r => `<a class="tbl-link" style="margin-right:8px;" onclick="jumpToDict('${r.to}')">${r.fromCol} → ${r.to} (${r.card})</a>`).join('') : '<span style="color:var(--text-3);">无</span>'}
+            </div>
+            <div>
+              <strong style="color:var(--text-2);">被下游引用：</strong>
+              ${ins.length ? ins.map(r => `<a class="tbl-link" style="margin-right:8px;color:#008026;" onclick="jumpToDict('${r.from}')">${r.from}.${r.fromCol} (${r.type})</a>`).join('') : '<span style="color:var(--text-3);">无</span>'}
+            </div>
+          </div>
+        </div>
+        ${!t.external ? `<pre class="ddl-inline" id="ddl-${t.name}"></pre>` : ''}
+      `;
+      sec.appendChild(card);
+    });
+
+    container.appendChild(sec);
+  });
+
+  if (!container.innerHTML) {
+    container.innerHTML = `<div class="card" style="padding:48px;text-align:center;color:var(--text-3);">未找到匹配的数据表，请调整筛选或搜索条件。</div>`;
+  }
+}
+
+function toggleInlineDDL(tableName) {
+  const el = document.getElementById('ddl-' + tableName);
+  if (!el) return;
+  if (!el.textContent) {
+    el.textContent = generateTableDDL(TABLE_MAP[tableName]);
+  }
+  el.classList.toggle('open');
+}
+
+// ============================================================================
+// 8. 视图 4：MySQL 8.4 LTS 标准 Flyway DDL 自动生成器
+// ============================================================================
+function generateTableDDL(t) {
+  if (t.external) return '';
+  const lines = [];
+  lines.push(`-- ============================================================`);
+  lines.push(`-- 表名: ${t.name} (${t.cn}) | 阶段: ${t.phase} | PRD: ${t.prd}`);
+  lines.push(`-- 说明: ${t.desc}`);
+  lines.push(`-- ============================================================`);
+  lines.push(`CREATE TABLE IF NOT EXISTS \`${t.name}\` (`);
+
+  const bodyLines = [];
+  t.columns.forEach(c => {
+    let def = `  \`${c.name}\` ${c.type}`;
+    def += c.nn ? ' NOT NULL' : ' NULL';
+    if (c.ai) def += ' AUTO_INCREMENT';
+    else if (c.def !== undefined) def += ` DEFAULT ${c.def}`;
+    else if (!c.nn) def += ' DEFAULT NULL';
+    const safeComment = (c.comment || '').replace(/'/g, "''");
+    def += ` COMMENT '${safeComment}'`;
+    bodyLines.push(def);
+  });
+
+  t.indexes.forEach(ix => {
+    const colList = ix.cols.map(col => `\`${col}\``).join(', ');
+    if (ix.type === 'PRIMARY') {
+      bodyLines.push(`  PRIMARY KEY (${colList})`);
+    } else if (ix.type === 'UNIQUE') {
+      bodyLines.push(`  UNIQUE KEY \`${ix.name}\` (${colList})`);
+    } else {
+      bodyLines.push(`  KEY \`${ix.name}\` (${colList})`);
+    }
+  });
+
+  lines.push(bodyLines.join(',\n'));
+  const safeTableComment = `${t.cn} - ${t.prd}`.replace(/'/g, "''");
+  lines.push(`) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='${safeTableComment}';`);
+  return lines.join('\n');
+}
+
+function generateScopeSQL(scope) {
+  const mysqlTables = TABLES.filter(t => !t.external && (scope === 'ALL' || t.phase === scope));
+  const titleMap = {
+    ALL: '全量合并脚本（P0 + P1 + P2 共 29 张表）',
+    P0: 'V1__init_p0.sql — 第一阶段 P0 核心链路（账号、档案、资料库、AI问诊、RAG知识库）',
+    P1: 'V2__init_p1.sql — 第二阶段 P1 数据与日常医疗服务（指标预警、用药提醒、设备、专家、医院）',
+    P2: 'V3__init_p2.sql — 第三阶段 P2 商业化与扩展（订阅会员、300 积分账本、意见反馈）'
+  };
+
+  const header = [
+    `-- ************************************************************`,
+    `-- AI 健康问诊系统 · MySQL 8.4 LTS 建表迁移脚本`,
+    `-- 目标文件: ${titleMap[scope]}`,
+    `-- 规范基线: InnoDB | utf8mb4_0900_ai_ci | 有符号 BIGINT AUTO_INCREMENT`,
+    `-- 安全策略: 逻辑外键 + user_id 最左前缀索引 + 幂等唯一约束`,
+    `-- ************************************************************`,
+    `SET NAMES utf8mb4;`,
+    ``
+  ].join('\n');
+
+  let seed = '';
+  if (scope === 'ALL' || scope === 'P2') {
+    seed = [
+      ``,
+      `-- 初始订阅方案种子数据（强制统一每月赠送 300 积分口径）`,
+      `INSERT INTO \`subscription_plan\` (\`plan_code\`, \`plan_name\`, \`price_amount\`, \`duration_days\`, \`monthly_points_grant\`, \`auto_renew\`, \`benefits_json\`, \`status\`)`,
+      `VALUES (`,
+      `  'MONTHLY_VIP_300',`,
+      `  '连续包月会员',`,
+      `  19.90,`,
+      `  30,`,
+      `  300,`,
+      `  1,`,
+      `  JSON_ARRAY('每月赠送 300 积分', '优先 AI 健康问答体验', '健康资料库云端归档管理'),`,
+      `  'ENABLED'`,
+      `) ON DUPLICATE KEY UPDATE \`monthly_points_grant\` = 300;`
+    ].join('\n');
+  }
+
+  return header + mysqlTables.map(generateTableDDL).join('\n\n') + seed;
+}
+
+function renderSQLView() {
+  document.getElementById('sqlCodeBox').textContent = generateScopeSQL(state.sqlScope);
+}
+
+// ============================================================================
+// 9. 跨视图跳转、剪贴板与交互事件绑定
+// ============================================================================
+function switchView(viewName) {
+  state.view = viewName;
+  document.querySelectorAll('#mainTabs .tab-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.view === viewName);
+  });
+  document.querySelectorAll('.view-panel').forEach(sec => {
+    sec.classList.toggle('active', sec.id === 'view-' + viewName);
+  });
+  if (viewName === 'er') {
+    requestAnimationFrame(() => {
+      drawERLines();
+      applyERState();
+    });
+  }
+}
+
+window.jumpToDict = function(tableName) {
+  // 清空可能屏蔽目标表的过滤条件
+  if (state.phase !== 'ALL' || state.domain !== 'ALL' || state.search) {
+    state.phase = 'ALL'; state.domain = 'ALL'; state.search = '';
+    document.getElementById('phaseFilter').value = 'ALL';
+    document.getElementById('domainFilter').value = 'ALL';
+    document.getElementById('globalSearch').value = '';
+    refreshAll();
+  }
+  switchView('dict');
+  const el = document.getElementById('dict-' + tableName);
+  if (el) {
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.remove('flash');
+    void el.offsetWidth;
+    el.classList.add('flash');
+  }
+};
+
+window.locateInER = function(tableName) {
+  switchView('er');
+  const t = TABLE_MAP[tableName];
+  if (t) {
+    const wrap = document.getElementById('erCanvasWrap');
+    state.zoom = 0.85;
+    state.panX = Math.round(wrap.clientWidth / 2 - (t.pos.x + 119) * state.zoom);
+    state.panY = Math.round(wrap.clientHeight / 2 - (t.pos.y + 85) * state.zoom);
+    updateStageTransform();
+    selectERTable(tableName);
+  }
+};
+
+window.copyText = function(text, msg) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => showToast(msg || '已复制到剪贴板'));
+  } else {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+    showToast(msg || '已复制到剪贴板');
+  }
+};
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+function refreshAll() {
+  applyERState();
+  renderRelationsTable();
+  renderDictionary();
+}
+
+function bindEvents() {
+  document.querySelectorAll('#mainTabs .tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => switchView(btn.dataset.view));
+  });
+
+  document.getElementById('globalSearch').addEventListener('input', (e) => {
+    state.search = e.target.value;
+    refreshAll();
+  });
+  document.getElementById('phaseFilter').addEventListener('change', (e) => {
+    state.phase = e.target.value;
+    refreshAll();
+  });
+  document.getElementById('domainFilter').addEventListener('change', (e) => {
+    state.domain = e.target.value;
+    refreshAll();
+  });
+
+  document.querySelectorAll('#sqlTabs button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.sqlScope = btn.dataset.sql;
+      document.querySelectorAll('#sqlTabs button').forEach(b => b.classList.toggle('primary', b === btn));
+      renderSQLView();
+    });
+  });
+
+  document.getElementById('btnCopySql').addEventListener('click', () => {
+    copyText(generateScopeSQL(state.sqlScope), '已复制当前 Flyway SQL 脚本');
+  });
+
+  document.getElementById('btnDownloadSql').addEventListener('click', () => {
+    const fileMap = { ALL: 'ai_health_full_schema.sql', P0: 'V1__init_p0.sql', P1: 'V2__init_p1.sql', P2: 'V3__init_p2.sql' };
+    const blob = new Blob([generateScopeSQL(state.sqlScope)], { type: 'text/sql;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = fileMap[state.sqlScope];
+    a.click();
+    URL.revokeObjectURL(a.href);
+    showToast(`已导出 ${fileMap[state.sqlScope]}`);
+  });
+}
+
+// ============================================================================
+// 10. 启动入口
+// ============================================================================
+initHeaderAndFilters();
+bindEvents();
+initERPanZoom();
+renderER();
+renderRelationsTable();
+renderDictionary();
+renderSQLView();
+// 默认选中核心枢纽表 sys_user，让首次打开即可直观看到表关联关系
+setTimeout(() => selectERTable('sys_user'), 120);
+</script>
+</body>
+</html>
