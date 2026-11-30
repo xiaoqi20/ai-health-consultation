@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>设置与关于 - 健康问诊APP</title>
+  <link rel="stylesheet" href="../css/common.css">
+  <link rel="stylesheet" href="../css/mine.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 状态 32：设置页 -->
+    <div class="state-view" id="view-state-32" data-state="32">
+      <div data-status-bar="white"></div>
+      <header class="nav-bar">
+        <div class="nav-left">
+          <button type="button" class="nav-btn js-back-mine" aria-label="返回">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+              <path d="M15 19l-7-7 7-7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+        </div>
+        <h1 class="nav-title">设置</h1>
+        <div class="nav-right"></div>
+      </header>
+
+      <main class="settings-body">
+        <div class="settings-card">
+          <button type="button" class="settings-row" id="btn-set-avatar">
+            <span class="settings-row-label">头像</span>
+            <span class="settings-row-right">
+              <img class="settings-avatar" id="settings-avatar-img" src="../assets/avatar.png" alt="章小雨">
+              <span class="mine-cell-arrow" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                  <path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </span>
+            </span>
+          </button>
+
+          <button type="button" class="settings-row" id="btn-set-nickname">
+            <span class="settings-row-label">昵称</span>
+            <span class="settings-row-right">
+              <span class="settings-row-val" id="settings-nickname-val">章小雨</span>
+              <span class="mine-cell-arrow" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                  <path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </span>
+            </span>
+          </button>
+        </div>
+
+        <div class="settings-logout-wrap">
+          <button type="button" class="settings-logout-btn" id="btn-logout">退出登录</button>
+        </div>
+      </main>
+
+      <div data-home-indicator></div>
+    </div>
+
+    <!-- 状态 33：关于我们 -->
+    <div class="state-view" id="view-state-33" data-state="33">
+      <div data-status-bar="white"></div>
+      <header class="nav-bar">
+        <div class="nav-left">
+          <button type="button" class="nav-btn js-back-mine" aria-label="返回">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+              <path d="M15 19l-7-7 7-7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+        </div>
+        <h1 class="nav-title">关于我们</h1>
+        <div class="nav-right"></div>
+      </header>
+
+      <main class="about-body">
+        <div class="about-brand">
+          <div class="about-app-name">健康问诊APP</div>
+          <div class="about-design-note">Arco Design移动端组件库设计</div>
+          <div class="about-version">V.1.0.0</div>
+        </div>
+
+        <div class="settings-card">
+          <button type="button" class="settings-row" id="btn-terms">
+            <span class="settings-row-label">服务条款</span>
+            <span class="mine-cell-arrow" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </span>
+          </button>
+
+          <button type="button" class="settings-row" id="btn-privacy">
+            <span class="settings-row-label">隐私政策</span>
+            <span class="mine-cell-arrow" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </span>
+          </button>
+        </div>
+      </main>
+
+      <div data-home-indicator></div>
+    </div>
+
+    <!-- 状态 34：反馈 -->
+    <div class="state-view" id="view-state-34" data-state="34">
+      <div data-status-bar="white"></div>
+      <header class="nav-bar">
+        <div class="nav-left">
+          <button type="button" class="nav-btn js-back-mine" aria-label="返回">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+              <path d="M15 19l-7-7 7-7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+        </div>
+        <h1 class="nav-title">反馈</h1>
+        <div class="nav-right"></div>
+      </header>
+
+      <main class="feedback-body">
+        <div>
+          <div class="feedback-section-title">你的反馈</div>
+          <div class="feedback-textarea-card">
+            <textarea
+              class="feedback-textarea"
+              id="feedback-input"
+              maxlength="100"
+              placeholder="请填写您的反馈意见或想法，我们期待听到您的声音！您的反馈对我们而言意义重大！"
+            ></textarea>
+            <div class="feedback-counter" id="feedback-counter">0/100</div>
+          </div>
+
+          <div class="feedback-section-title">上传图片</div>
+          <div class="feedback-upload-card">
+            <div class="feedback-upload-grid" id="feedback-upload-grid">
+              <!-- 默认保留 1 个占位图预览块（含右上角关闭按钮）与 1 个添加按钮 -->
+              <div class="feedback-thumb" data-placeholder="true">
+                <button type="button" class="feedback-thumb-close" aria-label="删除图片">
+                  <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+                    <path d="M2.5 2.5 9.5 9.5M9.5 2.5l-7 7" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/>
+                  </svg>
+                </button>
+              </div>
+              <button type="button" class="feedback-add-btn" id="btn-feedback-add" aria-label="添加图片">
+                <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+                  <path d="M14 4v20M4 14h20" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                </svg>
+              </button>
+            </div>
+            <input type="file" id="feedback-file-input" accept="image/*" hidden>
+          </div>
+        </div>
+
+        <div class="feedback-submit-wrap">
+          <button type="button" class="btn btn-primary" id="btn-feedback-submit">提交</button>
+        </div>
+      </main>
+
+      <div data-home-indicator></div>
+    </div>
+
+    <!-- 头像更换 Action Sheet（设置页交互增强） -->
+    <div class="mask bottom" id="mask-avatar-sheet">
+      <div class="action-sheet">
+        <div class="action-sheet-group">
+          <button type="button" class="action-sheet-item" data-avatar-action="camera">拍照</button>
+          <button type="button" class="action-sheet-item" data-avatar-action="album">从手机相册选择</button>
+        </div>
+        <button type="button" class="action-sheet-cancel" id="btn-avatar-cancel">取消</button>
+      </div>
+    </div>
+
+    <!-- 修改昵称弹窗（设置页交互增强） -->
+    <div class="mask" id="mask-nickname-dialog">
+      <div class="dialog-box">
+        <div class="dialog-body">
+          <div class="dialog-title">修改昵称</div>
+          <input type="text" class="nickname-input" id="input-nickname" maxlength="16" placeholder="请输入昵称">
+        </div>
+        <div class="dialog-actions">
+          <button type="button" class="dialog-btn" id="btn-nickname-cancel">取消</button>
+          <button type="button" class="dialog-btn primary" id="btn-nickname-save">保存</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 条款与政策弹窗（关于我们交互增强） -->
+    <div class="mask" id="mask-policy-dialog">
+      <div class="dialog-box">
+        <div class="dialog-body">
+          <div class="dialog-title" id="policy-dialog-title">服务条款</div>
+          <div class="policy-modal-desc" id="policy-dialog-content"></div>
+        </div>
+        <div class="dialog-actions">
+          <button type="button" class="dialog-btn primary" id="btn-policy-close">我知道了</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="../js/common.js"></script>
+  <script src="../js/mine.js"></script>
+</body>
+</html>

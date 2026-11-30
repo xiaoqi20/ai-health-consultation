@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>在线专家与咨询</title>
+  <link rel="stylesheet" href="../css/common.css">
+  <link rel="stylesheet" href="../css/experts-hospital.css">
+</head>
+<body>
+  <div class="app-shell" data-page="experts">
+    <!-- ==================== 视图1：在线专家列表与筛选 (state=49~52) ==================== -->
+    <section class="state-view" id="viewList">
+      <!-- 顶部状态栏（浅蓝背景） -->
+      <div data-status-bar="sky"></div>
+
+      <!-- 顶部浅蓝引导与搜索区 -->
+      <header class="eh-hero-sky">
+        <div class="eh-hero-top">
+          <button type="button" class="eh-hero-back" id="btnListBack" aria-label="返回">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+              <path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+          <h1 class="eh-hero-title">专业医生在线解答<br>您的健康问题</h1>
+        </div>
+        <div class="eh-search-box">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8"/>
+            <path d="M16.5 16.5L21 21" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+          <input type="text" id="expertSearchInput" placeholder="请输入要查询的内容" autocomplete="off">
+        </div>
+      </header>
+
+      <!-- 3 栏筛选条 -->
+      <div class="eh-filter-bar" role="tablist">
+        <button type="button" class="eh-filter-tab" data-filter="city">
+          <span class="eh-filter-label">全国</span>
+          <svg class="eh-caret" width="10" height="6" viewBox="0 0 10 6" fill="currentColor" aria-hidden="true">
+            <path d="M0 0h10L5 6 0 0z"/>
+          </svg>
+        </button>
+        <button type="button" class="eh-filter-tab" data-filter="department">
+          <span class="eh-filter-label">科室</span>
+          <svg class="eh-caret" width="10" height="6" viewBox="0 0 10 6" fill="currentColor" aria-hidden="true">
+            <path d="M0 0h10L5 6 0 0z"/>
+          </svg>
+        </button>
+        <button type="button" class="eh-filter-tab" data-filter="sort">
+          <span class="eh-filter-label">综合排序</span>
+          <svg class="eh-caret" width="10" height="6" viewBox="0 0 10 6" fill="currentColor" aria-hidden="true">
+            <path d="M0 0h10L5 6 0 0z"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- 专家卡片列表 + 筛选遮罩与浮层 -->
+      <div class="eh-list-wrap">
+        <div class="scroll-area eh-list-scroll">
+          <div class="eh-expert-list" id="expertList"></div>
+          <div class="load-more" id="expertLoadMore" style="cursor: pointer;">点击加载更多</div>
+        </div>
+
+        <!-- 筛选下拉遮罩（50~52） -->
+        <div class="eh-dropdown-mask" id="dropdownMask"></div>
+        <!-- 筛选下拉内容面板（50~52） -->
+        <div class="eh-dropdown-panel" id="dropdownPanel"></div>
+      </div>
+    </section>
+
+    <!-- ==================== 视图2：专家咨询对话页 (state=53~55) ==================== -->
+    <section class="state-view" id="viewConsult">
+      <div data-status-bar="transparent"></div>
+
+      <!-- 顶部导航栏：返回 + 咨询 + 蓝色圆形闪电积分按钮 -->
+      <header class="nav-bar eh-nav-transparent">
+        <div class="nav-left">
+          <button type="button" class="nav-btn" id="btnConsultBack" aria-label="返回">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+              <path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+        </div>
+        <div class="nav-title">咨询</div>
+        <div class="nav-right">
+          <button type="button" class="eh-points-badge" id="btnPointsBadge" aria-label="可用积分">
+            <span class="eh-points-circle" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                <rect x="4.5" y="4.5" width="15" height="15" rx="3.2" transform="rotate(45 12 12)" stroke="#FFFFFF" stroke-width="1.6"/>
+                <path d="M12.7 7.3L8.8 12.6h3l-.6 4.1 3.9-5.3h-3l.6-4.1z" stroke="#FFFFFF" stroke-width="1.4" stroke-linejoin="round" fill="none"/>
+              </svg>
+            </span>
+            <span class="eh-points-num" id="pointsNumDisplay">10</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="eh-consult-body">
+        <div class="eh-consult-scroll" id="consultScroll">
+          <!-- 医生名片卡片 -->
+          <div class="eh-doc-card" id="consultDocCard"></div>
+
+          <!-- 健康咨询快捷问题 -->
+          <div class="eh-quick-section">
+            <div class="eh-quick-title">健康咨询</div>
+            <div class="eh-quick-sub">与专业医生在线交流，获得专业建议</div>
+            <div class="eh-quick-tags" id="quickQuestionTags">
+              <button type="button" class="eh-quick-pill">感冒发烧怎么办？</button>
+              <button type="button" class="eh-quick-pill">高血压饮食建议</button>
+              <button type="button" class="eh-quick-pill">糖尿病注意事项</button>
+              <button type="button" class="eh-quick-pill">失眠如何改善？</button>
+            </div>
+          </div>
+
+          <!-- 聊天对话列表 -->
+          <div class="eh-chat-list" id="consultChatList"></div>
+        </div>
+
+        <!-- 底部提问输入框 -->
+        <div class="eh-input-dock eh-consult-dock-spacer">
+          <div class="eh-input-card">
+            <div class="eh-input-label">问一问</div>
+            <div class="eh-input-row">
+              <input type="text" id="consultInput" placeholder="您有什么症状吗" autocomplete="off">
+              <button type="button" class="eh-send-btn" id="consultSendBtn" aria-label="发送">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                  <path d="M21 3L3 10.5l7.2 2.4L12.6 20 21 3z" stroke="#FFFFFF" stroke-width="1.8" stroke-linejoin="round"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 底部弹窗遮罩（54: 使用积分提示, 55: 可用积分查看） -->
+      <div class="mask bottom" id="consultModalMask">
+        <!-- 54_咨询-使用积分提示 -->
+        <div class="eh-sheet-box" id="modalCostSheet" style="display: none;">
+          <div class="eh-sheet-header">
+            <div class="eh-sheet-title">语音/视频咨询</div>
+            <button type="button" class="eh-sheet-close" id="btnCloseCostSheet" aria-label="关闭">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+            </button>
+          </div>
+          <div class="eh-sheet-center">
+            <div class="eh-diamond-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                <path d="M13.2 4.5L7.2 12.8h4.5l-.9 6.7 6-8.3h-4.5l.9-6.7z" stroke="#FFFFFF" stroke-width="1.9" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <div class="eh-cost-desc">语音/视频咨询 将消耗</div>
+            <div class="eh-cost-num">10积分/次</div>
+            <button type="button" class="eh-sheet-cta" id="btnConfirmCostConsult">立即咨询</button>
+            <div class="eh-sheet-foot-note">当前可用积分：<span id="modalAvailablePoints">10</span></div>
+          </div>
+        </div>
+
+        <!-- 55_可用积分查看 -->
+        <div class="eh-sheet-box" id="modalPointsSheet" style="display: none;">
+          <div class="eh-sheet-header">
+            <div class="eh-sheet-title">我的积分</div>
+            <button type="button" class="eh-sheet-close" id="btnClosePointsSheet" aria-label="关闭">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+            </button>
+          </div>
+          <div class="eh-sheet-center">
+            <div class="eh-balance-row">
+              <div class="eh-diamond-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                  <path d="M13.2 4.5L7.2 12.8h4.5l-.9 6.7 6-8.3h-4.5l.9-6.7z" stroke="#FFFFFF" stroke-width="1.9" stroke-linejoin="round"/>
+                </svg>
+              </div>
+              <span class="eh-balance-val" id="modalBalanceVal">10</span>
+            </div>
+            <div class="eh-vip-tip">升级订阅用户，每月<span>赠送300积分</span></div>
+            <button type="button" class="eh-sheet-cta" id="btnUpgradeVip">升级订阅用户 ¥19.9/月</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 视图3：专家详情页 (state=56) ==================== -->
+    <section class="state-view" id="viewDetail">
+      <div data-status-bar="transparent"></div>
+
+      <header class="nav-bar eh-nav-transparent">
+        <div class="nav-left">
+          <button type="button" class="nav-btn" id="btnDetailBack" aria-label="返回">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+              <path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+        </div>
+        <div class="nav-title">详情</div>
+        <div class="nav-right"></div>
+      </header>
+
+      <div class="eh-detail-body" id="detailBody"></div>
+
+      <div class="eh-detail-footer eh-detail-footer-spacer">
+        <button type="button" class="btn btn-primary" id="btnDetailConsult">立即咨询</button>
+      </div>
+    </section>
+
+    <!-- 底部 iOS Home 指示条 -->
+    <div data-home-indicator></div>
+  </div>
+
+  <script src="../js/common.js"></script>
+  <script src="../js/experts-hospital.js"></script>
+</body>
+</html>

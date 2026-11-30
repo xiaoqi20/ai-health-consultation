@@ -1,0 +1,624 @@
+/**
+ * 模块5B：我的用药与提醒设置页面样式
+ * 严格遵循原型 40~44（375px × 812px）1:1 视觉还原
+ */
+
+/* 页面壳体底色覆盖：列表页与表单页使用组合分段底色 */
+.med-shell {
+  background: var(--bg-page);
+}
+
+/* 顶部返回按钮与更多按钮 */
+.med-nav-bar {
+  border-bottom: none;
+}
+
+.med-back-icon {
+  width: 20px;
+  height: 20px;
+  display: block;
+}
+
+.med-more-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: #4E5969;
+}
+
+/* ==================== 原型 40：我的用药列表 ==================== */
+.med-list-view {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: #FFFFFF;
+}
+
+.med-list-scroll {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: #FFFFFF;
+}
+
+/* 浅灰背景包裹药物卡片与“点击加载更多”，复刻原图上下分层视觉 */
+.med-list-gray-area {
+  background: #F7F8FA;
+  padding-top: 10px;
+}
+
+.med-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* 通栏白卡片 */
+.med-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  background: #FFFFFF;
+  padding: 18px 20px 18px 28px;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.med-card:active {
+  background: #FAFBFD;
+}
+
+.med-card-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.med-card-name {
+  font-size: 18px;
+  font-weight: 400;
+  line-height: 25px;
+  color: #165DFF;
+  word-break: break-all;
+}
+
+.med-card-desc {
+  margin-top: 6px;
+  font-size: 14px;
+  line-height: 20px;
+  color: #86909C;
+}
+
+/* 编辑模式下的卡片操作区（默认隐藏，点击“编辑”菜单后显示） */
+.med-card-actions {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  margin-left: 12px;
+}
+
+.med-list-view.is-editing .med-card-actions {
+  display: flex;
+}
+
+.med-card-action-btn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid #E5E6EB;
+  background: #FFFFFF;
+  font-size: 12px;
+  color: #4E5969;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.med-card-action-btn.primary {
+  border-color: #165DFF;
+  color: #165DFF;
+  background: #F2F7FF;
+}
+
+.med-card-action-btn.danger {
+  border-color: #FFCCC7;
+  color: #F53F3F;
+  background: #FFF2F0;
+}
+
+/* 点击加载更多 */
+.med-load-more {
+  padding: 46px 16px 46px;
+  text-align: center;
+  font-size: 14px;
+  color: #86909C;
+  cursor: pointer;
+  user-select: none;
+}
+
+.med-load-more:active {
+  opacity: 0.7;
+}
+
+/* 列表底部留白，配合 Home Indicator 保持底部纯白 */
+.med-list-bottom-blank {
+  flex: 1;
+  min-height: 110px;
+  background: #FFFFFF;
+}
+
+/* 右下角蓝色圆形悬浮 + 按钮 */
+.med-fab-add {
+  position: absolute;
+  right: 24px;
+  bottom: 16px;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: none;
+  background: #165DFF;
+  color: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 25;
+  box-shadow: 0 4px 12px rgba(22, 93, 255, 0.24);
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.med-fab-add:active {
+  transform: scale(0.95);
+  opacity: 0.9;
+}
+
+/* 右上角弹出菜单（1:1 复刻原图 40 位置与外观） */
+.med-pop-menu {
+  position: absolute;
+  top: 78px;
+  right: 10px;
+  width: 116px;
+  background: #FFFFFF;
+  border-radius: 6px;
+  border: 1px solid #EBECEE;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+  z-index: 38;
+  display: none;
+  overflow: hidden;
+}
+
+.med-pop-menu.show {
+  display: block;
+}
+
+.med-pop-item {
+  width: 100%;
+  height: 48px;
+  padding: 0 14px;
+  border: none;
+  background: #FFFFFF;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: #1D2129;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.med-pop-item:active {
+  background: #F7F8FA;
+}
+
+.med-pop-divider {
+  height: 1px;
+  margin: 0 12px;
+  background: #F0F1F5;
+}
+
+.med-pop-icon {
+  width: 17px;
+  height: 17px;
+  color: #4E5969;
+  flex-shrink: 0;
+}
+
+/* ==================== 原型 41 & 42：添加用药表单 ==================== */
+.med-form-view {
+  flex: 1;
+  min-height: 0;
+  background: #FFFFFF;
+}
+
+.med-form-scroll {
+  display: flex;
+  flex-direction: column;
+  background: #FFFFFF;
+}
+
+/* 灰底表单段落容器 */
+.med-form-gray-wrap {
+  background: #F7F8FA;
+  padding-top: 10px;
+  padding-bottom: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* 单行表单项（通栏白底） */
+.med-form-row {
+  width: 100%;
+  min-height: 54px;
+  padding: 14px 18px;
+  background: #FFFFFF;
+  display: flex;
+  align-items: center;
+}
+
+.med-form-row.clickable {
+  cursor: pointer;
+}
+
+.med-form-row.clickable:active {
+  background: #FAFBFD;
+}
+
+.med-form-label {
+  width: 92px;
+  flex-shrink: 0;
+  font-size: 15px;
+  color: #1D2129;
+  line-height: 22px;
+  white-space: nowrap;
+}
+
+.med-form-label.wide {
+  width: auto;
+  min-width: 92px;
+  margin-right: 12px;
+}
+
+.med-form-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 15px;
+  line-height: 22px;
+  color: #1D2129;
+  font-family: inherit;
+}
+
+.med-form-input::placeholder {
+  color: #C9CDD4;
+}
+
+.med-form-value-right {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  font-size: 15px;
+  color: #86909C;
+  line-height: 22px;
+}
+
+.med-form-value-right.has-value {
+  color: #4E5969;
+}
+
+.med-chevron-right {
+  width: 14px;
+  height: 14px;
+  color: #A9AEB8;
+  flex-shrink: 0;
+}
+
+/* 区块型白色卡片（服用频率、服用时间） */
+.med-form-block {
+  width: 100%;
+  background: #FFFFFF;
+  padding: 16px 18px 18px;
+}
+
+.med-form-block-title {
+  font-size: 15px;
+  color: #1D2129;
+  line-height: 22px;
+}
+
+/* 服用频率 4 个胶囊按钮 */
+.med-freq-group {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.med-pill-btn {
+  flex: 1;
+  height: 36px;
+  border: none;
+  border-radius: 999px;
+  background: #F7F8FA;
+  color: #1D2129;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background-color 0.15s ease, color 0.15s ease;
+  white-space: nowrap;
+}
+
+.med-pill-btn.active {
+  background: #165DFF;
+  color: #FFFFFF;
+}
+
+.med-pill-btn:active {
+  opacity: 0.85;
+}
+
+/* 状态 42：自定义每几天服用输入行 */
+.med-custom-freq-row {
+  display: none;
+  align-items: center;
+  margin-top: 24px;
+  padding-top: 2px;
+}
+
+.med-custom-freq-row.show {
+  display: flex;
+}
+
+.med-custom-freq-unit {
+  margin-left: 8px;
+  font-size: 15px;
+  color: #1D2129;
+  flex-shrink: 0;
+}
+
+/* 服用时间区块（两行，右侧带箭头） */
+.med-time-block {
+  width: 100%;
+  background: #FFFFFF;
+  padding: 4px 18px;
+}
+
+.med-time-line {
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+}
+
+.med-time-line:active {
+  opacity: 0.75;
+}
+
+.med-time-clock-text {
+  letter-spacing: 0.5px;
+}
+
+/* 表单底部确定按钮白底区域 */
+.med-form-footer {
+  flex: none;
+  background: #FFFFFF;
+  padding: 18px 14px 12px;
+}
+
+.med-confirm-btn {
+  width: 100%;
+  height: 44px;
+  border: none;
+  border-radius: 999px;
+  background: #165DFF;
+  color: #FFFFFF;
+  font-size: 16px;
+  font-weight: 400;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.med-confirm-btn:active {
+  opacity: 0.88;
+}
+
+/* ==================== 原型 43：表单时间选择滚轮弹窗 ==================== */
+.med-time-picker-sheet {
+  width: 100%;
+  background: #FFFFFF;
+  border-radius: 0;
+  overflow: hidden;
+}
+
+.med-tp-header {
+  height: 48px;
+  padding: 0 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #FFFFFF;
+}
+
+.med-tp-btn {
+  border: none;
+  background: none;
+  color: #165DFF;
+  font-size: 15px;
+  font-weight: 400;
+  cursor: pointer;
+  padding: 6px 4px;
+  font-family: inherit;
+}
+
+.med-tp-btn:active {
+  opacity: 0.7;
+}
+
+.med-tp-body {
+  position: relative;
+  height: 220px;
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+  background: #FFFFFF;
+}
+
+/* 中央两条通栏横线，精准框住第3行（88px ~ 132px） */
+.med-tp-highlight {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 88px;
+  height: 44px;
+  border-top: 1px solid #EBECEE;
+  border-bottom: 1px solid #EBECEE;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.med-tp-col {
+  flex: 1;
+  height: 100%;
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 88px 0;
+  scroll-snap-type: y mandatory;
+}
+
+.med-tp-col::-webkit-scrollbar {
+  display: none;
+}
+
+.med-tp-opt {
+  height: 44px;
+  line-height: 44px;
+  text-align: center;
+  font-size: 15px;
+  color: #D4D7DD;
+  cursor: pointer;
+  scroll-snap-align: center;
+  user-select: none;
+  transition: color 0.1s ease;
+}
+
+.med-tp-opt.is-near {
+  font-size: 16px;
+  color: #9AA0A8;
+}
+
+.med-tp-opt.is-center {
+  font-size: 18px;
+  color: #1D2129;
+  font-weight: 400;
+}
+
+/* ==================== 原型 44：用药提醒设置页 ==================== */
+.med-setting-view {
+  flex: 1;
+  min-height: 0;
+  background: #F7F8FA;
+}
+
+.med-setting-scroll {
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: #F7F8FA;
+}
+
+/* iOS 风格开关 */
+.med-switch {
+  position: relative;
+  width: 48px;
+  height: 28px;
+  border-radius: 999px;
+  border: none;
+  background: #E5E6EB;
+  padding: 0;
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+  flex-shrink: 0;
+}
+
+.med-switch.checked {
+  background: #165DFF;
+}
+
+.med-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+  transition: transform 0.2s ease;
+}
+
+.med-switch.checked .med-switch-thumb {
+  transform: translateX(20px);
+}
+
+/* 提醒声音横向行 */
+.med-sound-row {
+  width: 100%;
+  min-height: 60px;
+  padding: 13px 16px 13px 18px;
+  background: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.med-sound-label {
+  font-size: 15px;
+  color: #1D2129;
+  white-space: nowrap;
+  margin-right: 12px;
+}
+
+.med-sound-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.med-sound-btn {
+  height: 34px;
+  min-width: 72px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 999px;
+  background: #F7F8FA;
+  color: #1D2129;
+  font-size: 14px;
+  cursor: pointer;
+  font-family: inherit;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.med-sound-btn.active {
+  background: #165DFF;
+  color: #FFFFFF;
+}
+
+/* 辅助通用单列滚轮（日期 / 时段 / 提前分钟选择） */
+.med-sub-picker-sheet {
+  width: 100%;
+  background: #FFFFFF;
+  border-radius: 14px 14px 0 0;
+  overflow: hidden;
+}

@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>个人中心 - 健康问诊APP</title>
+  <link rel="stylesheet" href="../css/common.css">
+  <link rel="stylesheet" href="../css/mine.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 状态 19：个人中心底图（同时作为状态 20、21 的底层页面） -->
+    <div class="mine-page">
+      <!-- iOS 状态栏 -->
+      <div data-status-bar="white"></div>
+
+      <!-- 顶部导航栏：左返回、右设置齿轮 -->
+      <header class="nav-bar">
+        <div class="nav-left">
+          <button type="button" class="nav-btn" id="btn-mine-back" aria-label="返回">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+              <path d="M15 19l-7-7 7-7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+        </div>
+        <div class="nav-right">
+          <button type="button" class="nav-btn" id="btn-mine-settings" aria-label="设置">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+              <path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z" stroke="#4E5969" stroke-width="1.8"/>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c0 .66.39 1.26 1 1.51H21a2 2 0 1 1 0 4h-.09c-.62 0-1.19.37-1.51 1Z" stroke="#4E5969" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- 主内容滚动区 -->
+      <main class="mine-scroll">
+        <!-- 顶部白色个人信息与订阅入口 -->
+        <section class="mine-header-section">
+          <div class="mine-user-row">
+            <img class="mine-avatar" id="mine-avatar-img" src="../assets/avatar.png" alt="章小雨">
+            <div class="mine-user-meta">
+              <div class="mine-user-name" id="mine-user-name">章小雨</div>
+              <div class="mine-points-row">
+                <span class="mine-bolt-badge" aria-hidden="true">
+                  <svg width="13" height="14" viewBox="0 0 14 16" fill="none">
+                    <path d="M8.2 1.2 2.4 9h4.4l-1 5.8L11.6 7H7.2l1-5.8Z" stroke="#FFFFFF" stroke-width="1.5" stroke-linejoin="round"/>
+                  </svg>
+                </span>
+                <span class="mine-points-num" id="mine-points-num">10</span>
+              </div>
+            </div>
+            <button type="button" class="mine-warning-link" id="btn-mine-warning">
+              <span>健康预警</span>
+              <span class="mine-warning-dot" aria-hidden="true"></span>
+            </button>
+          </div>
+
+          <!-- 紫蓝渐变订阅卡片 -->
+          <div class="mine-sub-banner" id="btn-open-sub-sheet" role="button" tabindex="0">
+            <div class="mine-sub-bolt" aria-hidden="true">
+              <svg width="24" height="26" viewBox="0 0 24 26" fill="none">
+                <path d="M13.5 1.8 4 14.5h7.2L9.8 24.2 20 11.5h-7.2l.7-9.7Z" stroke="#FFFFFF" stroke-width="2.1" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <div class="mine-sub-text">
+              <div class="mine-sub-title">开通订阅</div>
+              <div class="mine-sub-desc">解锁全部高级功能</div>
+            </div>
+            <button type="button" class="mine-sub-btn" id="btn-open-sub-cta">立即开通</button>
+          </div>
+        </section>
+
+        <!-- 健康档案卡片 -->
+        <section class="mine-block" id="card-health-profile" role="button" tabindex="0">
+          <div class="mine-block-head">
+            <span class="mine-cell-title">健康档案</span>
+            <span class="mine-cell-arrow" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </span>
+          </div>
+          <p class="mine-block-subtitle">个人档案，过敏史、慢性病史、家族病史</p>
+        </section>
+
+        <!-- 健康资料库卡片 -->
+        <section class="mine-block" id="card-health-library" role="button" tabindex="0">
+          <div class="mine-block-head">
+            <span class="mine-cell-title">健康资料库</span>
+            <span class="mine-cell-arrow" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </span>
+          </div>
+          <div class="mine-tags-wrap">
+            <span class="mine-lib-tag">门诊病历 (3)</span>
+            <span class="mine-lib-tag">住院病历 (1)</span>
+            <span class="mine-lib-tag">化验单 (1)</span>
+            <span class="mine-lib-tag">检查报告 (3)</span>
+            <span class="mine-lib-tag">体检报告 (1)</span>
+          </div>
+        </section>
+
+        <!-- 我的用药 / 设备管理 -->
+        <section class="mine-group">
+          <button type="button" class="mine-cell" id="cell-medication">
+            <span class="mine-cell-title">我的用药</span>
+            <span class="mine-cell-arrow" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </span>
+          </button>
+          <button type="button" class="mine-cell" id="cell-devices">
+            <span class="mine-cell-title">设备管理</span>
+            <span class="mine-cell-arrow" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </span>
+          </button>
+        </section>
+
+        <!-- 分享 / 关于我们 / 反馈 -->
+        <section class="mine-group" style="margin-bottom: 12px;">
+          <button type="button" class="mine-cell" id="cell-share">
+            <span class="mine-cell-title">分享</span>
+            <span class="mine-cell-arrow" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </span>
+          </button>
+          <button type="button" class="mine-cell" id="cell-about">
+            <span class="mine-cell-title">关于我们</span>
+            <span class="mine-cell-arrow" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </span>
+          </button>
+          <button type="button" class="mine-cell" id="cell-feedback">
+            <span class="mine-cell-title">反馈</span>
+            <span class="mine-cell-arrow" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </span>
+          </button>
+        </section>
+      </main>
+    </div>
+
+    <!-- 状态 20：开通订阅底部弹出 Sheet -->
+    <div class="mask bottom" id="mask-sub-benefits" role="dialog" aria-modal="true" aria-label="开通订阅">
+      <div class="sub-sheet" id="sheet-sub-benefits">
+        <div class="sub-sheet-hero">
+          <div class="sub-sheet-head">
+            <div class="sub-sheet-head-icon" aria-hidden="true">
+              <svg width="24" height="26" viewBox="0 0 24 26" fill="none">
+                <path d="M13.5 1.8 4 14.5h7.2L9.8 24.2 20 11.5h-7.2l.7-9.7Z" stroke="#FFFFFF" stroke-width="2.1" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <div>
+              <div class="sub-sheet-head-title">开通订阅</div>
+              <div class="sub-sheet-head-sub">解锁全部高级功能</div>
+            </div>
+          </div>
+
+          <!-- 右侧大号白色半透明闪电装饰 -->
+          <svg class="sub-sheet-watermark" width="136" height="148" viewBox="0 0 136 148" fill="none" aria-hidden="true">
+            <path d="M84 8 22 86h46l-10 54 62-78H74L84 8Z" stroke="rgba(255,255,255,0.88)" stroke-width="13" stroke-linejoin="round"/>
+          </svg>
+        </div>
+
+        <div class="sub-sheet-body">
+          <ul class="sub-benefit-list">
+            <li class="sub-benefit-item">
+              <span class="sub-benefit-check" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                  <path d="M3 8.2 6.5 11.5 13 4.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </span>
+              <span>AI智能问诊，不限次数咨询</span>
+            </li>
+            <li class="sub-benefit-item">
+              <span class="sub-benefit-check" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                  <path d="M3 8.2 6.5 11.5 13 4.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </span>
+              <span>个性化健康建议和预警</span>
+            </li>
+            <li class="sub-benefit-item">
+              <span class="sub-benefit-check" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                  <path d="M3 8.2 6.5 11.5 13 4.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </span>
+              <span>每月300积分，专业医生一对一咨询</span>
+            </li>
+            <li class="sub-benefit-item">
+              <span class="sub-benefit-check" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                  <path d="M3 8.2 6.5 11.5 13 4.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </span>
+              <span>智能病历将康数据分析和管理</span>
+            </li>
+          </ul>
+
+          <div class="sub-cta-wrap">
+            <button type="button" class="sub-cta-btn" id="btn-sub-now">立即开通 ¥19.9/月</button>
+          </div>
+
+          <div class="sub-agree-row" id="row-sub-agree" role="checkbox" aria-checked="true" tabindex="0">
+            <span class="sub-agree-box" id="box-sub-agree" aria-hidden="true">
+              <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+                <path d="M2.2 6.2 4.8 8.8 9.8 3.6" stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </span>
+            <span class="sub-agree-text">我已阅读并同意本平台《会员服务协议》《自动扣费协议》，虚拟商品一经支付不支持退款</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 状态 21：跨端通用确认支付弹窗 -->
+    <div class="mask bottom" id="mask-pay-checkout" role="dialog" aria-modal="true" aria-label="确认支付">
+      <div class="pay-sheet" id="sheet-pay-checkout">
+        <div class="pay-sheet-header">
+          <span class="pay-sheet-title">确认支付</span>
+          <button type="button" class="pay-close-btn" id="btn-pay-close" aria-label="关闭">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+              <path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="pay-amount-box">
+          <div class="pay-amount-main"><span class="pay-currency">¥</span>19.90</div>
+          <div class="pay-amount-tags">
+            <span class="pay-discount-tag">首月特惠</span>
+            <span class="pay-origin-price">¥39.90/月</span>
+          </div>
+        </div>
+
+        <!-- 订单信息卡片 -->
+        <div class="pay-card">
+          <div class="pay-card-row pay-product-row">
+            <div class="pay-product-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+                <rect x="4" y="4" width="16" height="16" rx="4" fill="#165DFF"/>
+                <path d="M12 8.2v7.6M8.2 12h7.6" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <div class="pay-product-info">
+              <div class="pay-product-title">连续包月会员</div>
+              <div class="pay-product-sub">AI健康问诊 · 每月赠送300积分</div>
+            </div>
+          </div>
+          <div class="pay-card-row pay-meta-row">
+            <span class="pay-meta-label">开通账号</span>
+            <span class="pay-meta-value" id="pay-account-name">章小雨 (159****9998)</span>
+          </div>
+          <div class="pay-card-row pay-meta-row">
+            <span class="pay-meta-label">续费说明</span>
+            <span class="pay-meta-value">到期自动续费，可随时取消</span>
+          </div>
+        </div>
+
+        <!-- 支付方式选择卡片 -->
+        <div class="pay-card pay-method-card">
+          <div class="pay-section-label">支付方式</div>
+          <div class="pay-method-list" role="radiogroup" aria-label="选择支付方式">
+            <button type="button" class="pay-method-item selected" data-method="微信支付" role="radio" aria-checked="true">
+              <span class="pay-method-left">
+                <span class="pay-method-icon pay-icon-wechat" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                    <path d="M9.5 4C5.4 4 2 6.8 2 10.3c0 2 1.1 3.7 2.8 4.9L4 17.6l2.6-1.3c.9.3 1.9.4 2.9.4.4 0 .8 0 1.1-.1-.2-.6-.3-1.2-.3-1.8 0-3.3 3.1-5.9 6.9-5.9.5 0 1 .1 1.5.2C17.8 6 14 4 9.5 4Zm-2.7 5.2a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm5.2 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z" fill="#FFFFFF"/>
+                    <path d="M17.2 10.2c-3.2 0-5.8 2.2-5.8 4.9s2.6 4.9 5.8 4.9c.7 0 1.4-.1 2.1-.3l2 1-.6-1.9c1.3-.9 2.2-2.2 2.2-3.7 0-2.7-2.6-4.9-5.7-4.9Zm-1.9 4a.8.8 0 1 1 0-1.6.8.8 0 0 1 0 1.6Zm3.8 0a.8.8 0 1 1 0-1.6.8.8 0 0 1 0 1.6Z" fill="#FFFFFF"/>
+                  </svg>
+                </span>
+                <span class="pay-method-name">微信支付</span>
+                <span class="pay-method-badge">推荐</span>
+              </span>
+              <span class="pay-radio" aria-hidden="true">
+                <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+                  <path d="M2.2 6.2 4.8 8.8 9.8 3.6" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </span>
+            </button>
+
+            <button type="button" class="pay-method-item" data-method="支付宝" role="radio" aria-checked="false">
+              <span class="pay-method-left">
+                <span class="pay-method-icon pay-icon-alipay" aria-hidden="true">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+                    <path d="M5 7h14M12 4.5V10M7.2 10h9.6c-.9 4.1-3.3 7.1-7.4 8.7-2.2.8-4.1.1-4.6-1.3-.5-1.5.5-3.2 2.6-3.7 2.8-.6 6.6.8 11.6 3.5" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </span>
+                <span class="pay-method-name">支付宝</span>
+              </span>
+              <span class="pay-radio" aria-hidden="true">
+                <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+                  <path d="M2.2 6.2 4.8 8.8 9.8 3.6" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </span>
+            </button>
+
+            <button type="button" class="pay-method-item" data-method="银行卡支付" role="radio" aria-checked="false">
+              <span class="pay-method-left">
+                <span class="pay-method-icon pay-icon-bank" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                    <rect x="3" y="5.5" width="18" height="13" rx="2.5" stroke="#165DFF" stroke-width="1.9"/>
+                    <path d="M3 10h18M7 14.5h4" stroke="#165DFF" stroke-width="1.9" stroke-linecap="round"/>
+                  </svg>
+                </span>
+                <span class="pay-method-name">银行卡支付</span>
+              </span>
+              <span class="pay-radio" aria-hidden="true">
+                <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+                  <path d="M2.2 6.2 4.8 8.8 9.8 3.6" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div class="pay-footer">
+          <button type="button" class="btn btn-primary pay-confirm-btn" id="btn-confirm-pay">确认支付 ¥19.90</button>
+          <p class="pay-footer-note">支付即代表同意《会员服务协议》与《自动续费协议》</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="../js/common.js"></script>
+  <script src="../js/mine.js"></script>
+</body>
+</html>

@@ -1,0 +1,585 @@
+/**
+ * 模块4：健康档案、基本信息编辑与慢性病史样式表
+ * 覆盖状态：22（健康档案总览）~ 31（慢性病史-添加）
+ */
+
+/* ==================== 导航栏与返回图标 ==================== */
+.profile-nav-bar {
+  border-bottom: 1px solid transparent;
+}
+
+.profile-nav-bar.with-border {
+  border-bottom-color: var(--divider-color);
+}
+
+.profile-back-btn {
+  width: 32px;
+  height: 32px;
+  margin-left: -6px;
+  padding: 0;
+  color: var(--text-1);
+}
+
+/* ==================== 页面滚动容器与底部按钮区 ==================== */
+.profile-scroll {
+  padding: 12px 12px 24px;
+}
+
+.profile-scroll.flush {
+  padding: 0;
+}
+
+.profile-footer-action {
+  flex: none;
+  padding: 12px 16px 8px;
+  background: transparent;
+}
+
+.profile-footer-action .btn-primary {
+  height: 44px;
+  font-size: 16px;
+  font-weight: 500;
+  border-radius: var(--radius-pill);
+}
+
+/* ==================== state=22 健康档案总览 ==================== */
+.archive-card {
+  background: var(--bg-card);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.archive-card:active {
+  background: #FAFAFC;
+}
+
+.archive-card + .archive-card {
+  margin-top: 12px;
+}
+
+.archive-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.archive-card-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-1);
+  line-height: 22px;
+}
+
+.archive-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #B4B8C0;
+}
+
+/* 基本信息 2列×3行 网格 */
+.basic-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  row-gap: 16px;
+  column-gap: 12px;
+}
+
+.basic-cell-label {
+  font-size: 13px;
+  color: var(--text-3);
+  line-height: 18px;
+  margin-bottom: 4px;
+}
+
+.basic-cell-value {
+  font-size: 15px;
+  color: var(--text-1);
+  line-height: 21px;
+  font-weight: 400;
+}
+
+/* 过敏史淡黄胶囊 */
+.allergy-tags-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.allergy-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 5px 16px;
+  border-radius: var(--radius-pill);
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.allergy-empty-tip {
+  font-size: 14px;
+  color: var(--text-3);
+}
+
+/* 慢性病史与家族病史列表块 */
+.history-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.history-item-sub {
+  font-size: 13px;
+  color: var(--text-3);
+  line-height: 18px;
+  margin-bottom: 4px;
+}
+
+.history-item-main {
+  font-size: 15px;
+  color: var(--text-1);
+  line-height: 21px;
+}
+
+/* ==================== state=23 基本信息详情页 ==================== */
+.basic-list-card {
+  background: var(--bg-card);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.basic-row {
+  height: 56px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--bg-card);
+  cursor: pointer;
+}
+
+.basic-row:active {
+  background: #FAFAFC;
+}
+
+.basic-row + .basic-row {
+  border-top: 1px solid var(--divider-color);
+}
+
+.basic-row-label {
+  font-size: 15px;
+  color: var(--text-1);
+}
+
+.basic-row-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.basic-row-val {
+  font-size: 15px;
+  color: var(--text-3);
+}
+
+/* ==================== state=24 底部滚轮选择器（含性别/血型/身高） ==================== */
+.profile-picker-sheet {
+  width: 100%;
+  background: var(--bg-card);
+  overflow: hidden;
+}
+
+.profile-picker-header {
+  height: 48px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--bg-card);
+}
+
+.profile-picker-btn {
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 16px;
+  color: var(--primary);
+  cursor: pointer;
+  padding: 6px 4px;
+}
+
+.profile-picker-btn:active {
+  opacity: 0.7;
+}
+
+.profile-picker-title {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text-1);
+}
+
+.profile-picker-body {
+  position: relative;
+  height: 216px;
+  overflow: hidden;
+  background: var(--bg-card);
+}
+
+/* 居中选中行上下边界线，还原原图两条横线 */
+.profile-picker-highlight {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  height: 44px;
+  border-top: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--border-color);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.profile-picker-col {
+  height: 100%;
+  overflow-y: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  padding: 86px 0;
+  scroll-snap-type: y mandatory;
+}
+
+.profile-picker-col::-webkit-scrollbar {
+  display: none;
+}
+
+.profile-picker-opt {
+  height: 44px;
+  line-height: 44px;
+  text-align: center;
+  font-size: 16px;
+  color: var(--text-4);
+  cursor: pointer;
+  scroll-snap-align: center;
+  transition: color 0.12s ease;
+  user-select: none;
+}
+
+.profile-picker-opt.active {
+  color: var(--text-1);
+  font-size: 17px;
+  font-weight: 400;
+}
+
+/* ==================== state=25 / 27 / 28 中央弹窗 ==================== */
+.profile-dialog-box {
+  width: 280px;
+  background: var(--bg-card);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.16);
+}
+
+.profile-dialog-body {
+  padding: 22px 20px 20px;
+  text-align: center;
+}
+
+.profile-dialog-title {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text-1);
+  line-height: 24px;
+  margin-bottom: 14px;
+}
+
+.profile-dialog-desc {
+  font-size: 15px;
+  color: var(--text-2);
+  line-height: 22px;
+  margin-top: -4px;
+}
+
+.profile-dialog-input-wrap {
+  background: var(--bg-input);
+  border-radius: var(--radius-xs);
+  height: 40px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+}
+
+.profile-dialog-input {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 15px;
+  color: var(--text-1);
+  caret-color: var(--primary);
+}
+
+.profile-dialog-input::placeholder {
+  color: var(--text-4);
+}
+
+.profile-dialog-actions {
+  display: flex;
+  border-top: 1px solid var(--border-color);
+}
+
+.profile-dialog-btn {
+  flex: 1;
+  height: 46px;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 16px;
+  color: var(--text-1);
+  cursor: pointer;
+}
+
+.profile-dialog-btn + .profile-dialog-btn {
+  border-left: 1px solid var(--border-color);
+}
+
+.profile-dialog-btn.primary {
+  color: var(--primary);
+  font-weight: 400;
+}
+
+.profile-dialog-btn:active {
+  background: var(--bg-page);
+}
+
+/* ==================== state=26 过敏史管理页 ==================== */
+.allergy-page-body {
+  flex: 1;
+  min-height: 0;
+  padding: 12px 12px 10px;
+  display: flex;
+  flex-direction: column;
+}
+
+.allergy-board-card {
+  flex: 1;
+  min-height: 0;
+  background: var(--bg-card);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  overflow-y: auto;
+}
+
+.allergy-edit-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-size: 15px;
+  line-height: 20px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.allergy-edit-pill:active {
+  opacity: 0.8;
+}
+
+.allergy-pill-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border: none;
+  background: transparent;
+  color: var(--warning);
+  padding: 0;
+  cursor: pointer;
+}
+
+/* ==================== state=29 / 30 慢性病史列表与左滑操作 ==================== */
+.chronic-list-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-top: 8px;
+}
+
+.chronic-swipe-item {
+  position: relative;
+  height: 54px;
+  background: var(--bg-card);
+  overflow: hidden;
+  border-bottom: 1px solid var(--divider-color);
+  user-select: none;
+}
+
+.chronic-swipe-actions {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 128px;
+  display: flex;
+  z-index: 1;
+}
+
+.chronic-action-btn {
+  flex: 1;
+  border: none;
+  color: #FFFFFF;
+  font-family: inherit;
+  font-size: 15px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.chronic-action-btn.edit {
+  background: #A9AEB8;
+}
+
+.chronic-action-btn.delete {
+  background: var(--danger);
+}
+
+.chronic-action-btn:active {
+  opacity: 0.88;
+}
+
+.chronic-swipe-content {
+  position: relative;
+  z-index: 2;
+  height: 100%;
+  padding: 0 16px;
+  background: var(--bg-card);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  transition: transform 0.22s ease;
+  cursor: pointer;
+}
+
+.chronic-swipe-item.swiped .chronic-swipe-content {
+  transform: translateX(-128px);
+}
+
+.chronic-row-year {
+  font-size: 15px;
+  color: var(--text-1);
+}
+
+.chronic-row-name {
+  font-size: 15px;
+  color: var(--text-1);
+}
+
+/* ==================== state=31 添加慢性病史表单页 ==================== */
+.chronic-form-wrap {
+  flex: 1;
+  min-height: 0;
+  padding-top: 8px;
+}
+
+.chronic-time-row {
+  height: 52px;
+  padding: 0 16px;
+  background: var(--bg-card);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+}
+
+.chronic-time-row:active {
+  background: #FAFAFC;
+}
+
+.chronic-time-label {
+  font-size: 15px;
+  color: var(--text-1);
+}
+
+.chronic-time-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  color: var(--text-3);
+}
+
+.chronic-textarea-card {
+  margin-top: 10px;
+  background: var(--bg-card);
+  padding: 14px 16px 12px;
+  display: flex;
+  flex-direction: column;
+}
+
+.chronic-textarea {
+  width: 100%;
+  height: 92px;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--text-1);
+  caret-color: var(--primary);
+}
+
+.chronic-textarea::placeholder {
+  color: var(--text-4);
+}
+
+.chronic-char-count {
+  text-align: right;
+  font-size: 13px;
+  color: var(--text-3);
+  margin-top: 6px;
+}
+
+/* ==================== state=30 / 31 原图居中黑色状态方块提示 ==================== */
+.center-status-hud {
+  position: absolute;
+  left: 50%;
+  top: 48%;
+  transform: translate(-50%, -50%);
+  padding: 14px 22px;
+  min-width: 88px;
+  border-radius: var(--radius-sm);
+  background: rgba(29, 33, 41, 0.88);
+  color: #FFFFFF;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  z-index: 60;
+  text-align: center;
+  pointer-events: none;
+}
+
+.center-status-hud.show {
+  display: flex;
+}
+
+.center-status-hud-text {
+  font-size: 14px;
+  line-height: 20px;
+  color: #FFFFFF;
+  white-space: nowrap;
+}

@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>问一问 - AI健康问诊</title>
+  <link rel="stylesheet" href="../css/common.css" />
+  <link rel="stylesheet" href="../css/ai-health.css" />
+</head>
+<body>
+  <div class="app-shell chat-shell" id="aiChatPage">
+    <!-- iOS 状态栏 -->
+    <div data-status-bar="white"></div>
+
+    <!-- 顶部导航栏 -->
+    <header class="nav-bar chat-nav">
+      <div class="nav-left">
+        <button class="nav-btn nav-grid-btn" id="navDrawerBtn" type="button" aria-label="打开健康数据与历史记录">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+            <rect x="2.5" y="2.5" width="6" height="6" rx="1.2" stroke="#4E5969" stroke-width="1.7" />
+            <rect x="11.5" y="2.5" width="6" height="6" rx="1.2" stroke="#4E5969" stroke-width="1.7" />
+            <rect x="2.5" y="11.5" width="6" height="6" rx="1.2" stroke="#4E5969" stroke-width="1.7" />
+            <rect x="11.5" y="11.5" width="6" height="6" rx="1.2" stroke="#4E5969" stroke-width="1.7" />
+          </svg>
+        </button>
+      </div>
+      <div class="nav-title">问一问</div>
+      <div class="nav-right">
+        <button class="nav-btn nav-mine-btn" id="navMineBtn" type="button">
+          我的
+          <span class="nav-mine-dot" aria-hidden="true"></span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 淡黄色血压预警横幅 -->
+    <div class="warning-banner" id="warningBanner" role="button" tabindex="0">
+      <span class="warning-banner-text">您的血压指标近期有波动，建议及时进行复查并...</span>
+      <span class="warning-banner-arrow" aria-hidden="true">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+          <path d="M5 2.5L9.5 7L5 11.5" stroke="#C96A00" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </span>
+    </div>
+
+    <!-- 主内容滚动区 -->
+    <main class="scroll-area chat-scroll" id="chatScroll">
+      <!-- 每日药物小常识卡片 -->
+      <section class="tip-card" id="dailyTipCard">
+        <div class="tip-card-header">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 2.5C8.4 2.5 5.5 5.3 5.5 8.8c0 2.3 1.2 4.3 3 5.4.5.3.8.8.9 1.4l.1.9h5l.1-.9c.1-.6.4-1.1.9-1.4 1.8-1.1 3-3.1 3-5.4 0-3.5-2.9-6.3-6.5-6.3Z" fill="#FFD147" stroke="#E89E00" stroke-width="1.2" />
+            <path d="M9.6 18.2h4.8M10.2 20.5h3.6" stroke="#86909C" stroke-width="1.6" stroke-linecap="round" />
+            <path d="M10.5 14v-3.2c0-.5.4-.9 1-.9h1c.6 0 1 .4 1 .9V14" stroke="#FFF8DB" stroke-width="1.2" stroke-linecap="round" />
+          </svg>
+          <span class="tip-card-label">每日药物小常识</span>
+        </div>
+        <h2 class="tip-card-title">阿司匹林服用小贴士：正确服用方法及注意...</h2>
+        <p class="tip-card-desc">阿司匹林是一种常见的解热镇痛药，但它的使用方法和注意事项却常常被人们忽视。</p>
+      </section>
+
+      <!-- State 11/12/13：你可以这样问 -->
+      <section class="suggest-section" id="suggestSection">
+        <div class="suggest-title">你可以这样问</div>
+        <div class="suggest-list">
+          <button class="suggest-pill" type="button">请分析我最近7天的健康数据</button>
+          <button class="suggest-pill" type="button">嗓子疼，需要注意什么？</button>
+        </div>
+      </section>
+
+      <!-- State 14：多轮症状分析对话流 -->
+      <section class="chat-messages" id="chatMessages">
+        <!-- AI 欢迎与症状选项 -->
+        <div class="msg-row">
+          <div class="ai-avatar">AI</div>
+          <div class="ai-bubble">
+            <div>您好！我是您的AI健康助手。请描述您的症状，我会通过多轮对话帮您分析可能的病因。</div>
+            <div class="symptom-tags">
+              <button class="symptom-tag" type="button">头疼</button>
+              <button class="symptom-tag" type="button">发烧</button>
+              <button class="symptom-tag" type="button">咳嗽</button>
+              <button class="symptom-tag" type="button">腹痛</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 用户症状描述气泡 -->
+        <div class="msg-row user">
+          <div class="user-bubble">发烧咳嗽，已经持续一天</div>
+        </div>
+
+        <!-- AI 初步分析提示 -->
+        <div class="msg-row">
+          <div class="ai-avatar">AI</div>
+          <div class="ai-bubble">根据您描述的症状，我已经完成初步分析。以下是诊断结果：</div>
+        </div>
+
+        <!-- 诊断结果分析大卡片 -->
+        <div class="diagnosis-card">
+          <div class="diagnosis-header">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <rect x="3" y="2.5" width="10" height="11.5" rx="1.5" fill="#86909C" />
+              <rect x="5.5" y="1.5" width="5" height="2" rx="0.8" fill="#4E5969" />
+              <path d="M5.5 8.2l1.8 1.8L10.8 6.5" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>诊断结果分析</span>
+          </div>
+
+          <!-- 结果项 1：普通感冒 -->
+          <div class="diagnosis-item">
+            <div class="diagnosis-icon-wrap">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <circle cx="12" cy="12" r="6" fill="#00A83C" />
+                <path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1" stroke="#00A83C" stroke-width="2" stroke-linecap="round" />
+                <circle cx="12" cy="2.8" r="1.1" fill="#00A83C" />
+                <circle cx="12" cy="21.2" r="1.1" fill="#00A83C" />
+                <circle cx="2.8" cy="12" r="1.1" fill="#00A83C" />
+                <circle cx="21.2" cy="12" r="1.1" fill="#00A83C" />
+                <circle cx="10.2" cy="11" r="1.2" fill="#FFFFFF" />
+                <circle cx="14" cy="13.5" r="1.4" fill="#FFFFFF" />
+              </svg>
+            </div>
+            <div class="diagnosis-info">
+              <div class="diagnosis-name">普通感冒</div>
+              <div class="diagnosis-prob">可能性：90%</div>
+            </div>
+          </div>
+
+          <!-- 结果项 2：上呼吸道感染 -->
+          <div class="diagnosis-item">
+            <div class="diagnosis-icon-wrap">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M11 4.5a5.5 5.5 0 0 0-5.5 5.5v3.2c0 1.4.8 2.6 2 3.2V19h6.2v-2.2c1.1-.4 1.8-1.4 1.8-2.6v-.8l1.2-.5c.5-.2.6-.9.2-1.3l-1-1V10A5.5 5.5 0 0 0 11 4.5Z" fill="#00A83C" />
+                <circle cx="18.2" cy="12.5" r="0.9" fill="#00A83C" />
+                <circle cx="20.4" cy="11.2" r="0.8" fill="#00A83C" />
+                <circle cx="20.2" cy="14" r="0.8" fill="#00A83C" />
+                <circle cx="18.5" cy="15.5" r="0.7" fill="#00A83C" />
+              </svg>
+            </div>
+            <div class="diagnosis-info">
+              <div class="diagnosis-name">上呼吸道感染</div>
+              <div class="diagnosis-prob">可能性：60%</div>
+            </div>
+          </div>
+
+          <!-- 黄色建议措施卡片 -->
+          <div class="advice-box">
+            <div class="advice-title">
+              <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M10 2a5.5 5.5 0 0 0-3.2 10c.5.4.8 1 .9 1.6h4.6c.1-.6.4-1.2.9-1.6A5.5 5.5 0 0 0 10 2Z" fill="#D25F00" />
+                <path d="M8.2 15.5h3.6M8.8 17.6h2.4" stroke="#D25F00" stroke-width="1.5" stroke-linecap="round" />
+              </svg>
+              <span>建议措施</span>
+            </div>
+            <ul class="advice-list">
+              <li>
+                <svg class="advice-check" width="13" height="13" viewBox="0 0 14 14" fill="none"><path d="M2.5 7.5l3 3 6-6.5" stroke="#C96A00" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                <span>多休息，保持充足睡眠</span>
+              </li>
+              <li>
+                <svg class="advice-check" width="13" height="13" viewBox="0 0 14 14" fill="none"><path d="M2.5 7.5l3 3 6-6.5" stroke="#C96A00" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                <span>多喝温水，注意保暖</span>
+              </li>
+              <li>
+                <svg class="advice-check" width="13" height="13" viewBox="0 0 14 14" fill="none"><path d="M2.5 7.5l3 3 6-6.5" stroke="#C96A00" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                <span>如症状持续超过3天，建议及时就医</span>
+              </li>
+            </ul>
+          </div>
+
+          <!-- 附近医院 & 专家咨询双卡片入口 -->
+          <div class="service-entry-grid">
+            <button class="service-entry-card white-card" type="button" data-go-page="hospitals.html" data-go-state="57">
+              <span class="service-entry-icon">
+                <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
+                  <path d="M4 17V5.5A1.5 1.5 0 0 1 5.5 4h9A1.5 1.5 0 0 1 16 5.5V17" fill="#FFFFFF" />
+                  <path d="M8 17v-3.5h4V17" fill="#165DFF" />
+                  <path d="M10 6.5v4M8 8.5h4" stroke="#165DFF" stroke-width="1.6" stroke-linecap="round" />
+                </svg>
+              </span>
+              <span class="service-entry-label">附近医院</span>
+            </button>
+            <button class="service-entry-card white-card" type="button" data-go-page="experts.html" data-go-state="49">
+              <span class="service-entry-icon">
+                <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
+                  <path d="M4.5 11.5V10a5.5 5.5 0 0 1 11 0v1.5" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" />
+                  <rect x="3.5" y="10.5" width="3" height="4.5" rx="1.2" fill="#FFFFFF" />
+                  <rect x="13.5" y="10.5" width="3" height="4.5" rx="1.2" fill="#FFFFFF" />
+                </svg>
+              </span>
+              <span class="service-entry-label">专家咨询</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 动态追加对话容器 -->
+        <div id="dynamicMessages" style="display:flex; flex-direction:column; gap:14px;"></div>
+      </section>
+    </main>
+
+    <!-- 底部操作区（胶囊快捷按钮 + 输入卡片 + State 12 上传菜单） -->
+    <div class="chat-composer-wrap">
+      <!-- State 12：上传菜单浮层 -->
+      <div class="upload-menu-popover" id="uploadMenu" role="menu">
+        <button class="upload-menu-item" type="button" data-upload-type="检查照片.jpg">
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
+            <rect x="2.5" y="3.5" width="15" height="13" rx="2" stroke="#4E5969" stroke-width="1.5" />
+            <circle cx="7" cy="8" r="1.4" fill="#4E5969" />
+            <path d="M3.5 14l4-4 3 2.5 2.5-2 3.5 3.5" stroke="#4E5969" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>照片</span>
+        </button>
+        <button class="upload-menu-item" type="button" data-upload-type="现场拍照.jpg">
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
+            <path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h2l1.2-1.5h3.6L13 5.5h2A1.5 1.5 0 0 1 16.5 7v7.5A1.5 1.5 0 0 1 15 16H5a1.5 1.5 0 0 1-1.5-1.5V7Z" stroke="#4E5969" stroke-width="1.5" />
+            <circle cx="10" cy="10.8" r="2.6" stroke="#4E5969" stroke-width="1.5" />
+          </svg>
+          <span>拍照</span>
+        </button>
+        <button class="upload-menu-item" type="button" data-upload-type="检查报告.doc">
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
+            <path d="M3 5.5A1.5 1.5 0 0 1 4.5 4h3.4l1.5 1.8h6.1A1.5 1.5 0 0 1 17 7.3v7.2a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5V5.5Z" stroke="#4E5969" stroke-width="1.5" />
+          </svg>
+          <span>本机文件</span>
+        </button>
+        <button class="upload-menu-item" type="button" data-upload-type="历史病历.pdf">
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
+            <path d="M4 4.5v11M8 5.5h8M8 10h8M8 14.5h5.5" stroke="#4E5969" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+          <span>资料库</span>
+        </button>
+      </div>
+
+      <!-- 快捷胶囊按钮 -->
+      <div class="quick-pills-row">
+        <button class="quick-pill-btn" id="pillSymptom" type="button">症状分析</button>
+        <button class="quick-pill-btn" id="pillRecord" type="button">病历分析</button>
+      </div>
+
+      <!-- 输入卡片 -->
+      <div class="composer-card">
+        <!-- 已附加文件栏（State 13） -->
+        <div class="composer-attachment" id="composerAttachment">
+          <div class="attachment-chip">
+            <svg width="16" height="16" viewBox="0 0 18 18" fill="none">
+              <path d="M4 2.5h6.5L14 6v9.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-12a1 1 0 0 1 1-1Z" stroke="#4E5969" stroke-width="1.4" />
+              <path d="M6 9.5h6M6 12.5h4" stroke="#4E5969" stroke-width="1.4" stroke-linecap="round" />
+            </svg>
+            <span id="attachmentName">检查报告.doc</span>
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+              <path d="M3 8.5l3.2 3.2L13 4.8" stroke="#00B42A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </div>
+          <button class="attachment-del-btn" id="attachmentDelBtn" type="button" aria-label="删除附件">
+            <svg width="16" height="16" viewBox="0 0 18 18" fill="none">
+              <path d="M3.5 5h11M7 5V3.5h4V5M5 5l.8 10h6.4L13 5" stroke="#4E5969" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M7.8 8v4M10.2 8v4" stroke="#4E5969" stroke-width="1.4" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+
+        <!-- 输入主行 -->
+        <div class="composer-input-row">
+          <button class="plus-toggle-btn" id="plusToggleBtn" type="button" aria-label="展开上传选项">
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+              <path d="M7 2v10M2 7h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+            </svg>
+          </button>
+          <div class="composer-input-box" id="composerInputBox">
+            <input class="composer-input" id="chatInput" type="text" placeholder="有什么健康问题吗" />
+            <span class="fake-caret" aria-hidden="true"></span>
+          </div>
+          <div class="composer-actions">
+            <button class="mic-btn" id="micBtn" type="button" aria-label="语音输入">
+              <svg width="20" height="20" viewBox="0 0 22 22" fill="none">
+                <rect x="8" y="3" width="6" height="10" rx="3" stroke="#4E5969" stroke-width="1.6" />
+                <path d="M5 10.5a6 6 0 0 0 12 0M11 16.5v3M8 19.5h6" stroke="#4E5969" stroke-width="1.6" stroke-linecap="round" />
+              </svg>
+            </button>
+            <button class="send-btn" id="sendBtn" type="button" aria-label="发送消息">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+                <path d="M8 12.5V3.5M4 7.5L8 3.5l4 4" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- State 13：模拟输入法键盘 -->
+    <section class="soft-keyboard" id="softKeyboard" aria-label="输入法键盘">
+      <div class="kb-toolbar">
+        <button class="kb-hide-btn" id="kbHideBtn" type="button" aria-label="收起键盘">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+            <path d="M3.5 5.8L8 10.2l4.5-4.4" stroke="#1D2129" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+      </div>
+      <div class="kb-row">
+        <button class="kb-key" type="button" data-key="1">1</button>
+        <button class="kb-key" type="button" data-key="2">2</button>
+        <button class="kb-key" type="button" data-key="3">3</button>
+        <button class="kb-key" type="button" data-key="4">4</button>
+        <button class="kb-key" type="button" data-key="5">5</button>
+        <button class="kb-key" type="button" data-key="6">6</button>
+        <button class="kb-key" type="button" data-key="7">7</button>
+        <button class="kb-key" type="button" data-key="8">8</button>
+        <button class="kb-key" type="button" data-key="9">9</button>
+        <button class="kb-key" type="button" data-key="0">0</button>
+      </div>
+      <div class="kb-row">
+        <button class="kb-key" type="button" data-key="Q">Q</button>
+        <button class="kb-key" type="button" data-key="W">W</button>
+        <button class="kb-key" type="button" data-key="E">E</button>
+        <button class="kb-key pressed" type="button" data-key="R">R</button>
+        <button class="kb-key" type="button" data-key="T">T</button>
+        <button class="kb-key" type="button" data-key="Y">Y</button>
+        <button class="kb-key" type="button" data-key="U">U</button>
+        <button class="kb-key" type="button" data-key="I">I</button>
+        <button class="kb-key" type="button" data-key="O">O</button>
+        <button class="kb-key" type="button" data-key="P">P</button>
+      </div>
+      <div class="kb-row">
+        <button class="kb-key" type="button" data-key="A">A</button>
+        <button class="kb-key" type="button" data-key="S">S</button>
+        <button class="kb-key" type="button" data-key="D">D</button>
+        <button class="kb-key" type="button" data-key="F">F</button>
+        <button class="kb-key" type="button" data-key="G">G</button>
+        <button class="kb-key" type="button" data-key="H">H</button>
+        <button class="kb-key" type="button" data-key="J">J</button>
+        <button class="kb-key" type="button" data-key="K">K</button>
+        <button class="kb-key" type="button" data-key="L">L</button>
+      </div>
+      <div class="kb-row">
+        <button class="kb-key" type="button" data-key="Z">Z</button>
+        <button class="kb-key" type="button" data-key="X">X</button>
+        <button class="kb-key" type="button" data-key="C">C</button>
+        <button class="kb-key" type="button" data-key="V">V</button>
+        <button class="kb-key" type="button" data-key="B">B</button>
+        <button class="kb-key" type="button" data-key="N">N</button>
+        <button class="kb-key" type="button" data-key="M">M</button>
+        <button class="kb-key kb-key-backspace" type="button" data-key="BACKSPACE" aria-label="退格">
+          <svg width="24" height="18" viewBox="0 0 24 18" fill="none">
+            <path d="M8.2 2.5H20a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5H8.2a1.5 1.5 0 0 1-1.1-.5L2.4 9.7a1 1 0 0 1 0-1.4L7.1 3a1.5 1.5 0 0 1 1.1-.5Z" stroke="#1D2129" stroke-width="1.5" />
+            <path d="M11.5 6.5l5 5M16.5 6.5l-5 5" stroke="#1D2129" stroke-width="1.5" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+    </section>
+
+    <!-- iOS 底部安全区 -->
+    <div data-home-indicator></div>
+
+    <!-- State 17 & 18：左侧滑出抽屉 -->
+    <div class="drawer-overlay" id="drawerOverlay">
+      <aside class="side-drawer" aria-label="健康数据与历史记录">
+        <!-- 抽屉顶部与 iOS 状态栏对齐 -->
+        <div class="drawer-status-bar">12:00</div>
+
+        <!-- 顶部 Tab 切换 -->
+        <div class="drawer-tabs">
+          <button class="drawer-tab active" id="drawerTabRealtime" type="button">实时数据</button>
+          <button class="drawer-tab" id="drawerTabHistory" type="button">历史记录</button>
+        </div>
+
+        <!-- State 17：实时数据面板 -->
+        <div class="drawer-panel active" id="panelRealtime">
+          <div class="drawer-med-section">
+            <h3 class="drawer-sec-title">今日用药</h3>
+            <div class="med-grid">
+              <div class="med-card">
+                <div class="med-name">阿司匹林</div>
+                <div class="med-time">早餐后服用</div>
+              </div>
+              <div class="med-card">
+                <div class="med-name">维生素D</div>
+                <div class="med-time">晚餐后服用</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="drawer-health-section">
+            <div class="health-head-row">
+              <h3 class="drawer-sec-title" style="margin-bottom:0;">健康数据</h3>
+              <div class="health-head-actions">
+                <button class="icon-plain-btn" id="refreshHealthBtn" type="button" aria-label="刷新健康数据">
+                  <svg width="17" height="17" viewBox="0 0 20 20" fill="none">
+                    <path d="M16.5 9.5a6.5 6.5 0 0 0-11-4.7M3.5 10.5a6.5 6.5 0 0 0 11 4.7" stroke="#4E5969" stroke-width="1.6" stroke-linecap="round" />
+                    <path d="M16.5 5v4.5H12M3.5 15v-4.5H8" stroke="#4E5969" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </button>
+                <button class="icon-plain-btn" type="button" aria-label="更多操作">
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                    <circle cx="8" cy="3.5" r="1.2" fill="#4E5969" />
+                    <circle cx="8" cy="8" r="1.2" fill="#4E5969" />
+                    <circle cx="8" cy="12.5" r="1.2" fill="#4E5969" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div class="health-sync-time" id="healthSyncTime">同步于1分钟前</div>
+
+            <div class="health-metrics-row">
+              <div class="metric-card hr">
+                <div class="metric-top">
+                  <span class="metric-label">心率</span>
+                  <span class="metric-heart-badge">
+                    <svg width="16" height="16" viewBox="0 0 20 20" fill="none">
+                      <path d="M10 17s-6.5-4.1-6.5-8.5A3.6 3.6 0 0 1 10 6.2a3.6 3.6 0 0 1 6.5 2.3C16.5 12.9 10 17 10 17Z" fill="#FFFFFF" />
+                      <path d="M5.5 10h2.2l1-2 1.8 4 1-2h2.5" stroke="#F53F3F" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </span>
+                </div>
+                <div class="metric-val">92</div>
+                <div class="metric-unit">次/分</div>
+                <div class="metric-trend up">↑ 较昨日 +8</div>
+              </div>
+
+              <div class="metric-card bg">
+                <div class="metric-top">
+                  <span class="metric-label">血糖</span>
+                </div>
+                <div class="metric-val" style="margin-top:6px;">5.6</div>
+                <div class="metric-unit">mmol/L</div>
+                <div class="metric-trend stable">稳定</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="drawer-footer-services">
+            <button class="service-entry-card" type="button" data-go-page="hospitals.html" data-go-state="57">
+              <span class="service-entry-icon">
+                <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
+                  <path d="M4 17V5.5A1.5 1.5 0 0 1 5.5 4h9A1.5 1.5 0 0 1 16 5.5V17" fill="#FFFFFF" />
+                  <path d="M8 17v-3.5h4V17" fill="#165DFF" />
+                  <path d="M10 6.5v4M8 8.5h4" stroke="#165DFF" stroke-width="1.6" stroke-linecap="round" />
+                </svg>
+              </span>
+              <span class="service-entry-label">附近医院</span>
+            </button>
+            <button class="service-entry-card" type="button" data-go-page="experts.html" data-go-state="49">
+              <span class="service-entry-icon">
+                <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
+                  <path d="M4.5 11.5V10a5.5 5.5 0 0 1 11 0v1.5" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" />
+                  <rect x="3.5" y="10.5" width="3" height="4.5" rx="1.2" fill="#FFFFFF" />
+                  <rect x="13.5" y="10.5" width="3" height="4.5" rx="1.2" fill="#FFFFFF" />
+                </svg>
+              </span>
+              <span class="service-entry-label">专家咨询</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- State 18：历史记录面板 -->
+        <div class="drawer-panel" id="panelHistory">
+          <div class="history-panel-inner">
+            <button class="history-badge-btn" type="button">症状诊断</button>
+
+            <div class="history-diag-card" id="historyDiagCard">
+              <div class="history-diag-top">
+                <span class="history-time">
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+                    <circle cx="8" cy="8" r="6.2" stroke="#86909C" stroke-width="1.3" />
+                    <path d="M8 4.8v3.4l2.2 1.3" stroke="#86909C" stroke-width="1.3" stroke-linecap="round" />
+                  </svg>
+                  2024-03-26 14:30
+                </span>
+                <span class="history-more">···</span>
+              </div>
+              <div class="history-diag-line">症状：头痛、发烧、咳嗽</div>
+              <div class="history-diag-line">诊断：普通感冒（90%）</div>
+            </div>
+
+            <h3 class="history-section-heading">所有对话</h3>
+
+            <div class="history-group-label first">今天</div>
+            <div class="history-chat-item">
+              <span class="history-chat-title">服用阿司匹林需要注意哪些？</span>
+              <span class="history-more">···</span>
+            </div>
+
+            <div class="history-group-label">前30天</div>
+            <div class="history-chat-item">
+              <span class="history-chat-title">服用阿司匹林需要注意哪些？</span>
+              <span class="history-more">···</span>
+            </div>
+            <div class="history-chat-item">
+              <span class="history-chat-title">服用阿司匹林需要注意哪些？</span>
+              <span class="history-more">···</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script src="../js/common.js"></script>
+  <script src="../js/ai-health.js"></script>
+</body>
+</html>

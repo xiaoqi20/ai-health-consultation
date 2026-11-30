@@ -1,0 +1,1300 @@
+/**
+ * 模块2：AI 健康问诊、健康预警与侧边抽屉专属样式表
+ * 严格遵循原型图 11~18 视觉规范与 375x812 画布比例
+ */
+
+/* ==================== AI 问诊页基础布局 (ai-chat.html) ==================== */
+.chat-shell {
+  background: var(--bg-page);
+}
+
+/* 顶部问一问导航栏 */
+.chat-nav {
+  border-bottom: 1px solid rgba(242, 243, 245, 0.6);
+}
+
+.chat-nav .nav-grid-btn {
+  width: 32px;
+  height: 32px;
+  padding: 4px;
+  border-radius: 6px;
+}
+
+.chat-nav .nav-mine-btn {
+  position: relative;
+  font-size: 16px;
+  font-weight: 400;
+  color: var(--text-1);
+  padding: 4px 6px 4px 4px;
+}
+
+.nav-mine-dot {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #FF7D00;
+}
+
+/* 顶部淡黄色血压预警横幅 */
+.warning-banner {
+  flex: none;
+  height: 38px;
+  padding: 0 14px 0 16px;
+  background: #FFF7E8;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+  z-index: 15;
+}
+
+.warning-banner:active {
+  background: #FFEFD6;
+}
+
+.warning-banner-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  color: #C96A00;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.warning-banner-arrow {
+  flex: none;
+  color: #C96A00;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* 对话主滚动区域 */
+.chat-scroll {
+  padding: 14px 16px 16px;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 每日药物小常识卡片 */
+.tip-card {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 16px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.025);
+  margin-bottom: 22px;
+  flex: none;
+}
+
+.tip-card-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.tip-card-label {
+  font-size: 15px;
+  color: #C96A00;
+  font-weight: 400;
+}
+
+.tip-card-title {
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 8px;
+}
+
+.tip-card-desc {
+  font-size: 14px;
+  line-height: 1.55;
+  color: #4E5969;
+}
+
+/* 你可以这样问（引导区） */
+.suggest-section {
+  flex: none;
+  margin-bottom: 16px;
+}
+
+.suggest-section.hidden {
+  display: none;
+}
+
+.suggest-title {
+  font-size: 14px;
+  color: var(--text-1);
+  margin-bottom: 12px;
+}
+
+.suggest-list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.suggest-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 10px 18px;
+  background: #FFFFFF;
+  border: none;
+  border-radius: 999px;
+  font-size: 14px;
+  color: #4E5969;
+  font-family: inherit;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.02);
+  text-align: left;
+  transition: background 0.15s ease;
+}
+
+.suggest-pill:active {
+  background: #F2F3F5;
+}
+
+/* ==================== 多轮对话流 (State 14 及动态消息) ==================== */
+.chat-messages {
+  display: none;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 8px;
+}
+
+.chat-messages.active {
+  display: flex;
+}
+
+.msg-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.msg-row.user {
+  justify-content: flex-end;
+}
+
+.ai-avatar {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #C9CDD4;
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 2px;
+}
+
+.ai-bubble {
+  max-width: calc(100% - 46px);
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 13px 15px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text-1);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.025);
+}
+
+.user-bubble {
+  max-width: 78%;
+  background: #165DFF;
+  color: #FFFFFF;
+  border-radius: 12px;
+  padding: 11px 16px;
+  font-size: 14px;
+  line-height: 1.5;
+  box-shadow: 0 2px 8px rgba(22, 93, 255, 0.18);
+  word-break: break-word;
+}
+
+/* 绿色症状标签行 */
+.symptom-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.symptom-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #DDF7E3;
+  color: #00A83C;
+  font-size: 13px;
+  border: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.symptom-tag:active {
+  opacity: 0.8;
+}
+
+/* 诊断结果分析卡片 */
+.diagnosis-card {
+  background: #FFFFFF;
+  border-radius: 14px;
+  padding: 16px 14px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.diagnosis-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: #4E5969;
+  padding: 0 2px;
+}
+
+.diagnosis-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: #F2F6FC;
+  border-radius: 10px;
+  padding: 14px 14px;
+}
+
+.diagnosis-icon-wrap {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.diagnosis-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.diagnosis-name {
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--text-1);
+  margin-bottom: 3px;
+}
+
+.diagnosis-prob {
+  font-size: 13px;
+  color: #86909C;
+}
+
+/* 黄色建议措施卡片 */
+.advice-box {
+  background: #FFF7E8;
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.advice-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #C96A00;
+  margin-bottom: 10px;
+}
+
+.advice-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.advice-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: #C96A00;
+}
+
+.advice-check {
+  flex: none;
+  margin-top: 2px;
+}
+
+/* 诊断卡片下方的双服务入口 */
+.service-entry-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 2px;
+}
+
+.service-entry-card {
+  background: #F7F8FA;
+  border-radius: 10px;
+  padding: 14px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  border: none;
+  font-family: inherit;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03);
+}
+
+.service-entry-card.white-card {
+  background: #FFFFFF;
+}
+
+.service-entry-card:active {
+  opacity: 0.85;
+}
+
+.service-entry-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #165DFF;
+  color: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.service-entry-label {
+  font-size: 14px;
+  color: var(--text-1);
+  font-weight: 400;
+}
+
+/* ==================== 底部输入与快捷胶囊区 ==================== */
+.chat-composer-wrap {
+  flex: none;
+  position: relative;
+  padding: 4px 16px 6px;
+  background: var(--bg-page);
+  z-index: 25;
+}
+
+/* 快捷胶囊按钮行 */
+.quick-pills-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.quick-pill-btn {
+  height: 36px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: none;
+  background: #E8F1FF;
+  color: #165DFF;
+  font-size: 14px;
+  font-weight: 400;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.quick-pill-btn.active {
+  background: #165DFF;
+  color: #FFFFFF;
+}
+
+.quick-pill-btn:active {
+  opacity: 0.85;
+}
+
+/* 白色输入卡片 */
+.composer-card {
+  background: #FFFFFF;
+  border-radius: 14px;
+  padding: 10px 12px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.035);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* 已附带文件栏（State 13） */
+.composer-attachment {
+  display: none;
+  align-items: center;
+  gap: 10px;
+}
+
+.composer-attachment.show {
+  display: flex;
+}
+
+.attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: #F2F3F5;
+  border-radius: 8px;
+  font-size: 13.5px;
+  color: var(--text-1);
+}
+
+.attachment-del-btn {
+  border: none;
+  background: none;
+  color: #4E5969;
+  cursor: pointer;
+  padding: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 输入框主行 */
+.composer-input-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+}
+
+.plus-toggle-btn {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: none;
+  background: #E8F3FF;
+  color: #165DFF;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.plus-toggle-btn.open {
+  background: #7AA8FF;
+  color: #1D2129;
+}
+
+.composer-input-box {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  position: relative;
+}
+
+.composer-input {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 15px;
+  color: var(--text-1);
+  font-family: inherit;
+  line-height: 22px;
+  caret-color: #165DFF;
+}
+
+.composer-input::placeholder {
+  color: #C9CDD4;
+}
+
+.fake-caret {
+  display: none;
+  width: 1.5px;
+  height: 18px;
+  background: #165DFF;
+  margin-left: 1px;
+  animation: caretBlink 1s steps(1) infinite;
+}
+
+.composer-input-box.show-caret .fake-caret {
+  display: inline-block;
+}
+
+@keyframes caretBlink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+.composer-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mic-btn {
+  border: none;
+  background: none;
+  color: #4E5969;
+  cursor: pointer;
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.send-btn {
+  display: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: none;
+  background: #165DFF;
+  color: #FFFFFF;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.send-btn.show {
+  display: inline-flex;
+}
+
+.send-btn:active {
+  background: #0E42D2;
+}
+
+/* ==================== State 12：左下角上传菜单浮层 ==================== */
+.upload-menu-popover {
+  position: absolute;
+  left: 16px;
+  bottom: 58px;
+  width: 118px;
+  background: #FFFFFF;
+  border-radius: 10px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.1);
+  padding: 2px 0;
+  display: none;
+  flex-direction: column;
+  z-index: 30;
+}
+
+.upload-menu-popover.show {
+  display: flex;
+}
+
+.upload-menu-item {
+  height: 44px;
+  padding: 0 12px;
+  border: none;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--text-1);
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.upload-menu-item + .upload-menu-item {
+  border-top: 1px solid #F2F3F5;
+}
+
+.upload-menu-item:active {
+  background: #F7F8FA;
+}
+
+/* ==================== State 13：模拟输入法键盘 ==================== */
+.soft-keyboard {
+  flex: none;
+  display: none;
+  flex-direction: column;
+  background: #F4F5F7;
+  padding: 6px 4px 4px;
+  border-top: 1px solid #E5E6EB;
+  user-select: none;
+  z-index: 25;
+}
+
+.soft-keyboard.show {
+  display: flex;
+}
+
+.kb-toolbar {
+  height: 24px;
+  padding: 0 14px 4px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.kb-hide-btn {
+  border: none;
+  background: none;
+  color: #4E5969;
+  cursor: pointer;
+  padding: 2px 4px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.kb-row {
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+  margin-bottom: 8px;
+}
+
+.kb-row:last-child {
+  margin-bottom: 2px;
+}
+
+.kb-key {
+  width: 31px;
+  height: 40px;
+  border-radius: 6px;
+  border: none;
+  background: #FFFFFF;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.14);
+  font-size: 17px;
+  font-weight: 400;
+  color: #1D2129;
+  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.kb-key.pressed,
+.kb-key:active {
+  background: #E5E6EB;
+}
+
+.kb-key-backspace {
+  width: 68px;
+  font-size: 15px;
+}
+
+/* ==================== State 17 & 18：左侧滑出抽屉 ==================== */
+.drawer-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  z-index: 50;
+  display: none;
+}
+
+.drawer-overlay.show {
+  display: block;
+}
+
+.side-drawer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 77.5%;
+  background: #F7F8FA;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 4px 0 24px rgba(0, 0, 0, 0.14);
+  overflow: hidden;
+}
+
+/* 抽屉顶部预留 iOS 状态栏白色背景（让底部系统状态栏 12:00 正常透出或同步渲染） */
+.drawer-status-bar {
+  flex: none;
+  height: var(--status-bar-height);
+  padding: 12px 16px 0 22px;
+  background: #FFFFFF;
+  display: flex;
+  align-items: center;
+  font-size: 15px;
+  font-weight: 600;
+  color: #000000;
+}
+
+.drawer-tabs {
+  flex: none;
+  background: #FFFFFF;
+  height: 44px;
+  padding: 0 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  border-bottom: 1px solid #F2F3F5;
+}
+
+.drawer-tab {
+  position: relative;
+  height: 44px;
+  border: none;
+  background: none;
+  font-size: 16px;
+  color: var(--text-1);
+  font-family: inherit;
+  cursor: pointer;
+  padding: 0 6px;
+}
+
+.drawer-tab.active {
+  color: #165DFF;
+  font-weight: 500;
+}
+
+.drawer-tab.active::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 24px;
+  height: 2.5px;
+  border-radius: 2px;
+  background: #165DFF;
+}
+
+.drawer-panel {
+  flex: 1;
+  min-height: 0;
+  display: none;
+  flex-direction: column;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.drawer-panel::-webkit-scrollbar {
+  display: none;
+}
+
+.drawer-panel.active {
+  display: flex;
+}
+
+/* 抽屉内：实时数据 (State 17) */
+.drawer-med-section {
+  padding: 18px 14px 16px;
+  background: #F7F8FA;
+}
+
+.drawer-sec-title {
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--text-1);
+  margin-bottom: 12px;
+}
+
+.med-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.med-card {
+  background: #FFFFFF;
+  border-radius: 10px;
+  padding: 14px 12px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.02);
+}
+
+.med-name {
+  font-size: 15px;
+  color: var(--text-1);
+  margin-bottom: 6px;
+}
+
+.med-time {
+  font-size: 12.5px;
+  color: #86909C;
+}
+
+.drawer-health-section {
+  background: #FFFFFF;
+  padding: 18px 0 22px 14px;
+}
+
+.health-head-row {
+  padding-right: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.health-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.icon-plain-btn {
+  border: none;
+  background: none;
+  color: #4E5969;
+  cursor: pointer;
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.health-sync-time {
+  font-size: 12.5px;
+  color: #86909C;
+  margin-bottom: 14px;
+}
+
+.health-metrics-row {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding-right: 14px;
+  scrollbar-width: none;
+}
+
+.health-metrics-row::-webkit-scrollbar {
+  display: none;
+}
+
+.metric-card {
+  flex: none;
+  width: 136px;
+  border-radius: 10px;
+  padding: 12px;
+}
+
+.metric-card.hr {
+  background: #EFF5FF;
+}
+
+.metric-card.bg {
+  background: #EDFAEF;
+  width: 124px;
+}
+
+.metric-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.metric-label {
+  font-size: 14px;
+  color: var(--text-1);
+}
+
+.metric-heart-badge {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #F53F3F;
+  color: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.metric-val {
+  font-size: 24px;
+  font-weight: 400;
+  color: var(--text-1);
+  line-height: 1.15;
+}
+
+.metric-unit {
+  font-size: 12.5px;
+  color: #4E5969;
+  margin-top: 2px;
+}
+
+.metric-trend {
+  font-size: 12px;
+  margin-top: 10px;
+}
+
+.metric-trend.up {
+  color: #F53F3F;
+}
+
+.metric-trend.stable {
+  color: #86909C;
+}
+
+.drawer-footer-services {
+  margin-top: auto;
+  padding: 16px 14px 36px;
+  background: #FFFFFF;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.drawer-footer-services .service-entry-card {
+  background: #F2F4F7;
+}
+
+/* 抽屉内：历史记录 (State 18) */
+.history-panel-inner {
+  padding: 16px 14px 28px;
+  display: flex;
+  flex-direction: column;
+}
+
+.history-badge-btn {
+  align-self: flex-start;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: #E8F1FF;
+  color: #165DFF;
+  border: none;
+  font-size: 14px;
+  font-family: inherit;
+  cursor: pointer;
+  margin-bottom: 12px;
+}
+
+.history-diag-card {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 14px;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.025);
+  cursor: pointer;
+}
+
+.history-diag-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.history-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: #86909C;
+}
+
+.history-more {
+  color: #4E5969;
+  font-size: 16px;
+  letter-spacing: 1px;
+}
+
+.history-diag-line {
+  font-size: 13.5px;
+  color: #4E5969;
+  line-height: 1.65;
+}
+
+.history-section-heading {
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--text-1);
+  margin: 22px 0 10px;
+}
+
+.history-group-label {
+  font-size: 13.5px;
+  color: #86909C;
+  margin: 12px 0 8px;
+}
+
+.history-group-label.first {
+  margin-top: 2px;
+}
+
+.history-chat-item {
+  background: #FFFFFF;
+  border-radius: 10px;
+  padding: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  margin-bottom: 10px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.02);
+}
+
+.history-chat-item:active {
+  background: #F2F3F5;
+}
+
+.history-chat-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  color: var(--text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ==================== 健康预警与预警详情 (warning.html) ==================== */
+.warning-scroll {
+  padding: 16px;
+}
+
+.warning-date-title {
+  font-size: 17px;
+  color: var(--text-1);
+  margin-bottom: 14px;
+}
+
+.warning-card {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 16px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.025);
+  margin-bottom: 14px;
+}
+
+.warning-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.warning-card-title {
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--text-1);
+}
+
+.warning-risk-level {
+  font-size: 15px;
+  color: #D93025;
+}
+
+.warning-card-desc {
+  font-size: 14px;
+  line-height: 1.55;
+  color: #86909C;
+}
+
+.warning-card-divider {
+  height: 1px;
+  background: #F2F3F5;
+  margin: 14px 0 12px;
+}
+
+.warning-report-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 15px;
+  color: #165DFF;
+  background: none;
+  border: none;
+  width: 100%;
+  padding: 2px 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.warning-report-link:active {
+  opacity: 0.7;
+}
+
+/* 预警详情页 (State 16) */
+.detail-scroll {
+  padding: 12px 16px 20px;
+}
+
+.trend-card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--text-1);
+  margin-bottom: 14px;
+}
+
+.bp-summary-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.bp-summary-box {
+  background: #F7F8FA;
+  border-radius: 10px;
+  padding: 14px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.bp-value {
+  font-size: 22px;
+  font-weight: 400;
+  color: var(--text-1);
+  line-height: 1.2;
+  margin-bottom: 4px;
+}
+
+.bp-label {
+  font-size: 13px;
+  color: #86909C;
+  margin-bottom: 10px;
+}
+
+.bp-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: #EFEFEF;
+  color: #D93025;
+  font-size: 12.5px;
+}
+
+/* 图例 */
+.bp-legend-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  margin-bottom: 8px;
+}
+
+.bp-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #4E5969;
+}
+
+.legend-line {
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+}
+
+.legend-line.sys {
+  background: #D14338;
+}
+
+.legend-line.dia {
+  background: #2C6AE3;
+}
+
+.bp-chart-wrap {
+  width: 100%;
+  overflow: hidden;
+}
+
+.bp-chart-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* 关键问题横向卡片区 */
+.analysis-lead {
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text-1);
+  margin-bottom: 14px;
+}
+
+.analysis-h-scroll {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+}
+
+.analysis-h-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.insight-card {
+  flex: none;
+  width: 224px;
+  border-radius: 12px;
+  padding: 18px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 212px;
+}
+
+.insight-card.blue {
+  background: #EEF3FA;
+}
+
+.insight-card.green {
+  background: #EDF9EF;
+}
+
+.insight-title {
+  font-size: 20px;
+  font-weight: 500;
+  color: var(--text-1);
+  margin-bottom: 12px;
+}
+
+.insight-desc {
+  font-size: 14px;
+  line-height: 1.55;
+  color: #4E5969;
+  margin-bottom: 16px;
+}
+
+.insight-icon-bottom {
+  display: flex;
+  justify-content: center;
+}
+
+.insight-circle {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #FFFFFF;
+}
+
+.insight-circle.blue {
+  background: #4A80FF;
+}
+
+.insight-circle.green {
+  background: #28C76F;
+}

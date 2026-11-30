@@ -1,0 +1,964 @@
+/**
+ * 模块6：在线专家咨询与附近医院专属样式表
+ * 覆盖原型状态：49~56（experts.html）、57（hospitals.html）
+ * 严格遵循 Arco Design Mobile 规范与 375x812 基准尺寸
+ */
+
+/* ==================== 专家列表页顶部浅蓝头图区域 (49~52) ==================== */
+.eh-hero-sky {
+  flex: none;
+  background: var(--header-sky);
+  padding: 6px 16px 18px;
+  position: relative;
+}
+
+.eh-hero-top {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  min-height: 54px;
+  margin-bottom: 16px;
+}
+
+.eh-hero-back {
+  position: absolute;
+  left: -4px;
+  top: 0;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  color: var(--text-1);
+  cursor: pointer;
+  padding: 0;
+}
+
+.eh-hero-back:active {
+  opacity: 0.6;
+}
+
+.eh-hero-title {
+  text-align: center;
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.38;
+  color: var(--text-1);
+  padding-top: 2px;
+}
+
+.eh-search-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 14px;
+  background: #FFFFFF;
+  border-radius: var(--radius-pill);
+}
+
+.eh-search-box svg {
+  flex: none;
+  color: var(--text-3);
+}
+
+.eh-search-box input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 14px;
+  color: var(--text-1);
+  font-family: inherit;
+}
+
+.eh-search-box input::placeholder {
+  color: var(--text-3);
+}
+
+/* ==================== 3 栏筛选条与下拉浮层 (49~52) ==================== */
+.eh-filter-bar {
+  flex: none;
+  position: relative;
+  z-index: 45;
+  height: 46px;
+  background: #FFFFFF;
+  border-bottom: 1px solid var(--divider-color);
+  display: flex;
+  align-items: center;
+}
+
+.eh-filter-tab {
+  flex: 1;
+  height: 100%;
+  border: none;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 15px;
+  color: var(--text-1);
+  cursor: pointer;
+  font-family: inherit;
+  padding: 0 6px;
+}
+
+.eh-filter-tab .eh-filter-label {
+  max-width: 78px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eh-filter-tab .eh-caret {
+  color: #C9CDD4;
+  transition: transform 0.15s ease, color 0.15s ease;
+  flex: none;
+}
+
+.eh-filter-tab.active {
+  color: var(--primary);
+}
+
+.eh-filter-tab.active .eh-caret {
+  color: var(--primary);
+}
+
+/* 让 Home 条在各状态遮罩与底部抽屉之上保持可见且不拦截点击 */
+.app-shell[data-page="experts"] .ios-home-indicator {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 55;
+  pointer-events: none;
+}
+
+.eh-list-scroll {
+  padding-bottom: 34px;
+}
+
+.eh-consult-dock-spacer {
+  padding-bottom: 34px;
+}
+
+.eh-detail-footer-spacer {
+  padding-bottom: 36px;
+}
+
+/* 列表主体容器（需设为 relative 以便下拉浮层与遮罩精准定位在筛选条下方并覆盖到底部） */
+.eh-list-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-page);
+}
+
+.eh-dropdown-mask {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.48);
+  z-index: 40;
+  display: none;
+}
+
+.eh-dropdown-mask.show {
+  display: block;
+}
+
+.eh-dropdown-panel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  background: #FFFFFF;
+  z-index: 42;
+  display: none;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08);
+}
+
+.eh-dropdown-panel.show {
+  display: block;
+}
+
+/* 省市 / 排序单列下拉项 (50, 52) */
+.eh-option-list {
+  padding: 4px 0;
+}
+
+.eh-option-row {
+  width: 100%;
+  height: 54px;
+  padding: 0 18px;
+  border: none;
+  background: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 16px;
+  color: var(--text-1);
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+}
+
+.eh-option-row:active {
+  background: var(--bg-page);
+}
+
+.eh-option-row .eh-check {
+  display: none;
+  color: var(--primary);
+}
+
+.eh-option-row.selected .eh-check {
+  display: inline-flex;
+}
+
+/* 科室 3x3 网格面板 (51) */
+.eh-dept-grid {
+  padding: 14px 16px 20px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px 12px;
+}
+
+.eh-dept-btn {
+  height: 38px;
+  border: none;
+  border-radius: 2px;
+  background: #F7F8FA;
+  color: var(--text-1);
+  font-size: 14px;
+  cursor: pointer;
+  font-family: inherit;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.eh-dept-btn.selected {
+  background: var(--primary-light);
+  color: var(--primary);
+}
+
+/* ==================== 专家列表卡片 (49) ==================== */
+.eh-expert-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+}
+
+.eh-expert-card {
+  background: #FFFFFF;
+  padding: 18px 20px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.eh-avatar {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: #C9CDD4;
+  color: #FFFFFF;
+  font-size: 20px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  user-select: none;
+}
+
+.eh-avatar.sm {
+  width: 38px;
+  height: 38px;
+  font-size: 15px;
+}
+
+.eh-avatar.lg {
+  width: 58px;
+  height: 58px;
+  font-size: 21px;
+}
+
+.eh-expert-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.eh-expert-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.eh-expert-name {
+  font-size: 17px;
+  font-weight: 500;
+  color: var(--text-1);
+  line-height: 1.3;
+}
+
+.eh-expert-title {
+  font-size: 14px;
+  color: var(--text-3);
+  margin-top: 3px;
+}
+
+.eh-expert-meta {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 8px;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.eh-expert-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.eh-btn-consult-sm {
+  flex: none;
+  height: 36px;
+  padding: 0 18px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: var(--primary);
+  color: #FFFFFF;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  font-family: inherit;
+  align-self: flex-start;
+  margin-top: 6px;
+}
+
+.eh-btn-consult-sm:active {
+  opacity: 0.85;
+}
+
+.eh-empty-tip {
+  text-align: center;
+  padding: 48px 20px;
+  color: var(--text-3);
+  font-size: 14px;
+}
+
+/* ==================== 专家咨询对话页 (53) ==================== */
+.eh-nav-transparent {
+  background: var(--bg-page);
+}
+
+.eh-points-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  padding: 2px 0;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.eh-points-circle {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.eh-points-num {
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--text-1);
+  line-height: 1;
+}
+
+.eh-consult-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-page);
+}
+
+.eh-consult-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 14px 16px;
+  scrollbar-width: none;
+}
+
+.eh-consult-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.eh-doc-card {
+  background: #FFFFFF;
+  border-radius: var(--radius-md);
+  padding: 16px 18px;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  box-shadow: var(--shadow-card);
+}
+
+.eh-doc-card-mid {
+  flex: 1;
+  min-width: 0;
+}
+
+.eh-doc-card-name {
+  font-size: 17px;
+  font-weight: 500;
+  color: var(--text-1);
+}
+
+.eh-doc-card-role {
+  font-size: 14px;
+  color: var(--text-3);
+  margin-top: 3px;
+}
+
+.eh-doc-detail-link {
+  display: inline-block;
+  margin-top: 8px;
+  border: none;
+  background: none;
+  padding: 0;
+  font-size: 13px;
+  color: var(--primary);
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.eh-doc-actions {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding-top: 4px;
+}
+
+.eh-doc-action-btn {
+  border: none;
+  background: none;
+  padding: 4px;
+  color: var(--primary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.eh-doc-action-btn:active {
+  opacity: 0.7;
+}
+
+/* 健康咨询快捷问题区块 */
+.eh-quick-section {
+  padding: 20px 18px 14px;
+}
+
+.eh-quick-title {
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--text-1);
+}
+
+.eh-quick-sub {
+  font-size: 13px;
+  color: var(--text-3);
+  margin-top: 5px;
+}
+
+.eh-quick-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 10px;
+  margin-top: 14px;
+}
+
+.eh-quick-pill {
+  border: none;
+  background: var(--primary-light);
+  color: var(--primary);
+  border-radius: var(--radius-pill);
+  padding: 9px 15px;
+  font-size: 13px;
+  line-height: 1.2;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.eh-quick-pill:active {
+  opacity: 0.8;
+}
+
+/* 对话气泡 */
+.eh-chat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 12px 4px 8px;
+}
+
+.eh-msg-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.eh-msg-row.user {
+  justify-content: flex-end;
+}
+
+.eh-bubble {
+  max-width: 266px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  font-size: 14px;
+  line-height: 1.55;
+  word-break: break-word;
+}
+
+.eh-bubble.doctor {
+  background: #FFFFFF;
+  color: var(--text-1);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.03);
+}
+
+.eh-bubble.user {
+  max-width: 224px;
+  background: var(--primary);
+  color: #FFFFFF;
+}
+
+/* 底部输入卡片 */
+.eh-input-dock {
+  flex: none;
+  padding: 6px 14px 6px;
+  background: var(--bg-page);
+}
+
+.eh-input-card {
+  background: #FFFFFF;
+  border-radius: 14px;
+  padding: 12px 14px 12px 16px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+}
+
+.eh-input-label {
+  font-size: 13px;
+  color: var(--text-1);
+  margin-bottom: 8px;
+}
+
+.eh-input-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.eh-input-row input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 15px;
+  color: var(--text-1);
+  font-family: inherit;
+}
+
+.eh-input-row input::placeholder {
+  color: #C9CDD4;
+}
+
+.eh-send-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: none;
+  background: var(--primary);
+  color: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex: none;
+}
+
+.eh-send-btn:active {
+  opacity: 0.85;
+}
+
+/* ==================== 咨询底部积分弹窗 (54, 55) ==================== */
+.eh-sheet-box {
+  width: 100%;
+  background: #FFFFFF;
+  border-radius: 16px 16px 0 0;
+  padding: 18px 20px 38px;
+  box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.08);
+}
+
+.eh-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.eh-sheet-title {
+  font-size: 17px;
+  font-weight: 500;
+  color: var(--text-1);
+}
+
+.eh-sheet-close {
+  width: 28px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  color: var(--text-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.eh-sheet-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 20px 16px 0;
+}
+
+.eh-diamond-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: var(--primary);
+  transform: rotate(45deg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.eh-diamond-icon svg {
+  transform: rotate(-45deg);
+}
+
+.eh-cost-desc {
+  margin-top: 18px;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.eh-cost-num {
+  margin-top: 6px;
+  font-size: 20px;
+  font-weight: 500;
+  color: var(--text-1);
+}
+
+.eh-sheet-cta {
+  width: 100%;
+  max-width: 300px;
+  height: 46px;
+  margin-top: 22px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--primary);
+  color: #FFFFFF;
+  font-size: 16px;
+  font-weight: 500;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.eh-sheet-cta:active {
+  opacity: 0.88;
+}
+
+.eh-sheet-foot-note {
+  margin-top: 14px;
+  font-size: 14px;
+  color: var(--text-1);
+}
+
+/* 可用积分查看弹窗 (55) */
+.eh-balance-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 10px;
+}
+
+.eh-balance-val {
+  font-size: 22px;
+  font-weight: 500;
+  color: var(--text-1);
+}
+
+.eh-vip-tip {
+  margin-top: 32px;
+  font-size: 14px;
+  color: var(--text-1);
+}
+
+.eh-vip-tip span {
+  color: var(--primary);
+}
+
+/* ==================== 专家详情页 (56) ==================== */
+.eh-detail-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 14px 20px;
+  background: var(--bg-page);
+  scrollbar-width: none;
+}
+
+.eh-detail-body::-webkit-scrollbar {
+  display: none;
+}
+
+.eh-detail-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 10px 20px;
+}
+
+.eh-detail-name {
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--text-1);
+}
+
+.eh-detail-role {
+  font-size: 14px;
+  color: var(--text-3);
+  margin-top: 4px;
+}
+
+.eh-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.eh-stat-card {
+  background: #FFFFFF;
+  border-radius: 10px;
+  height: 86px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-shadow: var(--shadow-card);
+}
+
+.eh-stat-num {
+  font-size: 19px;
+  font-weight: 500;
+  color: var(--text-1);
+}
+
+.eh-stat-label {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.eh-bio-card {
+  margin-top: 14px;
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 20px 18px;
+  font-size: 14px;
+  line-height: 1.75;
+  color: var(--text-2);
+  box-shadow: var(--shadow-card);
+}
+
+.eh-skill-tags {
+  margin-top: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.eh-skill-tag {
+  background: var(--primary-light);
+  color: var(--primary);
+  border-radius: var(--radius-pill);
+  padding: 8px 16px;
+  font-size: 14px;
+  line-height: 1.2;
+}
+
+.eh-detail-footer {
+  flex: none;
+  padding: 10px 14px 8px;
+  background: var(--bg-page);
+}
+
+/* ==================== 附近医院页 (57) ==================== */
+.eh-hospital-sky {
+  flex: none;
+  background: var(--header-sky);
+  height: 88px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16px;
+}
+
+.eh-hospital-back {
+  position: absolute;
+  left: 12px;
+  top: 6px;
+  width: 32px;
+  height: 32px;
+  border: none;
+  background: transparent;
+  color: var(--text-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.eh-hospital-back:active {
+  opacity: 0.6;
+}
+
+.eh-hospital-title {
+  font-size: 20px;
+  font-weight: 500;
+  color: var(--text-1);
+  margin-top: 4px;
+}
+
+.eh-hospital-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 14px 20px;
+  background: var(--bg-page);
+  scrollbar-width: none;
+}
+
+.eh-hospital-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.eh-hospital-summary {
+  font-size: 15px;
+  color: var(--text-2);
+  margin: 0 4px 14px;
+}
+
+.eh-hospital-summary .num {
+  color: var(--primary);
+  font-weight: 500;
+  margin: 0 1px;
+}
+
+.eh-hospital-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.eh-hospital-card {
+  background: #FFFFFF;
+  border-radius: var(--radius-md);
+  padding: 20px 18px;
+  box-shadow: var(--shadow-card);
+}
+
+.eh-hospital-name {
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--text-1);
+  margin-bottom: 12px;
+}
+
+.eh-hospital-meta-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.eh-hospital-info {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 14px;
+  color: var(--text-3);
+}
+
+.eh-hospital-dist {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 14px;
+  color: var(--text-3);
+  padding-bottom: 1px;
+}
+
+.eh-hospital-actions {
+  margin-top: 18px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.eh-hospital-btn {
+  flex: 1;
+  height: 40px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--primary);
+  color: #FFFFFF;
+  font-size: 15px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.eh-hospital-btn:active {
+  opacity: 0.88;
+}

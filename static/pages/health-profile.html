@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>健康档案</title>
+  <link rel="stylesheet" href="../css/common.css" />
+  <link rel="stylesheet" href="../css/profile.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- iOS 顶部状态栏 -->
+    <div data-status-bar="white"></div>
+
+    <!-- 顶部通用导航栏（标题与返回目标由状态动态控制） -->
+    <header class="nav-bar profile-nav-bar">
+      <div class="nav-left">
+        <button type="button" class="nav-btn profile-back-btn" id="btnBack" aria-label="返回">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M15 18L9 12L15 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+      </div>
+      <h1 class="nav-title" id="navTitle">健康档案</h1>
+      <div class="nav-right"></div>
+    </header>
+
+    <!-- ==================== 视图1：state=22 健康档案总览 ==================== -->
+    <section class="scroll-area profile-scroll" id="viewOverview" data-view="overview">
+      <!-- 基本信息卡片 -->
+      <div class="archive-card" id="cardBasicInfo" role="button" tabindex="0">
+        <div class="archive-card-head">
+          <span class="archive-card-title">基本信息</span>
+          <span class="archive-arrow" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+              <path d="M9 6L15 12L9 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </span>
+        </div>
+        <div class="basic-grid" id="overviewBasicGrid"></div>
+      </div>
+
+      <!-- 过敏史卡片 -->
+      <div class="archive-card" id="cardAllergy" role="button" tabindex="0">
+        <div class="archive-card-head">
+          <span class="archive-card-title">过敏史</span>
+          <span class="archive-arrow" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+              <path d="M9 6L15 12L9 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </span>
+        </div>
+        <div class="allergy-tags-wrap" id="overviewAllergyTags"></div>
+      </div>
+
+      <!-- 慢性病史卡片 -->
+      <div class="archive-card" id="cardChronic" role="button" tabindex="0">
+        <div class="archive-card-head">
+          <span class="archive-card-title">慢性病史</span>
+          <span class="archive-arrow" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+              <path d="M9 6L15 12L9 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </span>
+        </div>
+        <div class="history-stack" id="overviewChronicList"></div>
+      </div>
+
+      <!-- 家族病史卡片 -->
+      <div class="archive-card" id="cardFamily" role="button" tabindex="0">
+        <div class="archive-card-head">
+          <span class="archive-card-title">家族病史</span>
+          <span class="archive-arrow" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+              <path d="M9 6L15 12L9 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </span>
+        </div>
+        <div class="history-stack" id="overviewFamilyList"></div>
+      </div>
+    </section>
+
+    <!-- ==================== 视图2：state=23/24/25 基本信息详情页 ==================== -->
+    <section class="scroll-area profile-scroll" id="viewBasicInfo" data-view="basic" style="display: none;">
+      <div class="basic-list-card" id="basicDetailList"></div>
+    </section>
+
+    <!-- ==================== 视图3：state=26/27/28 过敏史管理页 ==================== -->
+    <section class="allergy-page-body" id="viewAllergy" data-view="allergy" style="display: none;">
+      <div class="allergy-board-card">
+        <div class="allergy-tags-wrap" id="allergyEditTags"></div>
+      </div>
+    </section>
+
+    <!-- ==================== 视图4：state=29/30 慢性病史列表页 ==================== -->
+    <section class="chronic-list-wrap" id="viewChronic" data-view="chronic" style="display: none;">
+      <div id="chronicSwipeList"></div>
+    </section>
+
+    <!-- ==================== 视图5：state=31 添加/编辑慢性病史页 ==================== -->
+    <section class="chronic-form-wrap" id="viewChronicForm" data-view="chronic-form" style="display: none;">
+      <div class="chronic-time-row" id="chronicTimeRow" role="button" tabindex="0">
+        <span class="chronic-time-label">选择时间</span>
+        <span class="chronic-time-right">
+          <span id="chronicYearText">2022年</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M9 6L15 12L9 18" stroke="#C9CDD4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </span>
+      </div>
+
+      <div class="chronic-textarea-card">
+        <textarea
+          id="chronicNameInput"
+          class="chronic-textarea"
+          maxlength="100"
+          placeholder="请输入病史名，多个病史用“、”分开"
+        ></textarea>
+        <div class="chronic-char-count" id="chronicCharCount">0/100</div>
+      </div>
+    </section>
+
+    <!-- 底部操作按钮区（用于过敏史添加、慢性病史添加、添加慢性病史确定） -->
+    <div class="profile-footer-action" id="footerActionBar" style="display: none;">
+      <button type="button" class="btn btn-primary" id="btnFooterPrimary">+ 添加</button>
+    </div>
+
+    <!-- iOS 底部 Home Indicator -->
+    <div data-home-indicator></div>
+
+    <!-- ==================== 遮罩层1：底部滚轮选择器（state=24 性别 / 血型 / 身高 / 年份） ==================== -->
+    <div class="mask bottom" id="pickerMask">
+      <div class="profile-picker-sheet" id="pickerSheet">
+        <div class="profile-picker-header">
+          <button type="button" class="profile-picker-btn" id="pickerCancel">取消</button>
+          <span class="profile-picker-title" id="pickerTitle"></span>
+          <button type="button" class="profile-picker-btn" id="pickerConfirm">确定</button>
+        </div>
+        <div class="profile-picker-body">
+          <div class="profile-picker-highlight"></div>
+          <div class="profile-picker-col" id="pickerCol"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 遮罩层2：中央输入弹窗（state=25 姓名/体重编辑，state=28 添加标签） ==================== -->
+    <div class="mask" id="inputDialogMask">
+      <div class="profile-dialog-box" role="dialog" aria-modal="true">
+        <div class="profile-dialog-body">
+          <h2 class="profile-dialog-title" id="inputDialogTitle">姓名</h2>
+          <div class="profile-dialog-input-wrap">
+            <input
+              type="text"
+              class="profile-dialog-input"
+              id="inputDialogField"
+              placeholder="请输入"
+            />
+          </div>
+        </div>
+        <div class="profile-dialog-actions">
+          <button type="button" class="profile-dialog-btn" id="inputDialogCancel">取消</button>
+          <button type="button" class="profile-dialog-btn primary" id="inputDialogConfirm">确定</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 遮罩层3：中央删除确认弹窗（state=27 删除提示） ==================== -->
+    <div class="mask" id="confirmDialogMask">
+      <div class="profile-dialog-box" role="dialog" aria-modal="true">
+        <div class="profile-dialog-body">
+          <h2 class="profile-dialog-title">删除提示</h2>
+          <p class="profile-dialog-desc">确定要删除标签吗</p>
+        </div>
+        <div class="profile-dialog-actions">
+          <button type="button" class="profile-dialog-btn" id="confirmDialogCancel">取消</button>
+          <button type="button" class="profile-dialog-btn primary" id="confirmDialogOk">确定</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 中央深色状态方块（state=30 已删除 / state=31 添加成功） ==================== -->
+    <div class="center-status-hud" id="centerStatusHud" aria-live="polite"></div>
+  </div>
+
+  <script src="../js/common.js"></script>
+  <script src="../js/profile.js"></script>
+</body>
+</html>

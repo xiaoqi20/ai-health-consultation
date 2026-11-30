@@ -5,3 +5,8 @@ desktop.ini
 .env
 .idea/
 .vscode/
+backend/uploads/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/

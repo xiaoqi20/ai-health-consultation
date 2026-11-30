@@ -1,0 +1,828 @@
+/**
+ * 模块5A：健康资料库（35~39）与智能监测设备管理（45~48）专属样式表
+ * 配合 common.css 使用，严格 1:1 还原 375px × 812px 移动原型视觉细节
+ */
+
+/* ==================== 通用图标与导航微调 ==================== */
+.nav-bar .nav-plus-btn {
+  color: var(--primary);
+  width: 32px;
+  height: 32px;
+  padding: 0;
+}
+
+/* ==================== 搜索栏区块 ==================== */
+.ld-search-wrap {
+  flex: none;
+  background: var(--bg-card);
+  padding: 8px 16px 10px;
+}
+
+.ld-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  background: var(--bg-input);
+  border-radius: 4px;
+}
+
+.ld-search-bar .search-icon {
+  flex: none;
+  color: var(--text-3);
+  display: inline-flex;
+  align-items: center;
+}
+
+.ld-search-bar input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 14px;
+  color: var(--text-1);
+  font-family: inherit;
+}
+
+.ld-search-bar input::placeholder {
+  color: #A9AEB8;
+}
+
+/* 添加设备页搜索框：默认居中提示文字，贴合 47/48 原图 */
+.ld-search-bar.center-placeholder input::placeholder {
+  text-align: center;
+  padding-right: 22px;
+}
+
+/* ==================== 资料库分类 Tabs + 筛选 ==================== */
+.lib-tabs-bar {
+  flex: none;
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 12px;
+  background: var(--bg-card);
+  border-bottom: 1px solid var(--divider-color);
+}
+
+.lib-tab {
+  position: relative;
+  flex: 1;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  color: var(--text-1);
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+  background: none;
+  border: none;
+  font-family: inherit;
+}
+
+.lib-tab.active {
+  color: var(--primary);
+  font-weight: 500;
+}
+
+.lib-tab.active::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 20px;
+  height: 2.5px;
+  border-radius: 2px;
+  background: var(--primary);
+}
+
+.lib-tab-divider {
+  flex: none;
+  width: 1px;
+  height: 14px;
+  background: var(--border-color);
+  margin: 0 2px;
+}
+
+.lib-filter-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 8px 0 10px;
+  height: 100%;
+  font-size: 14px;
+  color: var(--text-2);
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
+  white-space: nowrap;
+}
+
+.lib-filter-btn.active {
+  color: var(--primary);
+}
+
+/* 筛选下拉浮层 */
+.lib-filter-dropdown {
+  position: absolute;
+  top: 44px;
+  right: 12px;
+  width: 136px;
+  background: var(--bg-card);
+  border-radius: 8px;
+  box-shadow: var(--shadow-pop);
+  border: 1px solid var(--divider-color);
+  z-index: 35;
+  display: none;
+  overflow: hidden;
+}
+
+.lib-filter-dropdown.show {
+  display: block;
+}
+
+.lib-filter-opt {
+  width: 100%;
+  height: 40px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--bg-card);
+  border: none;
+  font-size: 13px;
+  color: var(--text-1);
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.lib-filter-opt + .lib-filter-opt {
+  border-top: 1px solid var(--divider-color);
+}
+
+.lib-filter-opt.active {
+  color: var(--primary);
+  font-weight: 500;
+}
+
+/* ==================== 资料库列表卡片 (state=35) ==================== */
+.lib-list-scroll {
+  padding: 12px 16px 0;
+}
+
+.lib-card {
+  position: relative;
+  background: var(--bg-card);
+  border-radius: 12px;
+  padding: 16px;
+  box-shadow: var(--shadow-card);
+}
+
+.lib-card + .lib-card {
+  margin-top: 12px;
+}
+
+.lib-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.lib-card-title {
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--text-1);
+  line-height: 22px;
+}
+
+.lib-card-more {
+  width: 28px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  background: none;
+  border: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.lib-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--text-3);
+  line-height: 18px;
+}
+
+.lib-card-info {
+  margin-top: 12px;
+  padding: 12px 14px;
+  background: #F7F8FA;
+  border-radius: 8px;
+}
+
+.lib-info-row {
+  display: flex;
+  align-items: flex-start;
+  font-size: 13px;
+  line-height: 22px;
+}
+
+.lib-info-row + .lib-info-row {
+  margin-top: 2px;
+}
+
+.lib-info-label {
+  flex: none;
+  width: 46px;
+  color: var(--text-2);
+}
+
+.lib-info-val {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-3);
+  word-break: break-all;
+}
+
+.lib-card-foot {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.lib-file-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.lib-view-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: none;
+  border: none;
+  font-size: 13px;
+  color: var(--text-3);
+  cursor: pointer;
+  font-family: inherit;
+}
+
+/* ==================== 新增资料表单页 (state=36) ==================== */
+.lib-form-scroll {
+  background: var(--bg-page);
+}
+
+.lib-upload-section {
+  background: var(--bg-card);
+}
+
+.lib-upload-header {
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid var(--divider-color);
+}
+
+.lib-upload-title {
+  font-size: 16px;
+  font-weight: 400;
+  color: var(--text-1);
+  line-height: 22px;
+}
+
+.lib-upload-sub {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--text-3);
+  line-height: 18px;
+}
+
+.lib-upload-box {
+  height: 132px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  background: var(--bg-card);
+  user-select: none;
+}
+
+.lib-upload-box:active {
+  background: #FAFAFB;
+}
+
+.lib-upload-selected {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--primary-lighter);
+  color: var(--primary);
+  font-size: 13px;
+}
+
+.lib-upload-reselect {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.lib-form-group {
+  margin-top: 10px;
+  background: var(--bg-card);
+}
+
+.lib-form-row {
+  height: 52px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+}
+
+.lib-form-row + .lib-form-row {
+  border-top: 1px solid var(--divider-color);
+}
+
+.lib-form-label {
+  font-size: 15px;
+  color: var(--text-1);
+  flex: none;
+}
+
+.lib-form-value-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  color: var(--text-3);
+}
+
+.lib-form-input-row {
+  margin-top: 10px;
+  height: 52px;
+  padding: 0 16px;
+  background: var(--bg-card);
+  display: flex;
+  align-items: center;
+}
+
+.lib-form-input-row .lib-form-label {
+  width: 78px;
+}
+
+.lib-form-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 15px;
+  color: var(--text-1);
+  font-family: inherit;
+}
+
+.lib-form-input::placeholder {
+  color: #C9CDD4;
+}
+
+.lib-form-footer {
+  flex: none;
+  padding: 12px 16px 14px;
+  background: var(--bg-page);
+}
+
+/* ==================== 上传文档底部弹窗 (state=37) ==================== */
+.upload-sheet {
+  width: 100%;
+  background: var(--bg-card);
+  border-radius: 14px 14px 0 0;
+  padding: 18px 16px 34px;
+}
+
+.upload-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.upload-sheet-title {
+  font-size: 17px;
+  font-weight: 500;
+  color: var(--text-1);
+}
+
+.upload-sheet-close {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.upload-sheet-sub {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.upload-sheet-grid {
+  margin-top: 18px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  padding: 0 4px;
+}
+
+.upload-grid-btn {
+  height: 88px;
+  background: #F7F8FA;
+  border: none;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  cursor: pointer;
+  color: #3E4A59;
+  font-family: inherit;
+}
+
+.upload-grid-btn:active {
+  background: #EEF0F3;
+}
+
+.upload-grid-btn span {
+  font-size: 14px;
+  color: var(--text-1);
+}
+
+/* ==================== 滚轮选择器覆盖 (state=38 & state=39) ==================== */
+.picker-sheet.ld-picker {
+  border-radius: 12px 12px 0 0;
+  padding-bottom: 12px;
+}
+
+.picker-sheet.ld-picker .picker-header {
+  height: 48px;
+  padding: 0 16px;
+  border-bottom: none;
+}
+
+.picker-sheet.ld-picker .picker-cancel {
+  color: var(--primary);
+  font-size: 15px;
+}
+
+.picker-sheet.ld-picker .picker-confirm {
+  color: var(--primary);
+  font-size: 15px;
+  font-weight: 400;
+}
+
+.picker-sheet.ld-picker .picker-body {
+  height: 200px;
+  padding: 0;
+}
+
+.picker-sheet.ld-picker .picker-highlight {
+  left: 0;
+  right: 0;
+  height: 40px;
+  border-top: 1px solid #EAECEF;
+  border-bottom: 1px solid #EAECEF;
+}
+
+.picker-sheet.ld-picker .picker-col {
+  padding: 80px 0;
+}
+
+.picker-sheet.ld-picker .picker-opt {
+  height: 40px;
+  line-height: 40px;
+  font-size: 15px;
+  color: #C9CDD4;
+  transition: color 0.12s ease;
+}
+
+.picker-sheet.ld-picker .picker-opt.near {
+  color: #86909C;
+}
+
+.picker-sheet.ld-picker .picker-opt.active {
+  color: var(--text-1);
+  font-size: 16px;
+  font-weight: 400;
+}
+
+/* ==================== 设备管理页 (state=45 & state=46) ==================== */
+.dev-list-scroll {
+  padding: 12px 16px 0;
+}
+
+.dev-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: var(--bg-card);
+  border-radius: 12px;
+  padding: 16px;
+  box-shadow: var(--shadow-card);
+}
+
+.dev-card + .dev-card {
+  margin-top: 12px;
+}
+
+.dev-avatar {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: #E5E6EB;
+}
+
+.dev-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.dev-name {
+  font-size: 16px;
+  font-weight: 400;
+  color: var(--text-1);
+  line-height: 22px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dev-status {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-3);
+  line-height: 18px;
+}
+
+.dev-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success);
+}
+
+.dev-dot.offline {
+  background: var(--text-3);
+}
+
+.dev-more-btn {
+  flex: none;
+  width: 28px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  background: none;
+  border: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.dev-footer {
+  flex: none;
+  padding: 10px 16px 12px;
+  background: var(--bg-page);
+}
+
+/* 设备操作弹窗覆盖 (state=46) */
+.action-sheet.dev-action-sheet {
+  background: #F2F3F5;
+  border-radius: 14px 14px 0 0;
+}
+
+.action-sheet.dev-action-sheet .action-sheet-cancel {
+  height: 58px;
+  padding-bottom: 6px;
+}
+
+/* ==================== 添加设备页 (state=47 & state=48) ==================== */
+.dev-add-tabs {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 8px;
+  background: var(--bg-card);
+  border-bottom: 1px solid var(--divider-color);
+}
+
+.dev-add-tab {
+  position: relative;
+  flex: 1;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  color: var(--text-1);
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
+  white-space: nowrap;
+}
+
+.dev-add-tab.active {
+  color: var(--primary);
+  font-weight: 500;
+}
+
+.dev-add-tab.active::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 20px;
+  height: 2.5px;
+  border-radius: 2px;
+  background: var(--primary);
+}
+
+.dev-add-scroll {
+  padding: 12px 16px 96px;
+}
+
+.dev-match-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: var(--bg-card);
+  border-radius: 12px;
+  padding: 16px;
+  box-shadow: var(--shadow-card);
+}
+
+.dev-match-card + .dev-match-card {
+  margin-top: 12px;
+}
+
+.dev-match-sub {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--text-3);
+  line-height: 18px;
+}
+
+.dev-conn-btn {
+  flex: none;
+  min-width: 76px;
+  height: 32px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: none;
+  font-size: 14px;
+  font-family: inherit;
+  cursor: pointer;
+  background: var(--primary);
+  color: #FFFFFF;
+}
+
+.dev-conn-btn.connected {
+  background: #EDF4FF;
+  color: #8FB4FF;
+  cursor: default;
+}
+
+/* 底部自动匹配悬浮卡片 (state=47 & state=48) */
+.dev-scan-float {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 44px;
+  min-height: 68px;
+  padding: 14px 16px;
+  background: var(--bg-card);
+  border-radius: 12px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  z-index: 25;
+}
+
+/* 蓝色旋转 Loading 圆弧 */
+.scan-spinner {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2.2px solid transparent;
+  border-top-color: var(--primary);
+  border-left-color: var(--primary);
+  border-bottom-color: var(--primary);
+  animation: ld-spin 0.9s linear infinite;
+}
+
+/* 未找到时的灰色静止圆弧 */
+.scan-spinner.idle {
+  border-top-color: #C9CDD4;
+  border-left-color: #C9CDD4;
+  border-bottom-color: #C9CDD4;
+  animation: none;
+}
+
+@keyframes ld-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.scan-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  color: var(--text-3);
+  line-height: 20px;
+}
+
+.scan-help-link {
+  color: var(--primary);
+  cursor: pointer;
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 14px;
+  font-family: inherit;
+}
+
+.scan-retry-btn {
+  flex: none;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: none;
+  background: #EDF4FF;
+  color: var(--primary);
+  font-size: 14px;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.scan-retry-btn:active {
+  opacity: 0.8;
+}
+
+/* 空列表提示 */
+.ld-empty {
+  text-align: center;
+  padding: 48px 16px;
+  color: var(--text-3);
+  font-size: 14px;
+}
+
+/* 重命名输入弹窗输入框 */
+.ld-rename-input {
+  width: 100%;
+  height: 38px;
+  margin-top: 12px;
+  padding: 0 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  outline: none;
+  font-size: 14px;
+  color: var(--text-1);
+  font-family: inherit;
+}
+
+.ld-rename-input:focus {
+  border-color: var(--primary);
+}

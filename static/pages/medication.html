@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>我的用药与提醒设置</title>
+  <link rel="stylesheet" href="../css/common.css" />
+  <link rel="stylesheet" href="../css/medication.css" />
+</head>
+<body>
+  <div class="app-shell med-shell" id="med-app">
+    <!-- ==================== 视图一：我的用药列表（state=40） ==================== -->
+    <section class="state-view active" id="view-list" data-view="list">
+      <div data-status-bar="white"></div>
+
+      <header class="nav-bar med-nav-bar">
+        <div class="nav-left">
+          <button type="button" class="nav-btn" id="btn-list-back" aria-label="返回我的页面">
+            <svg class="med-back-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+          </button>
+        </div>
+        <h1 class="nav-title">我的用药</h1>
+        <div class="nav-right">
+          <button type="button" class="nav-btn med-more-btn" id="btn-more-menu" aria-label="更多操作">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+              <circle cx="12" cy="5.5" r="1.7"></circle>
+              <circle cx="12" cy="12" r="1.7"></circle>
+              <circle cx="12" cy="18.5" r="1.7"></circle>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- 右上角弹出菜单（状态 40 默认展开，1:1 复刻原图） -->
+      <div class="med-pop-menu show" id="med-pop-menu" role="menu">
+        <button type="button" class="med-pop-item" id="menu-item-edit" role="menuitem">
+          <svg class="med-pop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 20h9"></path>
+            <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+          </svg>
+          <span>编辑</span>
+        </button>
+        <div class="med-pop-divider"></div>
+        <button type="button" class="med-pop-item" id="menu-item-remind" role="menuitem">
+          <svg class="med-pop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+            <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+          </svg>
+          <span>提醒设置</span>
+        </button>
+      </div>
+
+      <main class="med-list-view" id="med-list-view">
+        <div class="scroll-area med-list-scroll">
+          <div class="med-list-gray-area">
+            <div class="med-card-list" id="med-card-list"></div>
+            <div class="med-load-more" id="med-load-more">点击加载更多</div>
+          </div>
+          <div class="med-list-bottom-blank"></div>
+        </div>
+
+        <!-- 右下角蓝色悬浮新增按钮 -->
+        <button type="button" class="med-fab-add" id="btn-fab-add" aria-label="添加用药">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <line x1="12" y1="4" x2="12" y2="20"></line>
+            <line x1="4" y1="12" x2="20" y2="12"></line>
+          </svg>
+        </button>
+      </main>
+
+      <div data-home-indicator="white"></div>
+    </section>
+
+    <!-- ==================== 视图二：添加/编辑用药表单（state=41, 42, 43） ==================== -->
+    <section class="state-view" id="view-form" data-view="form">
+      <div data-status-bar="white"></div>
+
+      <header class="nav-bar med-nav-bar">
+        <div class="nav-left">
+          <button type="button" class="nav-btn" id="btn-form-back" aria-label="返回我的用药">
+            <svg class="med-back-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+          </button>
+        </div>
+        <h1 class="nav-title" id="med-form-title">添加用药</h1>
+        <div class="nav-right"></div>
+      </header>
+
+      <main class="med-form-view">
+        <div class="scroll-area med-form-scroll">
+          <div class="med-form-gray-wrap">
+            <!-- 药物名称 -->
+            <div class="med-form-row">
+              <label class="med-form-label" for="med-name-input">药物名称</label>
+              <input
+                type="text"
+                class="med-form-input"
+                id="med-name-input"
+                placeholder="请输入药物名称"
+                maxlength="40"
+              />
+            </div>
+
+            <!-- 用药开始日期 -->
+            <div class="med-form-row clickable" id="med-date-row">
+              <span class="med-form-label">用药开始日期</span>
+              <div class="med-form-value-right">
+                <span id="med-date-text">2021年4月12日</span>
+                <svg class="med-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="9 18 15 12 9 6"></polyline>
+                </svg>
+              </div>
+            </div>
+
+            <!-- 用药剂量 -->
+            <div class="med-form-row">
+              <label class="med-form-label" for="med-dose-input">用药剂量</label>
+              <input
+                type="text"
+                class="med-form-input"
+                id="med-dose-input"
+                placeholder="例如：1片、1粒、1袋"
+                maxlength="30"
+              />
+            </div>
+
+            <!-- 服用频率（state=41 默认选“每天”；state=42 选“自定义”并展开天数输入） -->
+            <div class="med-form-block">
+              <div class="med-form-block-title">服用频率</div>
+              <div class="med-freq-group" id="med-freq-group">
+                <button type="button" class="med-pill-btn active" data-freq="每天">每天</button>
+                <button type="button" class="med-pill-btn" data-freq="每周">每周</button>
+                <button type="button" class="med-pill-btn" data-freq="每月">每月</button>
+                <button type="button" class="med-pill-btn" data-freq="自定义">自定义</button>
+              </div>
+
+              <!-- 状态 42：每几天服用 -->
+              <div class="med-custom-freq-row" id="med-custom-freq-row">
+                <label class="med-form-label wide" for="med-custom-days">每几天服用</label>
+                <input
+                  type="number"
+                  min="1"
+                  max="365"
+                  inputmode="numeric"
+                  class="med-form-input"
+                  id="med-custom-days"
+                  placeholder="请输入天数"
+                />
+                <span class="med-custom-freq-unit">天</span>
+              </div>
+            </div>
+
+            <!-- 服用时间（时段 + 具体时间点） -->
+            <div class="med-time-block">
+              <div class="med-time-line" id="med-period-row">
+                <span class="med-form-label">服用时间</span>
+                <div class="med-form-value-right">
+                  <span id="med-period-text">早餐前</span>
+                  <svg class="med-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="9 18 15 12 9 6"></polyline>
+                  </svg>
+                </div>
+              </div>
+              <div class="med-time-line" id="med-clock-row">
+                <span class="med-form-label"></span>
+                <div class="med-form-value-right">
+                  <span class="med-time-clock-text" id="med-clock-text">-- : --</span>
+                  <svg class="med-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="9 18 15 12 9 6"></polyline>
+                  </svg>
+                </div>
+              </div>
+            </div>
+
+            <!-- 备注 -->
+            <div class="med-form-row">
+              <label class="med-form-label" for="med-remark-input">备注</label>
+              <input
+                type="text"
+                class="med-form-input"
+                id="med-remark-input"
+                placeholder="例如：空腹服用"
+                maxlength="60"
+              />
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <footer class="med-form-footer">
+        <button type="button" class="med-confirm-btn" id="btn-form-submit">确定</button>
+      </footer>
+
+      <div data-home-indicator="white"></div>
+    </section>
+
+    <!-- ==================== 视图三：用药提醒设置（state=44） ==================== -->
+    <section class="state-view" id="view-setting" data-view="setting">
+      <div data-status-bar="white"></div>
+
+      <header class="nav-bar med-nav-bar">
+        <div class="nav-left">
+          <button type="button" class="nav-btn" id="btn-setting-back" aria-label="返回我的用药">
+            <svg class="med-back-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+          </button>
+        </div>
+        <h1 class="nav-title">用药提醒设置</h1>
+        <div class="nav-right"></div>
+      </header>
+
+      <main class="med-setting-view">
+        <div class="scroll-area med-setting-scroll">
+          <!-- 是否开启提醒 -->
+          <div class="med-form-row">
+            <span class="med-form-label wide">是否开启提醒</span>
+            <div class="med-form-value-right">
+              <button
+                type="button"
+                class="med-switch checked"
+                id="med-remind-switch"
+                role="switch"
+                aria-checked="true"
+                aria-label="是否开启提醒"
+              >
+                <span class="med-switch-thumb"></span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 提醒时间 -->
+          <div class="med-form-row clickable" id="med-remind-lead-row">
+            <span class="med-form-label">提醒时间</span>
+            <div class="med-form-value-right">
+              <span id="med-remind-lead-text">提前5分钟</span>
+              <svg class="med-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="9 18 15 12 9 6"></polyline>
+              </svg>
+            </div>
+          </div>
+
+          <!-- 提醒声音 -->
+          <div class="med-sound-row">
+            <span class="med-sound-label">提醒声音</span>
+            <div class="med-sound-group" id="med-sound-group">
+              <button type="button" class="med-sound-btn active" data-sound="铃声">铃声</button>
+              <button type="button" class="med-sound-btn" data-sound="震动">震动</button>
+              <button type="button" class="med-sound-btn" data-sound="铃声+震动">铃声+震动</button>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <div data-home-indicator></div>
+    </section>
+
+    <!-- ==================== 弹窗一：表单时间选择滚轮（state=43） ==================== -->
+    <div class="mask bottom" id="med-time-picker-mask">
+      <div class="med-time-picker-sheet" id="med-time-picker-sheet">
+        <div class="med-tp-header">
+          <button type="button" class="med-tp-btn" id="btn-tp-cancel">Cancel</button>
+          <button type="button" class="med-tp-btn" id="btn-tp-ok">OK</button>
+        </div>
+        <div class="med-tp-body">
+          <div class="med-tp-highlight"></div>
+          <div class="med-tp-col" id="med-tp-hour"></div>
+          <div class="med-tp-col" id="med-tp-minute"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 弹窗二：日期选择滚轮（交互辅助） ==================== -->
+    <div class="mask bottom" id="med-date-picker-mask">
+      <div class="picker-sheet">
+        <div class="picker-header">
+          <button type="button" class="picker-cancel" id="btn-dp-cancel">取消</button>
+          <span class="picker-title">用药开始日期</span>
+          <button type="button" class="picker-confirm" id="btn-dp-ok">确定</button>
+        </div>
+        <div class="picker-body">
+          <div class="picker-highlight"></div>
+          <div class="picker-col" id="med-dp-year"></div>
+          <div class="picker-col" id="med-dp-month"></div>
+          <div class="picker-col" id="med-dp-day"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 弹窗三：通用底部选项 Action Sheet（时段/提前时间） ==================== -->
+    <div class="mask bottom" id="med-action-mask">
+      <div class="action-sheet">
+        <div class="action-sheet-group" id="med-action-options"></div>
+        <button type="button" class="action-sheet-cancel" id="btn-action-cancel">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="../js/common.js"></script>
+  <script src="../js/medication.js"></script>
+</body>
+</html>

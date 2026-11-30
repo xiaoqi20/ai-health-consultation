@@ -1,0 +1,817 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI 健康问诊 App · 55 页原型 1:1 还原总览</title>
+<style>
+  :root {
+    --bg: #EEF1F6;
+    --panel: #FFFFFF;
+    --border: #E5E6EB;
+    --text-1: #1D2129;
+    --text-2: #4E5969;
+    --text-3: #86909C;
+    --primary: #165DFF;
+    --primary-soft: #E8F3FF;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    height: 100%;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: var(--text-1);
+    background: var(--bg);
+    overflow: hidden;
+  }
+
+  .layout {
+    display: flex;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  /* ==================== 左侧导航栏 ==================== */
+  .sidebar {
+    width: 288px;
+    flex: none;
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  .sidebar-head {
+    padding: 16px 16px 12px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .brand-logo {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: linear-gradient(135deg, #165DFF 0%, #572CFF 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    font-weight: 700;
+    font-size: 14px;
+    flex: none;
+  }
+
+  .brand-title {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+
+  .brand-sub {
+    font-size: 12px;
+    color: var(--text-3);
+    margin-top: 2px;
+  }
+
+  .search-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 34px;
+    padding: 0 10px;
+    background: #F2F3F5;
+    border-radius: 8px;
+  }
+
+  .search-wrap svg {
+    flex: none;
+    color: var(--text-3);
+  }
+
+  .search-wrap input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    outline: none;
+    background: transparent;
+    font-size: 13px;
+    color: var(--text-1);
+    font-family: inherit;
+  }
+
+  .nav-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px 10px 16px;
+  }
+
+  .nav-list::-webkit-scrollbar {
+    width: 5px;
+  }
+
+  .nav-list::-webkit-scrollbar-thumb {
+    background: #D9DCE3;
+    border-radius: 4px;
+  }
+
+  .group-title {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-3);
+    padding: 12px 8px 6px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 10px;
+    border: none;
+    background: transparent;
+    border-radius: 8px;
+    cursor: pointer;
+    text-align: left;
+    font-family: inherit;
+    font-size: 13px;
+    color: var(--text-2);
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+
+  .nav-item:hover {
+    background: #F7F8FA;
+    color: var(--text-1);
+  }
+
+  .nav-item.active {
+    background: var(--primary-soft);
+    color: var(--primary);
+    font-weight: 500;
+  }
+
+  .nav-code {
+    flex: none;
+    width: 24px;
+    height: 20px;
+    border-radius: 5px;
+    background: #F2F3F5;
+    color: var(--text-2);
+    font-size: 11px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nav-item.active .nav-code {
+    background: var(--primary);
+    color: #fff;
+  }
+
+  .nav-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sidebar-foot {
+    padding: 10px 12px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    gap: 8px;
+  }
+
+  .foot-btn {
+    flex: 1;
+    height: 32px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: #fff;
+    color: var(--text-2);
+    font-size: 12px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+
+  .foot-btn:hover {
+    border-color: var(--primary);
+    color: var(--primary);
+  }
+
+  /* ==================== 右侧主预览区 ==================== */
+  .main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  .topbar {
+    height: 56px;
+    flex: none;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    padding: 0 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .curr-info {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .curr-badge {
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: var(--primary-soft);
+    color: var(--primary);
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .curr-title {
+    font-size: 15px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .curr-path {
+    font-size: 12px;
+    color: var(--text-3);
+    background: #F2F3F5;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: none;
+  }
+
+  .mode-tabs {
+    display: flex;
+    background: #F2F3F5;
+    padding: 3px;
+    border-radius: 8px;
+    gap: 2px;
+  }
+
+  .mode-btn {
+    height: 28px;
+    padding: 0 11px;
+    border: none;
+    background: transparent;
+    border-radius: 6px;
+    font-size: 12px;
+    color: var(--text-2);
+    cursor: pointer;
+    font-family: inherit;
+    white-space: nowrap;
+  }
+
+  .mode-btn.active {
+    background: #fff;
+    color: var(--primary);
+    font-weight: 500;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  }
+
+  .opacity-ctrl {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-2);
+    background: #F7F8FA;
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+  }
+
+  .opacity-ctrl.show {
+    display: flex;
+  }
+
+  .opacity-ctrl input[type="range"] {
+    width: 84px;
+    accent-color: var(--primary);
+  }
+
+  .open-btn {
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 7px;
+    background: var(--primary);
+    color: #fff;
+    text-decoration: none;
+    font-size: 12px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+
+  .open-btn:hover {
+    opacity: 0.9;
+  }
+
+  /* 画布舞台 */
+  .stage {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    overflow: auto;
+  }
+
+  .compare-wrap {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 28px;
+    transform-origin: center center;
+  }
+
+  .pane {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .pane-label {
+    font-size: 12px;
+    color: var(--text-2);
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .pane-label .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--primary);
+  }
+
+  .pane-label .dot.ref {
+    background: #00B42A;
+  }
+
+  .device-box {
+    position: relative;
+    width: 375px;
+    height: 812px;
+    background: #fff;
+    border-radius: 26px;
+    overflow: hidden;
+    box-shadow: 0 16px 48px rgba(16, 24, 40, 0.14), 0 0 0 1px rgba(0, 0, 0, 0.06);
+    flex: none;
+  }
+
+  .device-box iframe {
+    width: 375px;
+    height: 812px;
+    border: none;
+    display: block;
+    background: #fff;
+  }
+
+  .overlay-ref {
+    position: absolute;
+    inset: 0;
+    width: 375px;
+    height: 812px;
+    object-fit: cover;
+    pointer-events: none;
+    display: none;
+    z-index: 10;
+  }
+
+  .ref-img-box {
+    width: 375px;
+    height: 812px;
+    background: #fff;
+    border-radius: 26px;
+    overflow: hidden;
+    box-shadow: 0 16px 48px rgba(16, 24, 40, 0.14), 0 0 0 1px rgba(0, 0, 0, 0.06);
+    flex: none;
+  }
+
+  .ref-img-box img {
+    width: 375px;
+    height: 812px;
+    display: block;
+    object-fit: fill;
+  }
+
+  /* 视图模式显隐 */
+  .compare-wrap.mode-overlay .pane-ref,
+  .compare-wrap.mode-single .pane-ref {
+    display: none;
+  }
+
+  .compare-wrap.mode-overlay .overlay-ref {
+    display: block;
+  }
+
+  .empty-tip {
+    padding: 24px 12px;
+    text-align: center;
+    color: var(--text-3);
+    font-size: 13px;
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <!-- 左侧目录 -->
+  <aside class="sidebar">
+    <div class="sidebar-head">
+      <div class="brand">
+        <div class="brand-logo">AI</div>
+        <div>
+          <div class="brand-title">AI 健康问诊 · 1:1 还原</div>
+          <div class="brand-sub">共 55 页交互还原（03 ~ 57）</div>
+        </div>
+      </div>
+      <label class="search-wrap">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="searchInput" type="search" placeholder="搜索编号或页面名称...">
+      </label>
+    </div>
+    <nav class="nav-list" id="navList"></nav>
+    <div class="sidebar-foot">
+      <button class="foot-btn" id="prevBtn" type="button">← 上一页</button>
+      <button class="foot-btn" id="nextBtn" type="button">下一页 →</button>
+    </div>
+  </aside>
+
+  <!-- 右侧预览工作台 -->
+  <section class="main">
+    <header class="topbar">
+      <div class="curr-info">
+        <span class="curr-badge" id="currCode">03</span>
+        <span class="curr-title" id="currName">手机号登录</span>
+        <span class="curr-path" id="currPath">pages/login.html?state=03</span>
+      </div>
+      <div class="controls">
+        <div class="opacity-ctrl" id="opacityCtrl">
+          <span>原图透明度</span>
+          <input id="opacityRange" type="range" min="0" max="100" value="45">
+          <span id="opacityVal">45%</span>
+        </div>
+        <div class="mode-tabs" id="modeTabs">
+          <button class="mode-btn active" data-mode="split" type="button">并排 1:1 对比</button>
+          <button class="mode-btn" data-mode="overlay" type="button">叠层像素对照</button>
+          <button class="mode-btn" data-mode="single" type="button">纯交互体验</button>
+        </div>
+        <a class="open-btn" id="openNewTab" href="pages/login.html?state=03" target="_blank" rel="noopener">新标签页打开 ↗</a>
+      </div>
+    </header>
+
+    <div class="stage" id="stage">
+      <div class="compare-wrap mode-split" id="compareWrap">
+        <div class="pane pane-live">
+          <div class="pane-label"><span class="dot"></span>HTML / CSS / JS 还原页面（可点击交互 · 375×812）</div>
+          <div class="device-box">
+            <iframe id="appFrame" src="pages/login.html?state=03" title="还原页面预览"></iframe>
+            <img class="overlay-ref" id="overlayImg" src="../prototype/03_%E6%89%8B%E6%9C%BA%E5%8F%B7%E7%99%BB%E5%BD%95.png" alt="叠层对照原图" style="opacity:0.45;">
+          </div>
+        </div>
+        <div class="pane pane-ref">
+          <div class="pane-label"><span class="dot ref"></span>原型设计原图（375×812 基准对照）</div>
+          <div class="ref-img-box">
+            <img id="refImg" src="../prototype/03_%E6%89%8B%E6%9C%BA%E5%8F%B7%E7%99%BB%E5%BD%95.png" alt="原型设计原图">
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /**
+   * 全部 55 页原型目录映射（按 7 大业务模块分组）
+   */
+  const GROUPS = [
+    {
+      title: '1. 登录注册与找回密码',
+      items: [
+        { code: '03', name: '手机号登录', page: 'pages/login.html', file: '03_手机号登录.png' },
+        { code: '04', name: '验证码登录', page: 'pages/login.html', file: '04_验证码登录.png' },
+        { code: '05', name: '账号密码登录', page: 'pages/login.html', file: '05_账号密码登录.png' },
+        { code: '06', name: '注册', page: 'pages/login.html', file: '06_注册.png' },
+        { code: '07', name: '找回密码', page: 'pages/login.html', file: '07_找回密码.png' },
+        { code: '08', name: '密码-手机号找回', page: 'pages/login.html', file: '08_密码-手机号找回.png' },
+        { code: '09', name: '修改密码', page: 'pages/login.html', file: '09_修改密码.png' },
+        { code: '10', name: '收不到验证码', page: 'pages/login.html', file: '10_收不到验证码.png' }
+      ]
+    },
+    {
+      title: '2. AI 问诊与健康预警',
+      items: [
+        { code: '11', name: 'AI健康问一问', page: 'pages/ai-chat.html', file: '11_AI健康问一问.png' },
+        { code: '12', name: '上传文件', page: 'pages/ai-chat.html', file: '12_上传文件.png' },
+        { code: '13', name: '输入状态', page: 'pages/ai-chat.html', file: '13_输入状态.png' },
+        { code: '14', name: '症状分析', page: 'pages/ai-chat.html', file: '14_症状分析.png' },
+        { code: '15', name: '健康预警', page: 'pages/warning.html', file: '15_健康预警.png' },
+        { code: '16', name: '预警详情', page: 'pages/warning.html', file: '16_预警详情.png' },
+        { code: '17', name: '实时数据', page: 'pages/ai-chat.html', file: '17_实时数据.png' },
+        { code: '18', name: '历史记录', page: 'pages/ai-chat.html', file: '18_历史记录.png' }
+      ]
+    },
+    {
+      title: '3. 个人中心、订阅与设置',
+      items: [
+        { code: '19', name: '我的', page: 'pages/mine.html', file: '19_我的.png' },
+        { code: '20', name: '开通订阅', page: 'pages/mine.html', file: '20_开通订阅.png' },
+        { code: '21', name: '确认支付（通用）', page: 'pages/mine.html', file: '21_订阅.png' },
+        { code: '32', name: '设置', page: 'pages/settings.html', file: '32_设置.png' },
+        { code: '33', name: '关于我们', page: 'pages/settings.html', file: '33_关于我们.png' },
+        { code: '34', name: '反馈', page: 'pages/settings.html', file: '34_反馈.png' }
+      ]
+    },
+    {
+      title: '4. 健康档案与慢性病史',
+      items: [
+        { code: '22', name: '健康档案', page: 'pages/health-profile.html', file: '22_健康档案.png' },
+        { code: '23', name: '基本信息', page: 'pages/health-profile.html', file: '23_基本信息.png' },
+        { code: '24', name: '基本信息-编辑1', page: 'pages/health-profile.html', file: '24_基本信息-编辑1.png' },
+        { code: '25', name: '基本信息-编辑2', page: 'pages/health-profile.html', file: '25_基本信息-编辑2.png' },
+        { code: '26', name: '基本信息-编辑3', page: 'pages/health-profile.html', file: '26_基本信息-编辑3.png' },
+        { code: '27', name: '基本信息-编辑4', page: 'pages/health-profile.html', file: '27_基本信息-编辑4.png' },
+        { code: '28', name: '基本信息-编辑5', page: 'pages/health-profile.html', file: '28_基本信息-编辑5.png' },
+        { code: '29', name: '慢性病史', page: 'pages/health-profile.html', file: '29_慢性病史.png' },
+        { code: '30', name: '慢性病史-操作', page: 'pages/health-profile.html', file: '30_慢性病史-操作.png' },
+        { code: '31', name: '慢性病史-添加', page: 'pages/health-profile.html', file: '31_慢性病史-添加.png' }
+      ]
+    },
+    {
+      title: '5. 健康资料库',
+      items: [
+        { code: '35', name: '健康资料库', page: 'pages/library.html', file: '35_健康资料库.png' },
+        { code: '36', name: '新增资料', page: 'pages/library.html', file: '36_新增资料.png' },
+        { code: '37', name: '上传文档', page: 'pages/library.html', file: '37_上传文档.png' },
+        { code: '38', name: '资料类型选择', page: 'pages/library.html', file: '38_资料类型选择.png' },
+        { code: '39', name: '资料表单日期选择', page: 'pages/library.html', file: '39_资料表单日期选择.png' }
+      ]
+    },
+    {
+      title: '6. 用药与智能设备管理',
+      items: [
+        { code: '40', name: '我的用药', page: 'pages/medication.html', file: '40_我的用药.png' },
+        { code: '41', name: '添加用药', page: 'pages/medication.html', file: '41_添加用药.png' },
+        { code: '42', name: '添加用药-服用频率-自定义', page: 'pages/medication.html', file: '42_添加用药-服用频率-自定义.png' },
+        { code: '43', name: '表单时间选择', page: 'pages/medication.html', file: '43_表单时间选择.png' },
+        { code: '44', name: '用药提醒设置', page: 'pages/medication.html', file: '44_用药提醒设置.png' },
+        { code: '45', name: '智能监测设备管理', page: 'pages/devices.html', file: '45_智能监测设备管理.png' },
+        { code: '46', name: '设备操作', page: 'pages/devices.html', file: '46_设备操作.png' },
+        { code: '47', name: '添加设备-初始-自动匹配', page: 'pages/devices.html', file: '47_添加设备-初始-自动匹配.png' },
+        { code: '48', name: '自动匹配-未找到', page: 'pages/devices.html', file: '48_自动匹配-未找到.png' }
+      ]
+    },
+    {
+      title: '7. 在线专家与附近医院',
+      items: [
+        { code: '49', name: '在线专家', page: 'pages/experts.html', file: '49_在线专家.png' },
+        { code: '50', name: '筛选1-省市', page: 'pages/experts.html', file: '50_筛选1-省市.png' },
+        { code: '51', name: '筛选2-科室', page: 'pages/experts.html', file: '51_筛选2-科室.png' },
+        { code: '52', name: '筛选3-排序', page: 'pages/experts.html', file: '52_筛选3-排序.png' },
+        { code: '53', name: '专家咨询', page: 'pages/experts.html', file: '53_专家咨询.png' },
+        { code: '54', name: '咨询-使用积分提示', page: 'pages/experts.html', file: '54_咨询-使用积分提示.png' },
+        { code: '55', name: '可用积分查看', page: 'pages/experts.html', file: '55_可用积分查看.png' },
+        { code: '56', name: '专家详情', page: 'pages/experts.html', file: '56_专家详情.png' },
+        { code: '57', name: '附近医院', page: 'pages/hospitals.html', file: '57_附近医院.png' }
+      ]
+    }
+  ];
+
+  // 扁平有序清单（按数字编号排序用于上一页/下一页）
+  const ALL_ITEMS = GROUPS.flatMap(g => g.items);
+  const ORDERED_ITEMS = ALL_ITEMS.slice().sort((a, b) => Number(a.code) - Number(b.code));
+  const ITEM_MAP = Object.fromEntries(ALL_ITEMS.map(item => [item.code, item]));
+
+  const navList = document.getElementById('navList');
+  const searchInput = document.getElementById('searchInput');
+  const appFrame = document.getElementById('appFrame');
+  const refImg = document.getElementById('refImg');
+  const overlayImg = document.getElementById('overlayImg');
+  const currCode = document.getElementById('currCode');
+  const currName = document.getElementById('currName');
+  const currPath = document.getElementById('currPath');
+  const openNewTab = document.getElementById('openNewTab');
+  const compareWrap = document.getElementById('compareWrap');
+  const stage = document.getElementById('stage');
+  const opacityCtrl = document.getElementById('opacityCtrl');
+  const opacityRange = document.getElementById('opacityRange');
+  const opacityVal = document.getElementById('opacityVal');
+
+  let currentCode = '03';
+  let currentLoadedPage = '';
+
+  /**
+   * 渲染左侧目录
+   */
+  function renderNav(keyword) {
+    const kw = (keyword || '').trim().toLowerCase();
+    navList.innerHTML = '';
+    let totalShown = 0;
+
+    GROUPS.forEach(group => {
+      const matched = group.items.filter(item =>
+        !kw ||
+        item.code.includes(kw) ||
+        item.name.toLowerCase().includes(kw) ||
+        item.page.toLowerCase().includes(kw)
+      );
+      if (matched.length === 0) return;
+
+      const header = document.createElement('div');
+      header.className = 'group-title';
+      header.innerHTML = `<span>${group.title}</span><span>${matched.length}</span>`;
+      navList.appendChild(header);
+
+      matched.forEach(item => {
+        totalShown++;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'nav-item' + (item.code === currentCode ? ' active' : '');
+        btn.dataset.code = item.code;
+        btn.innerHTML = `<span class="nav-code">${item.code}</span><span class="nav-name">${item.name}</span>`;
+        btn.addEventListener('click', () => selectState(item.code, true));
+        navList.appendChild(btn);
+      });
+    });
+
+    if (totalShown === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-tip';
+      empty.textContent = '没有匹配的原型页面';
+      navList.appendChild(empty);
+    }
+  }
+
+  /**
+   * 更新选中状态并同步 iframe 与对比图
+   * @param {string} code 状态编号
+   * @param {boolean} updateIframe 是否驱动 iframe 跳转/切换
+   */
+  function selectState(code, updateIframe) {
+    const item = ITEM_MAP[code];
+    if (!item) return;
+
+    currentCode = code;
+    const urlPath = `${item.page}?state=${item.code}`;
+    const imgPath = encodeURI(`../prototype/${item.file}`);
+
+    currCode.textContent = item.code;
+    currName.textContent = item.name;
+    currPath.textContent = urlPath;
+    openNewTab.href = urlPath;
+    refImg.src = imgPath;
+    overlayImg.src = imgPath;
+
+    // 高亮当前项
+    navList.querySelectorAll('.nav-item').forEach(el => {
+      el.classList.toggle('active', el.dataset.code === code);
+    });
+    const activeEl = navList.querySelector(`.nav-item[data-code="${code}"]`);
+    if (activeEl) {
+      activeEl.scrollIntoView({ block: 'nearest' });
+    }
+
+    // 同步地址栏哈希便于刷新保留状态
+    try {
+      history.replaceState(null, '', '#state=' + code);
+    } catch (e) {}
+
+    if (updateIframe) {
+      if (currentLoadedPage === item.page && appFrame.contentWindow) {
+        try {
+          appFrame.contentWindow.postMessage({ type: 'set-state', state: code }, '*');
+        } catch (e) {
+          appFrame.src = urlPath;
+        }
+      } else {
+        currentLoadedPage = item.page;
+        appFrame.src = urlPath;
+      }
+    } else {
+      currentLoadedPage = item.page;
+    }
+  }
+
+  /**
+   * 监听子页面主动回传的状态变更（例如在 App 内点击按钮跳转）
+   */
+  window.addEventListener('message', ev => {
+    if (ev && ev.data && ev.data.type === 'prototype-state' && ev.data.state) {
+      const code = String(ev.data.state);
+      if (ITEM_MAP[code] && code !== currentCode) {
+        selectState(code, false);
+      }
+    }
+  });
+
+  // 视图模式切换
+  document.getElementById('modeTabs').addEventListener('click', ev => {
+    const btn = ev.target.closest('.mode-btn');
+    if (!btn) return;
+    const mode = btn.dataset.mode;
+    document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b === btn));
+    compareWrap.className = 'compare-wrap mode-' + mode;
+    opacityCtrl.classList.toggle('show', mode === 'overlay');
+    fitScale();
+  });
+
+  // 叠层透明度调节
+  opacityRange.addEventListener('input', () => {
+    const val = opacityRange.value;
+    opacityVal.textContent = val + '%';
+    overlayImg.style.opacity = (val / 100).toFixed(2);
+  });
+
+  // 搜索过滤
+  searchInput.addEventListener('input', () => renderNav(searchInput.value));
+
+  // 上一页 / 下一页
+  function stepState(delta) {
+    const idx = ORDERED_ITEMS.findIndex(x => x.code === currentCode);
+    const nextIdx = (idx + delta + ORDERED_ITEMS.length) % ORDERED_ITEMS.length;
+    selectState(ORDERED_ITEMS[nextIdx].code, true);
+  }
+  document.getElementById('prevBtn').addEventListener('click', () => stepState(-1));
+  document.getElementById('nextBtn').addEventListener('click', () => stepState(1));
+
+  document.addEventListener('keydown', ev => {
+    if (document.activeElement === searchInput) return;
+    if (ev.key === 'ArrowLeft') stepState(-1);
+    if (ev.key === 'ArrowRight') stepState(1);
+  });
+
+  /**
+   * 根据当前窗口大小自动缩放画布，保证 375×812 真机框完整可见不溢出
+   */
+  function fitScale() {
+    compareWrap.style.transform = 'none';
+    const sw = stage.clientWidth - 32;
+    const sh = stage.clientHeight - 32;
+    const isSplit = compareWrap.classList.contains('mode-split');
+    const naturalW = isSplit ? (375 * 2 + 28) : 375;
+    const naturalH = 842;
+    const scale = Math.min(1, sw / naturalW, sh / naturalH);
+    if (scale < 0.99) {
+      compareWrap.style.transform = `scale(${scale.toFixed(3)})`;
+    }
+  }
+  window.addEventListener('resize', fitScale);
+
+  // 初始化
+  const hashMatch = location.hash.match(/state=(\d{2})/);
+  const initCode = hashMatch && ITEM_MAP[hashMatch[1]] ? hashMatch[1] : '03';
+  renderNav('');
+  selectState(initCode, true);
+  fitScale();
+})();
+</script>
+</body>
+</html>

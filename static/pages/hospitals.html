@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>附近的医院</title>
+  <link rel="stylesheet" href="../css/common.css">
+  <link rel="stylesheet" href="../css/experts-hospital.css">
+</head>
+<body>
+  <div class="app-shell" data-page="hospitals">
+    <!-- 顶部状态栏（浅蓝背景） -->
+    <div data-status-bar="sky"></div>
+
+    <!-- 顶部浅蓝导航头 -->
+    <header class="eh-hospital-sky">
+      <button type="button" class="eh-hospital-back" id="btnHospitalBack" aria-label="返回">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+          <path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+      <h1 class="eh-hospital-title">附近的医院</h1>
+    </header>
+
+    <!-- 医院列表滚动区 -->
+    <main class="eh-hospital-scroll">
+      <div class="eh-hospital-summary">
+        您附近有<span class="num" id="hospitalCountNum">2</span>家医院
+      </div>
+
+      <div class="eh-hospital-list" id="hospitalList"></div>
+
+      <div class="load-more" id="hospitalLoadMore" style="cursor: pointer;">点击加载更多</div>
+    </main>
+
+    <!-- 底部 iOS Home 指示条 -->
+    <div data-home-indicator></div>
+  </div>
+
+  <script src="../js/common.js"></script>
+  <script src="../js/experts-hospital.js"></script>
+</body>
+</html>

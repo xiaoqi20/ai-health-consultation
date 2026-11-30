@@ -1,0 +1,460 @@
+/**
+ * 模块1：登录、注册、找回密码页面样式表
+ * 严格遵循 Arco Design Mobile 视觉规范与原型图 03~10 1:1 尺寸比例
+ * 逻辑画布：375px × 812px（复用 common.css 的 .app-shell、色彩变量与基础按钮体系）
+ */
+
+/* 页面主视图容器 */
+.auth-view {
+  display: none;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  background: var(--bg-card);
+}
+
+.auth-view.active {
+  display: flex;
+}
+
+/* 顶部导航栏按钮微调 */
+.auth-nav-close {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: #4E5969;
+}
+
+.auth-nav-back {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--text-1);
+}
+
+.auth-nav-register {
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--primary);
+  padding: 4px 2px;
+}
+
+/* 主体布局区域 */
+.auth-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 32px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.auth-body::-webkit-scrollbar {
+  display: none;
+}
+
+/* ==================== 一键登录页（state=03） ==================== */
+.oneclick-hero {
+  margin-top: 58px;
+  text-align: center;
+}
+
+.oneclick-phone {
+  font-size: 26px;
+  font-weight: 500;
+  color: var(--text-1);
+  line-height: 36px;
+  letter-spacing: 0.4px;
+}
+
+.oneclick-carrier {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--text-3);
+  line-height: 18px;
+}
+
+.oneclick-actions {
+  margin-top: 52px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.auth-btn {
+  height: 46px;
+  font-size: 15px;
+  font-weight: 500;
+  border-radius: var(--radius-pill);
+}
+
+.oneclick-tip {
+  margin-top: 28px;
+  text-align: center;
+  font-size: 12px;
+  color: #9CA3AF;
+  line-height: 18px;
+}
+
+/* ==================== 通用标题区（state=04~10） ==================== */
+.auth-header {
+  margin-top: 42px;
+  text-align: center;
+}
+
+.auth-header.compact-top {
+  margin-top: 46px;
+}
+
+.auth-title {
+  font-size: 24px;
+  font-weight: 500;
+  color: var(--text-1);
+  line-height: 34px;
+}
+
+.auth-subtitle {
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--text-3);
+  line-height: 20px;
+}
+
+/* 找回密码/收不到验证码的多行居中提示 */
+.auth-info-lines {
+  margin-top: 16px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--text-2);
+  line-height: 1.85;
+}
+
+.auth-info-lines.muted {
+  color: var(--text-3);
+}
+
+.auth-info-lines .sms-code-hl {
+  color: var(--primary);
+  font-weight: 500;
+}
+
+.auth-info-lines .sms-target-num {
+  color: var(--text-2);
+}
+
+.reset-phone-sub {
+  margin-top: 14px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--text-3);
+  line-height: 20px;
+}
+
+/* ==================== 胶囊表单输入区 ==================== */
+.auth-form {
+  margin-top: 32px;
+}
+
+.auth-form.spacious-top {
+  margin-top: 52px;
+}
+
+.auth-input-pill {
+  display: flex;
+  align-items: center;
+  height: 46px;
+  padding: 0 18px;
+  background: var(--bg-input);
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.auth-input-pill:focus-within {
+  border-color: rgba(22, 93, 255, 0.35);
+  background: #F5F7FA;
+}
+
+.auth-input-pill + .auth-input-pill {
+  margin-top: 14px;
+}
+
+.auth-input-pill.has-code-btn {
+  padding-right: 10px;
+}
+
+.auth-input-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-2);
+  margin-right: 10px;
+}
+
+.auth-area-code {
+  flex: none;
+  font-size: 15px;
+  color: var(--text-1);
+  margin-right: 10px;
+  line-height: 1;
+}
+
+.auth-input-pill input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 15px;
+  color: var(--text-1);
+  line-height: 22px;
+}
+
+.auth-input-pill input::placeholder {
+  color: #B9BEC7;
+}
+
+/* 获取验证码胶囊描边按钮 */
+.code-send-btn {
+  flex: none;
+  min-width: 72px;
+  height: 28px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--primary);
+  background: transparent;
+  color: var(--primary);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+
+.code-send-btn:active {
+  background: var(--primary-light);
+}
+
+.code-send-btn.counting,
+.code-send-btn:disabled {
+  border-color: #C9CDD4;
+  color: var(--text-3);
+  background: transparent;
+  cursor: not-allowed;
+}
+
+/* 密码明文切换按钮 */
+.pwd-toggle-btn {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-left: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.pwd-toggle-btn:active {
+  opacity: 0.65;
+}
+
+/* 右对齐辅助链接（收不到验证码 / 忘记密码） */
+.auth-aux-row {
+  margin-top: 12px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.auth-link-btn {
+  border: none;
+  background: transparent;
+  color: var(--primary);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 18px;
+  cursor: pointer;
+  padding: 2px 0;
+}
+
+.auth-link-btn:active {
+  opacity: 0.7;
+}
+
+/* 主提交按钮间距 */
+.auth-submit-wrap {
+  margin-top: 24px;
+}
+
+.auth-submit-wrap.lg-gap {
+  margin-top: 34px;
+}
+
+.auth-submit-wrap.xl-gap {
+  margin-top: 40px;
+}
+
+/* 居中切换登录方式文字链接 */
+.auth-switch-wrap {
+  margin-top: 22px;
+  text-align: center;
+}
+
+.auth-switch-wrap .auth-link-btn {
+  font-size: 14px;
+  line-height: 20px;
+}
+
+/* ==================== 底部快速登录与用户协议 ==================== */
+.auth-footer {
+  margin-top: auto;
+  padding-top: 20px;
+  padding-bottom: 24px;
+}
+
+.auth-footer.agreement-only {
+  padding-bottom: 36px;
+}
+
+.quick-login-divider {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.quick-login-divider::before,
+.quick-login-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border-color);
+}
+
+.quick-login-divider span {
+  font-size: 14px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.quick-login-icons {
+  margin-top: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 84px;
+}
+
+.quick-icon-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.12s ease, opacity 0.15s ease;
+}
+
+.quick-icon-btn:active {
+  transform: scale(0.94);
+  opacity: 0.85;
+}
+
+.quick-icon-btn.wechat {
+  background: #07C160;
+  color: #FFFFFF;
+}
+
+.quick-icon-btn.apple {
+  background: #000000;
+  color: #FFFFFF;
+}
+
+/* 底部协议勾选栏 */
+.agreement-row {
+  margin-top: 40px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 0 4px;
+}
+
+.auth-footer.agreement-only .agreement-row {
+  margin-top: 0;
+}
+
+.agree-checkbox {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  border-radius: 50%;
+  border: 1.5px solid #C9CDD4;
+  background: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.agree-checkbox.checked {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: #FFFFFF;
+}
+
+.agree-checkbox svg {
+  display: none;
+}
+
+.agree-checkbox.checked svg {
+  display: block;
+}
+
+.agree-text {
+  flex: 1;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #B5BAC2;
+  user-select: none;
+}
+
+.agree-link {
+  color: #4E5969;
+  cursor: pointer;
+}
+
+.agree-link:active {
+  color: var(--primary);
+}
+
+/* 协议详情弹窗文本对齐 */
+.protocol-dialog-body {
+  text-align: left;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.protocol-dialog-body .dialog-title {
+  text-align: center;
+  margin-bottom: 10px;
+}
+
+.protocol-dialog-body .dialog-desc {
+  font-size: 13px;
+  color: var(--text-2);
+  line-height: 1.65;
+}

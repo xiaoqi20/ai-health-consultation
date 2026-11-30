@@ -1,0 +1,987 @@
+/**
+ * 模块3：个人中心（我的/开通订阅/订阅确认）与设置/关于我们/反馈 专属样式
+ * 配合 common.css 使用，基准画布 375px × 812px
+ */
+
+/* ==================== 个人中心（我的 state=19） ==================== */
+.mine-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--bg-page);
+}
+
+.mine-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.mine-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* 顶部白色个人信息与订阅横幅容器 */
+.mine-header-section {
+  background: var(--bg-card);
+  padding-bottom: 16px;
+}
+
+/* 用户信息行 */
+.mine-user-row {
+  display: flex;
+  align-items: center;
+  padding: 10px 18px 16px 20px;
+  gap: 14px;
+}
+
+.mine-avatar {
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: #9BB648;
+}
+
+.mine-user-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mine-user-name {
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--text-1);
+  line-height: 24px;
+}
+
+.mine-points-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 蓝色圆形闪电积分图标 */
+.mine-bolt-badge {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.mine-points-num {
+  font-size: 20px;
+  font-weight: 500;
+  color: var(--text-1);
+  line-height: 22px;
+  letter-spacing: -0.2px;
+}
+
+/* 右侧健康预警入口 */
+.mine-warning-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px 4px 4px;
+  margin-top: 18px;
+  font-size: 14px;
+  color: var(--text-1);
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
+  flex-shrink: 0;
+}
+
+.mine-warning-link:active {
+  opacity: 0.7;
+}
+
+.mine-warning-dot {
+  position: absolute;
+  top: 2px;
+  right: 1px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warning);
+}
+
+/* 紫蓝渐变订阅卡片 */
+.mine-sub-banner {
+  margin: 0 16px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--sub-gradient);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.mine-sub-banner:active {
+  opacity: 0.94;
+}
+
+.mine-sub-bolt {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.mine-sub-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mine-sub-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #FFFFFF;
+  line-height: 22px;
+}
+
+.mine-sub-desc {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.9);
+  line-height: 17px;
+}
+
+.mine-sub-btn {
+  height: 32px;
+  padding: 0 16px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: var(--primary);
+  color: #FFFFFF;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  font-family: inherit;
+  flex-shrink: 0;
+  box-shadow: 0 2px 8px rgba(22, 93, 255, 0.35);
+}
+
+/* 通栏功能区块 */
+.mine-group {
+  margin-top: 10px;
+  background: var(--bg-card);
+}
+
+.mine-cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 15px 16px;
+  background: var(--bg-card);
+  border: none;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.mine-cell:active {
+  background: #FAFAFC;
+}
+
+.mine-cell + .mine-cell {
+  position: relative;
+}
+
+.mine-cell + .mine-cell::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 16px;
+  height: 1px;
+  background: var(--divider-color);
+}
+
+.mine-cell-title {
+  font-size: 16px;
+  font-weight: 400;
+  color: var(--text-1);
+  line-height: 22px;
+}
+
+.mine-cell-arrow {
+  color: var(--text-4);
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+/* 健康档案与健康资料库扩展块 */
+.mine-block {
+  margin-top: 10px;
+  padding: 15px 16px 16px;
+  background: var(--bg-card);
+  cursor: pointer;
+}
+
+.mine-block:active {
+  background: #FAFAFC;
+}
+
+.mine-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.mine-block-subtitle {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--text-3);
+  line-height: 19px;
+}
+
+/* 健康资料库 5 个胶囊标签 */
+.mine-tags-wrap {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.mine-lib-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--primary-light);
+  color: var(--primary);
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+/* ==================== 开通订阅底部弹出 Sheet (state=20) ==================== */
+.sub-sheet {
+  position: relative;
+  width: 100%;
+  border-radius: 16px 16px 0 0;
+  overflow: hidden;
+  background: #FFFFFF;
+}
+
+/* 顶部蓝紫渐变压底与白色羽化过渡 */
+.sub-sheet-hero {
+  position: relative;
+  height: 150px;
+  padding: 26px 20px 0;
+  background: linear-gradient(125deg, #165DFF 0%, #2C6FFF 55%, #5A7EFF 100%);
+  overflow: hidden;
+}
+
+.sub-sheet-hero::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 54px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, #FFFFFF 100%);
+  pointer-events: none;
+}
+
+.sub-sheet-head {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.sub-sheet-head-icon {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.sub-sheet-head-title {
+  font-size: 20px;
+  font-weight: 600;
+  color: #FFFFFF;
+  line-height: 26px;
+}
+
+.sub-sheet-head-sub {
+  margin-top: 4px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.92);
+  line-height: 18px;
+}
+
+/* 右侧大号装饰闪电水印 */
+.sub-sheet-watermark {
+  position: absolute;
+  right: -4px;
+  top: 6px;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.82;
+}
+
+/* 权益白色卡片主体（上叠于渐变顶部之上） */
+.sub-sheet-body {
+  position: relative;
+  z-index: 3;
+  margin: -58px 14px 0;
+  padding: 24px 22px 26px;
+  background: #FFFFFF;
+  border-radius: 14px 14px 0 0;
+}
+
+.sub-benefit-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.sub-benefit-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+  color: var(--text-1);
+  line-height: 20px;
+}
+
+.sub-benefit-check {
+  color: var(--text-2);
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.sub-cta-wrap {
+  margin-top: 30px;
+  display: flex;
+  justify-content: center;
+}
+
+.sub-cta-btn {
+  width: 212px;
+  height: 44px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: var(--primary);
+  color: #FFFFFF;
+  font-size: 16px;
+  font-weight: 500;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.sub-cta-btn:active {
+  background: var(--primary-hover);
+}
+
+.sub-agree-row {
+  margin-top: 18px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.sub-agree-box {
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: #4E5969;
+  border: 1px solid #4E5969;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.sub-agree-box.unchecked {
+  background: #FFFFFF;
+  border-color: var(--text-3);
+}
+
+.sub-agree-text {
+  font-size: 12px;
+  color: var(--text-3);
+  line-height: 18px;
+}
+
+/* ==================== 通用确认支付弹窗 (state=21) ==================== */
+.pay-sheet {
+  width: 100%;
+  background: var(--bg-page);
+  border-radius: 16px 16px 0 0;
+  padding: 16px 16px 22px;
+}
+
+.pay-sheet-header {
+  position: relative;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 10px;
+}
+
+.pay-sheet-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-1);
+  line-height: 22px;
+}
+
+.pay-close-btn {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 50%;
+  background: #ECEEF2;
+  color: var(--text-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.pay-close-btn:active {
+  background: #E2E5EC;
+}
+
+.pay-amount-box {
+  text-align: center;
+  padding: 4px 0 14px;
+}
+
+.pay-amount-main {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--text-1);
+  line-height: 38px;
+  letter-spacing: -0.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pay-currency {
+  font-size: 19px;
+  font-weight: 600;
+  margin-right: 2px;
+}
+
+.pay-amount-tags {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pay-discount-tag {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--primary-light);
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.pay-origin-price {
+  font-size: 12px;
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+
+.pay-card {
+  background: var(--bg-card);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.pay-card + .pay-card {
+  margin-top: 10px;
+}
+
+.pay-card-row {
+  padding: 12px 14px;
+}
+
+.pay-card-row + .pay-card-row {
+  border-top: 1px solid var(--divider-color);
+}
+
+.pay-product-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pay-product-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: var(--primary-light);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.pay-product-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.pay-product-title {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text-1);
+  line-height: 21px;
+}
+
+.pay-product-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-3);
+  line-height: 17px;
+}
+
+.pay-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+}
+
+.pay-meta-label {
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.pay-meta-value {
+  font-size: 13px;
+  color: var(--text-1);
+  text-align: right;
+}
+
+.pay-method-card {
+  padding: 12px 14px 4px;
+}
+
+.pay-section-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-3);
+  margin-bottom: 6px;
+}
+
+.pay-method-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.pay-method-item {
+  width: 100%;
+  height: 46px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.pay-method-item + .pay-method-item {
+  border-top: 1px solid var(--divider-color);
+}
+
+.pay-method-item:active {
+  opacity: 0.78;
+}
+
+.pay-method-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pay-method-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.pay-icon-wechat {
+  background: #07C160;
+}
+
+.pay-icon-alipay {
+  background: #1677FF;
+}
+
+.pay-icon-bank {
+  background: var(--primary-light);
+}
+
+.pay-method-name {
+  font-size: 14px;
+  color: var(--text-1);
+}
+
+.pay-method-badge {
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  background: var(--primary-light);
+  color: var(--primary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.pay-radio {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1.5px solid var(--text-4);
+  background: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.pay-radio svg {
+  opacity: 0;
+}
+
+.pay-method-item.selected .pay-radio {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+
+.pay-method-item.selected .pay-radio svg {
+  opacity: 1;
+}
+
+.pay-footer {
+  margin-top: 16px;
+}
+
+.pay-confirm-btn {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.pay-footer-note {
+  margin-top: 10px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--text-3);
+  line-height: 16px;
+}
+
+/* ==================== 设置页 (state=32) ==================== */
+.settings-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 14px 16px 26px;
+  background: var(--bg-page);
+}
+
+.settings-card {
+  background: var(--bg-card);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.settings-row {
+  width: 100%;
+  padding: 14px 16px;
+  min-height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--bg-card);
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.settings-row:active {
+  background: #FAFAFC;
+}
+
+.settings-row + .settings-row {
+  position: relative;
+}
+
+.settings-row + .settings-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 16px;
+  height: 1px;
+  background: var(--divider-color);
+}
+
+.settings-row-label {
+  font-size: 16px;
+  color: var(--text-1);
+}
+
+.settings-row-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #9BB648;
+}
+
+.settings-row-val {
+  font-size: 15px;
+  color: var(--text-3);
+}
+
+.settings-logout-wrap {
+  display: flex;
+  justify-content: center;
+  padding-bottom: 6px;
+}
+
+.settings-logout-btn {
+  background: none;
+  border: none;
+  padding: 10px 24px;
+  font-size: 16px;
+  color: var(--danger);
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.settings-logout-btn:active {
+  opacity: 0.7;
+}
+
+/* 修改昵称弹窗输入框 */
+.nickname-input {
+  width: 100%;
+  height: 40px;
+  margin-top: 12px;
+  padding: 0 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-xs);
+  font-size: 14px;
+  color: var(--text-1);
+  outline: none;
+  font-family: inherit;
+}
+
+.nickname-input:focus {
+  border-color: var(--primary);
+}
+
+/* ==================== 关于我们 (state=33) ==================== */
+.about-body {
+  flex: 1;
+  min-height: 0;
+  padding: 0 16px;
+  background: var(--bg-page);
+}
+
+.about-brand {
+  padding-top: 44px;
+  padding-bottom: 36px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.about-app-name {
+  font-size: 24px;
+  font-weight: 500;
+  color: var(--primary);
+  line-height: 32px;
+}
+
+.about-design-note {
+  margin-top: 12px;
+  font-size: 14px;
+  color: var(--text-3);
+  line-height: 20px;
+}
+
+.about-version {
+  margin-top: 14px;
+  font-size: 15px;
+  color: var(--text-3);
+  line-height: 20px;
+}
+
+/* ==================== 反馈页 (state=34) ==================== */
+.feedback-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: var(--bg-page);
+}
+
+.feedback-section-title {
+  padding: 12px 16px 10px;
+  font-size: 14px;
+  color: var(--text-3);
+  line-height: 20px;
+}
+
+.feedback-textarea-card {
+  background: var(--bg-card);
+  padding: 14px 16px 12px;
+}
+
+.feedback-textarea {
+  width: 100%;
+  height: 88px;
+  border: none;
+  outline: none;
+  resize: none;
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--text-1);
+  caret-color: var(--primary);
+}
+
+.feedback-textarea::placeholder {
+  color: var(--text-4);
+}
+
+.feedback-counter {
+  margin-top: 4px;
+  text-align: right;
+  font-size: 14px;
+  color: var(--text-3);
+  line-height: 20px;
+}
+
+.feedback-upload-card {
+  background: var(--bg-card);
+  padding: 16px;
+}
+
+.feedback-upload-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.feedback-thumb {
+  position: relative;
+  width: 102px;
+  height: 102px;
+  background: #F4F5F7;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.feedback-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.feedback-thumb-close {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 18px;
+  height: 18px;
+  border: none;
+  background: #A9AEB8;
+  color: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.feedback-add-btn {
+  width: 102px;
+  height: 102px;
+  border: none;
+  background: #F4F5F7;
+  color: #B4B8C2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.feedback-add-btn:active {
+  background: #EBEDF0;
+}
+
+.feedback-submit-wrap {
+  padding: 0 16px 24px;
+}
+
+/* 协议文本预览弹窗内容 */
+.policy-modal-desc {
+  max-height: 220px;
+  overflow-y: auto;
+  text-align: left;
+  font-size: 13px;
+  color: var(--text-2);
+  line-height: 1.65;
+}
