@@ -1,0 +1,92 @@
+# `backend/` 开发规范（Java 17 + Spring Boot 4 + MyBatis-Plus + Spring Security 7）
+
+操作 `backend/` 目录下任何代码时，必须同时遵守根目录 [../AGENTS.md](../AGENTS.md) 与本规范。
+
+---
+
+## 1. 精确技术栈与依赖红线
+
+- **运行与构建**：`Java 17`、`Spring Boot 4.0.x`、`Maven 3.9`。
+- **持久层（严格防冲突）**：`MyBatis-Plus 3.5.13+`
+  - 使用 `mybatis-plus-bom` 管理版本，引入 `mybatis-plus-spring-boot4-starter` 与 `mybatis-plus-jsqlparser`。
+  - **绝对禁止**重复引入 `mybatis-spring-boot-starter`、`MyBatis` 或 `mybatis-spring`，防止与 Boot 4 自动配置冲突。
+- **Jackson 3 迁移坑（极易写错）**：Spring Boot 4 使用 Jackson 3，包路径已迁移为 `tools.jackson.*`（如 `tools.jackson.databind.ObjectMapper`），编写自定义序列化器或 JSON 处理时**切勿盲目照搬旧版** `com.fasterxml.jackson.*`。
+- **数据库迁移**：使用 **Flyway**，所有 DDL 与初始种子数据必须写在 `src/main/resources/db/migration/V{版本号}__{描述}.sql`（如 `V1__init_schema.sql`）。禁止手工改库或绕过 Flyway 建表。
+- **Spring Boot 4 测试约定**：Boot 4 采用模块化测试 Starter（如 `spring-boot-starter-webmvc-test`），切片注解迁至 `org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest` 等新包名；Mock Bean 统一使用 `@MockitoBean` 替代已废弃的 `@MockBean`。
+- **MySQL 8.4 主键约定**：自增主键统一使用有符号 `BIGINT AUTO_INCREMENT`（与实体 `Long` 及 MyBatis-Plus 默认策略对齐）。
+
+---
+
+## 2. 标准目录结构与分层铁律
+
+- **标准目录与按业务域分包（Modular Monolith）**：
+  ```text
+  backend/
+  ├── pom.xml
+  ├── uploads/                                  # 本地上传文件目录（已 .gitignore，仅鉴权接口访问）
+  └── src/
+      ├── main/
+      │   ├── java/com/aihealth/
+      │   │   ├── AiHealthApplication.java      # 启动类
+      │   │   ├── common/                       # Result<T>、BusinessException、全局异常处理、脱敏、分页
+      │   │   ├── config/                       # MyBatisPlusConfig、MetaObjectHandler、RestClientConfig、CORS
+      │   │   ├── security/                     # SecurityConfig(Lambda DSL)、JwtTokenProvider、JwtFilter、当前用户工具
+      │   │   └── module/                       # 按业务域分包（禁止跨模块直调对方 Mapper）
+      │   │       ├── auth/                     # 登录、模拟短信验证码、管理端登录（P0）
+      │   │       ├── profile/                  # 健康档案：基本信息、过敏史、慢病史、家族病史（P0）
+      │   │       ├── library/                  # 健康资料库与附件鉴权上传/下载（P0）
+      │   │       ├── consult/                  # AI 问诊会话持久化 + RestClient 代理调用 ai-service（P0）
+      │   │       ├── knowledge/                # 管理端 RAG 知识库文档管理与索引同步（P0）
+      │   │       ├── health/                   # 实时数据、历史记录、健康预警（P1）
+      │   │       ├── medication/               # 用药计划与 @Scheduled 提醒（P1）
+      │   │       ├── device/                   # 模拟智能监测设备（P1）
+      │   │       ├── expert/                   # 在线专家咨询与附近医院（P1）
+      │   │       ├── subscription/             # 订阅状态与 300 积分账本（P2）
+      │   │       └── feedback/                 # 意见反馈与每日药物小常识（P0/P2）
+      │   │           # 每域内部统一子包：
+      │   │           # controller/ (AppXxxController -> /api/app/**, AdminXxxController -> /api/admin/**)
+      │   │           # service/ (+ impl/) | mapper/ | entity/ | dto/ | vo/
+      │   └── resources/
+      │       ├── application.yml               # 公共配置 + 读取 .env 变量
+      │       ├── db/migration/                 # Flyway 迁移脚本（V1__init_p0.sql ...）
+      │       └── mapper/                       # 复杂自定义 SQL XML（按模块存放）
+      └── test/java/com/aihealth/               # 单元测试与集成测试
+  ```
+- **强制约定**：
+  1. **构造器注入**：所有 Service / Controller 一律使用构造器注入（推荐配合 Lombok `@RequiredArgsConstructor`），禁止字段 `@Autowired`。
+  2. **Entity 与 DTO/VO 严格隔离**：`Controller` 接收参数必须用 `DTO` 并加 `@Valid`（Jakarta Validation）；返回值必须封装为 `Result<VO>`，**严禁直接将 `@TableName` Entity 暴露给接口**。
+  3. **Controller 保持薄层**：Controller 只做参数校验、读取当前登录用户 ID、调用 Service 和封装响应，严禁写业务逻辑或跨模块直调 Mapper。
+
+---
+
+## 3. Spring Security 7 + JWT 规范
+
+- 必须使用 Lambda DSL 配置 `SecurityFilterChain`（`SessionCreationPolicy.STATELESS`、`csrf.disable()`）及 `@EnableMethodSecurity`；**禁止**使用已移除的 `WebSecurityConfigurerAdapter` 或旧版 `@EnableGlobalMethodSecurity`。
+- **双端角色隔离**：
+  - 小程序端接口统一前缀 `/api/app/**`（鉴权角色 `ROLE_USER`）。
+  - SmartAdmin 管理端接口统一前缀 `/api/admin/**`（鉴权角色 `ROLE_ADMIN`），响应体保持 `{ code, msg, data }` 统一结构，不启用 SmartAdmin 默认国密加解密。
+- **数据越权防护**：凡涉及健康档案、资料库、用药、设备、AI 对话历史的读写接口，Service 层必须以 JWT 解析出的 `currentUserId` 作为强制条件（禁止仅凭前端传入的 `userId` 或记录 `id` 直接查删）。
+- **本地模拟验证码**：手机号短信验证码在本地开发期存于 JVM 内存（`ConcurrentHashMap` / `Caffeine`），必须包含 **5 分钟 TTL**、**60 秒发送冷却** 与 **错误次数限制**，不得写死万能验证码且不得把验证码打入生产级持久化日志。
+
+---
+
+## 4. 文件上传、定时任务与跨服务调用
+
+- **文件存储**：本地存于 `backend/uploads/`（已在 `.gitignore` 中忽略）；限制单文件 `<= 10MB`，校验真实扩展名与 MIME 白名单（仅允许 `PDF`、`JPG`、`PNG`），生成 UUID 存储名防止路径穿越；通过受 JWT 保护的下载接口按归属权读取，禁止开放静态目录裸访问。
+- **AI 服务调用**：使用 Spring Boot `RestClient` 调用 `AI_SERVICE_URL`（默认 `http://127.0.0.1:8000`），请求头固定携带 `X-Internal-Token: ${AI_INTERNAL_TOKEN}`，配置合理连接与读取超时（如 30s）及失败降级提示。**严禁**在 Java 层编写向量检索、文档切片或大模型直连逻辑。
+- **定时任务**：使用 `@Scheduled` 执行用药提醒扫描等单机任务，保持幂等性。
+
+---
+
+## 5. Skill 协同与冲突覆盖
+
+- **适用 Skills**：本端协同参考 `java-springboot`、`spring-boot-testing`、`mysql`。
+- **冲突覆盖（本文件优先）**：
+  - 统一响应体使用项目 `Result<T>`（`{ code, msg, data }`），**忽略** `java-springboot` 中的 RFC 7807 `ProblemDetail` 建议。
+  - 持久层统一使用 **MyBatis-Plus 3.5.x + Flyway + 本地 MySQL 8.4**，**忽略** Skill 中的 Spring Data JPA（`JpaRepository`、`@DataJpaTest`）、PostgreSQL、Kafka/AMQP 及 PlanetScale 云托管建议。
+
+---
+
+## 6. 验证命令
+
+- 每次改动 Java 代码或 SQL 迁移后，在根目录执行：`mvn -f backend/pom.xml test`（或至少 `mvn -f backend/pom.xml compile`）。
