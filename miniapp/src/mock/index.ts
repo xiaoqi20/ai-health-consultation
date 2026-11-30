@@ -1,0 +1,163 @@
+import type { LoginResponse, SendSmsRequest, SendSmsResponse, SmsLoginRequest } from '@/types/auth'
+import type { ApiResult, HttpMethod } from '@/types/common'
+import type { ConsultHomeVO } from '@/types/consult'
+import type { UpdateUserProfileRequest, UserProfileVO } from '@/types/user'
+
+interface SmsRecord {
+  code: string
+  expiresAt: number
+  lastSentAt: number
+  attempts: number
+}
+
+/** 内存模拟短信验证码存储（带 5 分钟 TTL、60 秒冷却、5 次错误限制） */
+const smsStore = new Map<string, SmsRecord>()
+
+/** 内存模拟用户资料（对应原型 19_我的 初始展示，脱敏手机号） */
+let mockProfile: UserProfileVO = {
+  userId: 10001,
+  phoneMasked: '159****9998',
+  nickname: '章小雨',
+  avatarUrl: '/static/avatar.png',
+  memberStatus: 'FREE',
+  pointsBalance: 10,
+  libraryTags: [
+    { docType: 'OUTPATIENT', label: '门诊病历', count: 3 },
+    { docType: 'INPATIENT', label: '住院病历', count: 1 },
+    { docType: 'LAB_TEST', label: '化验单', count: 1 },
+    { docType: 'EXAM_REPORT', label: '检查报告', count: 3 },
+    { docType: 'CHECKUP_REPORT', label: '体检报告', count: 1 },
+  ],
+}
+
+function maskPhone(phone: string): string {
+  if (phone.length !== 11) return '159****9998'
+  return `${phone.slice(0, 3)}****${phone.slice(7)}`
+}
+
+function ok<T>(data: T): ApiResult<T> {
+  return { code: 0, msg: 'ok', data }
+}
+
+function fail<T>(code: number, msg: string): ApiResult<T> {
+  return { code, msg, data: null as unknown as T }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms)
+  })
+}
+
+/**
+ * 本地开发 Mock 请求处理器
+ * 严格遵循 docs/dev/03-用户端接口契约草案.md 返回同构 Result<T>
+ */
+export async function handleMockRequest<T, D = Record<string, unknown>>(
+  method: HttpMethod,
+  url: string,
+  data?: D,
+): Promise<ApiResult<T>> {
+  await sleep(220)
+
+  if (method === 'POST' && url === '/api/app/auth/sms/send') {
+    const body = (data ?? {}) as unknown as SendSmsRequest
+    const phone = (body.phone ?? '').trim()
+    if (!/^1\d{10}$/.test(phone)) {
+      return fail(40000, '请输入正确的 11 位手机号')
+    }
+    const now = Date.now()
+    const existing = smsStore.get(phone)
+    if (existing && now - existing.lastSentAt < 60_000) {
+      const waitSec = Math.ceil((60_000 - (now - existing.lastSentAt)) / 1000)
+      return fail(40000, `发送过于频繁，请 ${waitSec} 秒后再试`)
+    }
+    const randomCode = String(Math.floor(100000 + Math.random() * 900000))
+    smsStore.set(phone, {
+      code: randomCode,
+      expiresAt: now + 300_000,
+      lastSentAt: now,
+      attempts: 0,
+    })
+    const res: SendSmsResponse = {
+      expireSeconds: 300,
+      cooldownSeconds: 60,
+      mockCode: randomCode,
+    }
+    return ok(res as unknown as T)
+  }
+
+  if (method === 'POST' && url === '/api/app/auth/login/sms') {
+    const body = (data ?? {}) as unknown as SmsLoginRequest
+    const phone = (body.phone ?? '').trim()
+    const code = (body.code ?? '').trim()
+    if (!body.agreedTerms) {
+      return fail(40000, '请先阅读并勾选同意用户协议与隐私政策')
+    }
+    if (!/^1\d{10}$/.test(phone)) {
+      return fail(40000, '请输入正确的 11 位手机号')
+    }
+    const record = smsStore.get(phone)
+    if (!record) {
+      return fail(40000, '请先获取短信验证码')
+    }
+    if (Date.now() > record.expiresAt) {
+      smsStore.delete(phone)
+      return fail(40000, '验证码已过期，请重新获取')
+    }
+    if (record.attempts >= 5) {
+      return fail(40000, '验证码错误次数过多，请重新获取')
+    }
+    if (record.code !== code) {
+      record.attempts += 1
+      return fail(40000, '验证码不正确，请核对后重试')
+    }
+
+    smsStore.delete(phone)
+    mockProfile = {
+      ...mockProfile,
+      phoneMasked: maskPhone(phone),
+    }
+    const res: LoginResponse = {
+      token: `mock-jwt-${phone}-${Date.now()}`,
+      expiresIn: 86400,
+      isNewUser: false,
+      user: mockProfile,
+    }
+    return ok(res as unknown as T)
+  }
+
+  if (method === 'POST' && url === '/api/app/auth/logout') {
+    return ok(null as unknown as T)
+  }
+
+  if (method === 'GET' && url === '/api/app/user/me') {
+    return ok({ ...mockProfile } as unknown as T)
+  }
+
+  if (method === 'PUT' && url === '/api/app/user/me') {
+    const body = (data ?? {}) as unknown as UpdateUserProfileRequest
+    mockProfile = {
+      ...mockProfile,
+      ...(body.nickname !== undefined ? { nickname: body.nickname.trim() } : {}),
+      ...(body.avatarUrl !== undefined ? { avatarUrl: body.avatarUrl } : {}),
+    }
+    return ok({ ...mockProfile } as unknown as T)
+  }
+
+  if (method === 'GET' && url === '/api/app/consult/home') {
+    const homeData: ConsultHomeVO = {
+      warningText: '您的血压指标近期有波动，建议及时进行复查并...',
+      dailyTip: {
+        id: 1,
+        title: '阿司匹林服用小贴士：正确服用方法及注意事项',
+        content: '阿司匹林是一种常见的解热镇痛药，但它的使用方法和注意事项却常常被人们忽视。',
+        source: '科普资料库（健康参考）',
+      },
+      quickPrompts: ['请分析我最近7天的健康数据', '嗓子疼，需要注意什么？'],
+    }
+    return ok(homeData as unknown as T)
+  }
+
+  return fail(40400, `Mock 接口未定义：${method} ${url}`)
+}

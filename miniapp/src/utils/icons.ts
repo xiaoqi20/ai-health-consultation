@@ -1,0 +1,98 @@
+/**
+ * 跨端矢量图标库：将 static/ 原型中的 SVG 图标编码为 Data URI
+ * 用于 <image src="..." /> 渲染，保证 H5 与微信小程序双端 100% 像素级还原且零兼容性报错
+ */
+
+function toSvgDataUri(svg: string): string {
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.trim())}`
+}
+
+/** 导航栏：左返回箭头 */
+export const ICON_NAV_BACK = toSvgDataUri(
+  `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M15 19l-7-7 7-7" stroke="#1D2129" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+)
+
+/** 导航栏：关闭叉号 */
+export const ICON_NAV_CLOSE = toSvgDataUri(
+  `<svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M5 5L15 15M15 5L5 15" stroke="#4E5969" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+)
+
+/** 导航栏：四宫格抽屉按钮 */
+export const ICON_NAV_GRID = toSvgDataUri(
+  `<svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="2.5" y="2.5" width="6" height="6" rx="1.2" stroke="#4E5969" stroke-width="1.7"/><rect x="11.5" y="2.5" width="6" height="6" rx="1.2" stroke="#4E5969" stroke-width="1.7"/><rect x="2.5" y="11.5" width="6" height="6" rx="1.2" stroke="#4E5969" stroke-width="1.7"/><rect x="11.5" y="11.5" width="6" height="6" rx="1.2" stroke="#4E5969" stroke-width="1.7"/></svg>`,
+)
+
+/** 导航栏：设置齿轮 */
+export const ICON_NAV_SETTINGS = toSvgDataUri(
+  `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z" stroke="#4E5969" stroke-width="1.8"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c0 .66.39 1.26 1 1.51H21a2 2 0 1 1 0 4h-.09c-.62 0-1.19.37-1.51 1Z" stroke="#4E5969" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+)
+
+/** 通用列表右箭头 */
+export const ICON_ARROW_RIGHT_GRAY = toSvgDataUri(
+  `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M6 3.5 10.5 8 6 12.5" stroke="#C9CDD4" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+)
+
+/** 预警横幅橙色右箭头 */
+export const ICON_ARROW_RIGHT_ORANGE = toSvgDataUri(
+  `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M5 2.5L9.5 7L5 11.5" stroke="#C96A00" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+)
+
+/** 登录页：手机号图标 */
+export const ICON_PHONE = toSvgDataUri(
+  `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="3.5" y="1.5" width="9" height="13" rx="1.6" stroke="#4E5969" stroke-width="1.35"/><circle cx="8" cy="12" r="0.8" fill="#4E5969"/><path d="M6.3 3.8H9.7" stroke="#4E5969" stroke-width="1.2" stroke-linecap="round"/></svg>`,
+)
+
+/** 登录页：锁图标 */
+export const ICON_LOCK = toSvgDataUri(
+  `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="2.8" y="6.8" width="10.4" height="7.4" rx="1.5" stroke="#4E5969" stroke-width="1.35"/><path d="M5.2 6.8V5a2.8 2.8 0 0 1 5.6 0v1.8" stroke="#4E5969" stroke-width="1.35" stroke-linecap="round"/><circle cx="8" cy="10.5" r="0.9" fill="#4E5969"/></svg>`,
+)
+
+/** 登录页：勾选对勾（白） */
+export const ICON_CHECK_WHITE = toSvgDataUri(
+  `<svg width="10" height="8" viewBox="0 0 10 8" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M1.5 4L3.8 6.3L8.5 1.7" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+)
+
+/** 登录页：微信图标（白） */
+export const ICON_WECHAT_WHITE = toSvgDataUri(
+  `<svg width="26" height="22" viewBox="0 0 26 22" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M9.7 1.5C4.8 1.5 1 4.7 1 8.8c0 2.3 1.2 4.3 3.2 5.7l-.8 2.4 2.8-1.4c1.1.3 2.3.5 3.5.5.4 0 .7 0 1.1-.1-.2-.6-.3-1.2-.3-1.8 0-3.7 3.4-6.7 7.7-6.7.4 0 .8 0 1.2.1C18.6 4 14.5 1.5 9.7 1.5Zm-3 5.7a1.1 1.1 0 1 1 0-2.2 1.1 1.1 0 0 1 0 2.2Zm5.9 0a1.1 1.1 0 1 1 0-2.2 1.1 1.1 0 0 1 0 2.2Z" fill="#FFFFFF"/><path d="M18.2 8.7c-3.8 0-6.9 2.6-6.9 5.8 0 3.2 3.1 5.8 6.9 5.8.9 0 1.8-.2 2.6-.4l2.2 1.1-.6-1.9c1.6-1.1 2.7-2.7 2.7-4.6 0-3.2-3.1-5.8-6.9-5.8Zm-2.3 4.8a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8Zm4.6 0a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8Z" fill="#FFFFFF"/></svg>`,
+)
+
+/** 登录页：Apple 图标（白） */
+export const ICON_APPLE_WHITE = toSvgDataUri(
+  `<svg width="20" height="24" viewBox="0 0 20 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M16.2 12.6c0-2.6 2.1-3.9 2.2-4-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.3-.9-1.7 0-3.3 1-4.2 2.5-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.3 2.5 1.3-.1 1.8-.9 3.4-.9 1.6 0 2 .9 3.4.8 1.4 0 2.3-1.2 3.2-2.5 1-1.5 1.4-2.9 1.4-3-.1-.1-3.1-1.2-3.1-3.6ZM13.6 4.9c.7-.9 1.2-2.1 1.1-3.3-1 .1-2.3.7-3 1.6-.6.7-1.2 2-1 3.2 1.2.1 2.2-.6 2.9-1.5Z" fill="#FFFFFF"/></svg>`,
+)
+
+/** 个人中心：小闪电图标（白） */
+export const ICON_BOLT_WHITE_SM = toSvgDataUri(
+  `<svg width="13" height="14" viewBox="0 0 14 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M8.2 1.2 2.4 9h4.4l-1 5.8L11.6 7H7.2l1-5.8Z" stroke="#FFFFFF" stroke-width="1.5" stroke-linejoin="round"/></svg>`,
+)
+
+/** 个人中心：订阅卡闪电图标（白） */
+export const ICON_BOLT_WHITE_LG = toSvgDataUri(
+  `<svg width="24" height="26" viewBox="0 0 24 26" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M13.5 1.8 4 14.5h7.2L9.8 24.2 20 11.5h-7.2l.7-9.7Z" stroke="#FFFFFF" stroke-width="2.1" stroke-linejoin="round"/></svg>`,
+)
+
+/** 问一问：黄色小灯泡 */
+export const ICON_BULB_YELLOW = toSvgDataUri(
+  `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 2.5C8.4 2.5 5.5 5.3 5.5 8.8c0 2.3 1.2 4.3 3 5.4.5.3.8.8.9 1.4l.1.9h5l.1-.9c.1-.6.4-1.1.9-1.4 1.8-1.1 3-3.1 3-5.4 0-3.5-2.9-6.3-6.5-6.3Z" fill="#FFD147" stroke="#E89E00" stroke-width="1.2"/><path d="M9.6 18.2h4.8M10.2 20.5h3.6" stroke="#86909C" stroke-width="1.6" stroke-linecap="round"/><path d="M10.5 14v-3.2c0-.5.4-.9 1-.9h1c.6 0 1 .4 1 .9V14" stroke="#FFF8DB" stroke-width="1.2" stroke-linecap="round"/></svg>`,
+)
+
+/** 问一问：底部麦克风 */
+export const ICON_MIC = toSvgDataUri(
+  `<svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="7" y="2.5" width="6" height="9.5" rx="3" stroke="#4E5969" stroke-width="1.6"/><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0" stroke="#4E5969" stroke-width="1.6" stroke-linecap="round"/><path d="M10 15v2.5M7.2 17.5h5.6" stroke="#4E5969" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+)
+
+/** 问一问：底部圆圈加号 */
+export const ICON_PLUS_CIRCLE = toSvgDataUri(
+  `<svg width="22" height="22" viewBox="0 0 22 22" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="11" cy="11" r="8.5" stroke="#4E5969" stroke-width="1.6"/><path d="M11 7.3v7.4M7.3 11h7.4" stroke="#4E5969" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+)
+
+/** 问一问：底部圆圈加号（蓝色） */
+export const ICON_PLUS_BLUE = toSvgDataUri(
+  `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M7 2v10M2 7h10" stroke="#165DFF" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+)
+
+/** 问一问：蓝色发送箭头 */
+export const ICON_SEND_WHITE = toSvgDataUri(
+  `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M8 13V3.2M8 3.2L4 7.2M8 3.2L12 7.2" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+)

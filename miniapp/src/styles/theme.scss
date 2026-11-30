@@ -1,0 +1,54 @@
+/**
+ * 全局视觉设计变量（1:1 复刻 static/css/common.css 实测原型色值与 wot-design-uni 主题覆盖）
+ */
+page {
+  /* wot-design-uni 主色覆盖为 Arco 蓝 */
+  --wot-color-theme: #165DFF;
+
+  /* 主题色与功能色 */
+  --primary: #165DFF;
+  --primary-hover: #0E42D2;
+  --primary-light: #E8F3FF;
+  --primary-lighter: #F2F7FF;
+  --header-sky: #BEDAFF;
+
+  /* 订阅紫蓝渐变 */
+  --sub-gradient: linear-gradient(90deg, #165DFF 0%, #572CFF 60%, #722ED1 100%);
+
+  /* 中性背景与边框 */
+  --bg-page: #F7F8FA;
+  --bg-card: #FFFFFF;
+  --bg-input: #F2F3F5;
+  --bg-outer: #EEF0F3;
+  --border-color: #E5E6EB;
+  --divider-color: #F2F3F5;
+
+  /* 文本层级 */
+  --text-1: #1D2129;
+  --text-2: #4E5969;
+  --text-3: #86909C;
+  --text-4: #C9CDD4;
+
+  /* 语义状态色 */
+  --danger: #F53F3F;
+  --danger-bg: #FFECE8;
+  --success: #00B42A;
+  --success-bg: #E8FFEA;
+  --warning: #FF7D00;
+  --warning-bg: #FFF7E8;
+  --warning-text: #D25F00;
+  --star-yellow: #F7BA1E;
+
+  /* 圆角与阴影 */
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+  --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.03);
+  --shadow-float: 0 4px 16px rgba(22, 93, 255, 0.25);
+  --shadow-pop: 0 4px 16px rgba(0, 0, 0, 0.12);
+
+  /* 尺寸常量 */
+  --nav-bar-height: 44px;
+}

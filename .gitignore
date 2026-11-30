@@ -10,3 +10,9 @@ backend/uploads/
 __pycache__/
 *.pyc
 .pytest_cache/
+miniapp/node_modules/
+miniapp/dist/
+miniapp/src/pages.json
+miniapp/src/manifest.json
+miniapp/src/types/uni-pages.d.ts
+miniapp/.DS_Store

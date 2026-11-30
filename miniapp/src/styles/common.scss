@@ -1,0 +1,254 @@
+/**
+ * 全局公共样式表（1:1 对照 static/css/common.css，并适配 H5 桌面居中演示与微信小程序双端）
+ */
+
+/* 基础重置（兼容小程序与 H5） */
+view,
+text,
+button,
+input,
+textarea,
+image,
+scroll-view {
+  box-sizing: border-box;
+}
+
+page {
+  width: 100%;
+  min-height: 100%;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue",
+    "Microsoft YaHei", Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--text-1);
+  background-color: var(--bg-page);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* #ifdef H5 */
+/* H5 桌面浏览器演示时居中展示 375px 移动端画布；窄屏手机自动 100% 铺满 */
+@media (min-width: 451px) {
+  body {
+    background-color: #EEF0F3;
+  }
+
+  uni-app,
+  #app {
+    max-width: 375px;
+    min-height: 100vh;
+    margin: 0 auto;
+    background-color: #F7F8FA;
+    box-shadow: 0 12px 40px rgba(16, 24, 40, 0.14);
+    position: relative;
+    overflow-x: hidden;
+  }
+}
+/* #endif */
+
+/* 页面主容器 */
+.page-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-page);
+}
+
+.page-shell.bg-white {
+  background-color: var(--bg-card);
+}
+
+/* 隐藏默认 button 边框 */
+.btn-reset {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  line-height: inherit;
+  font-size: inherit;
+  color: inherit;
+  border-radius: 0;
+}
+
+.btn-reset::after {
+  border: none;
+}
+
+/* ==================== 通用卡片与按钮（对齐 static/css/common.css） ==================== */
+.card {
+  background-color: var(--bg-card);
+  border-radius: var(--radius-md);
+  padding: 16px;
+}
+
+.btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: none;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1;
+  user-select: none;
+  transition: opacity 0.15s ease;
+}
+
+.btn::after {
+  border: none;
+}
+
+.btn:active {
+  opacity: 0.85;
+}
+
+.btn-primary {
+  background-color: var(--primary);
+  color: #FFFFFF;
+  height: 44px;
+  border-radius: var(--radius-pill);
+  width: 100%;
+}
+
+.btn-primary.rect {
+  border-radius: var(--radius-sm);
+}
+
+.btn-primary.disabled {
+  background-color: #94BFFF;
+  opacity: 0.9;
+}
+
+.btn-soft {
+  background-color: var(--primary-light);
+  color: var(--primary);
+  height: 44px;
+  border-radius: var(--radius-pill);
+  width: 100%;
+}
+
+.btn-gray {
+  background-color: var(--bg-input);
+  color: var(--text-1);
+  height: 44px;
+  border-radius: var(--radius-pill);
+}
+
+/* 胶囊标签 */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.tag-blue {
+  background-color: var(--primary-light);
+  color: var(--primary);
+}
+
+.tag-orange {
+  background-color: var(--warning-bg);
+  color: var(--warning);
+}
+
+.tag-green {
+  background-color: var(--success-bg);
+  color: var(--success);
+}
+
+/* ==================== 居中弹窗体系（1:1 对照 static/css/common.css） ==================== */
+.dialog-mask {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background-color: rgba(0, 0, 0, 0.48);
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+/* #ifdef H5 */
+@media (min-width: 451px) {
+  .dialog-mask {
+    max-width: 375px;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+}
+/* #endif */
+
+.dialog-box {
+  width: 100%;
+  max-width: 300px;
+  background-color: #FFFFFF;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16);
+}
+
+.dialog-body {
+  padding: 22px 20px 18px;
+  text-align: center;
+}
+
+.dialog-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-1);
+  margin-bottom: 8px;
+}
+
+.dialog-desc {
+  font-size: 14px;
+  color: var(--text-2);
+  line-height: 1.55;
+}
+
+.dialog-actions {
+  display: flex;
+  border-top: 1px solid var(--divider-color);
+}
+
+.dialog-btn {
+  flex: 1;
+  height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  color: var(--text-2);
+  background-color: #FFFFFF;
+  border: none;
+  border-radius: 0;
+}
+
+.dialog-btn::after {
+  border: none;
+}
+
+.dialog-btn + .dialog-btn {
+  border-left: 1px solid var(--divider-color);
+}
+
+.dialog-btn.primary {
+  color: var(--primary);
+  font-weight: 500;
+}
+
+.dialog-btn:active {
+  background-color: #F7F8FA;
+}
+
+/* H5 演示底部安全区留白 */
+.safe-bottom-spacer {
+  height: 20px;
+  padding-bottom: env(safe-area-inset-bottom);
+  flex-shrink: 0;
+}

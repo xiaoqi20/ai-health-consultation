@@ -1,0 +1,245 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { logout } from '@/api/auth'
+import { updateUserProfile } from '@/api/user'
+import AppNavBar from '@/components/AppNavBar.vue'
+import { useUserStore } from '@/store/user'
+import { ICON_ARROW_RIGHT_GRAY } from '@/utils/icons'
+
+definePage({
+  style: {
+    navigationBarTitleText: '设置',
+  },
+})
+
+const userStore = useUserStore()
+const profile = computed(() => userStore.userInfo)
+
+const showNicknameDialog = ref<boolean>(false)
+const nicknameDraft = ref<string>('')
+const saving = ref<boolean>(false)
+
+function handleChooseAvatar(): void {
+  uni.showActionSheet({
+    itemList: ['拍照', '从手机相册选择'],
+    success(res) {
+      const sourceType: ('camera' | 'album')[] = res.tapIndex === 0 ? ['camera'] : ['album']
+      uni.chooseImage({
+        count: 1,
+        sourceType,
+        sizeType: ['compressed'],
+        async success(imgRes) {
+          const tempPath = imgRes.tempFilePaths[0]
+          if (!tempPath) return
+          try {
+            const updated = await updateUserProfile({ avatarUrl: tempPath })
+            userStore.updateProfile(updated)
+            uni.showToast({ title: '头像已更新', icon: 'success' })
+          } catch {
+            // 错误已由 http.ts 统一提示
+          }
+        },
+        fail() {
+          uni.showToast({ title: '已取消选择头像', icon: 'none' })
+        },
+      })
+    },
+  })
+}
+
+function openNicknameDialog(): void {
+  nicknameDraft.value = profile.value?.nickname || '章小雨'
+  showNicknameDialog.value = true
+}
+
+async function saveNickname(): Promise<void> {
+  if (saving.value) return
+  const nextName = nicknameDraft.value.trim()
+  if (!nextName) {
+    uni.showToast({ title: '昵称不能为空', icon: 'none' })
+    return
+  }
+
+  saving.value = true
+  try {
+    const updated = await updateUserProfile({ nickname: nextName })
+    userStore.updateProfile(updated)
+    showNicknameDialog.value = false
+    uni.showToast({ title: '昵称已更新', icon: 'success' })
+  } finally {
+    saving.value = false
+  }
+}
+
+function handleLogout(): void {
+  uni.showModal({
+    title: '提示',
+    content: '确定要退出当前登录账号吗？',
+    confirmColor: '#165DFF',
+    async success(res) {
+      if (!res.confirm) return
+      try {
+        await logout()
+      } catch {
+        // 即使网络异常也继续清除本地凭证
+      }
+      userStore.clearAuth()
+      uni.reLaunch({ url: '/pages/login/index' })
+    },
+  })
+}
+</script>
+
+<template>
+  <view class="page-shell settings-page">
+    <AppNavBar title="设置" :show-back="true" />
+
+    <view class="settings-body">
+      <view class="settings-card">
+        <button class="btn-reset settings-row" @click="handleChooseAvatar">
+          <text class="settings-row-label">头像</text>
+          <view class="settings-row-right">
+            <image
+              class="settings-avatar"
+              :src="profile?.avatarUrl || '/static/avatar.png'"
+              mode="aspectFill"
+            />
+            <image class="settings-arrow" :src="ICON_ARROW_RIGHT_GRAY" mode="aspectFit" />
+          </view>
+        </button>
+
+        <button class="btn-reset settings-row has-divider" @click="openNicknameDialog">
+          <text class="settings-row-label">昵称</text>
+          <view class="settings-row-right">
+            <text class="settings-row-val">{{ profile?.nickname || '章小雨' }}</text>
+            <image class="settings-arrow" :src="ICON_ARROW_RIGHT_GRAY" mode="aspectFit" />
+          </view>
+        </button>
+      </view>
+
+      <view class="settings-logout-wrap">
+        <button class="btn-reset settings-logout-btn" @click="handleLogout">
+          退出登录
+        </button>
+      </view>
+    </view>
+
+    <!-- 修改昵称居中弹窗 -->
+    <view v-if="showNicknameDialog" class="dialog-mask" @click="showNicknameDialog = false">
+      <view class="dialog-box" @click.stop>
+        <view class="dialog-body">
+          <view class="dialog-title">修改昵称</view>
+          <input
+            v-model="nicknameDraft"
+            class="nickname-input"
+            type="text"
+            :maxlength="16"
+            placeholder="请输入昵称"
+          />
+        </view>
+        <view class="dialog-actions">
+          <button class="dialog-btn" @click="showNicknameDialog = false">取消</button>
+          <button class="dialog-btn primary" :disabled="saving" @click="saveNickname">
+            {{ saving ? '保存中...' : '保存' }}
+          </button>
+        </view>
+      </view>
+    </view>
+  </view>
+</template>
+
+<style lang="scss" scoped>
+/* 1:1 复刻 static/css/mine.css 设置页 */
+.settings-page {
+  height: 100vh;
+  background-color: var(--bg-page);
+}
+
+.settings-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 14px 16px 32px;
+}
+
+.settings-card {
+  background-color: var(--bg-card);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.settings-row {
+  width: 100%;
+  padding: 14px 16px;
+  min-height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background-color: var(--bg-card);
+  position: relative;
+}
+
+.settings-row.has-divider::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 16px;
+  height: 1px;
+  background-color: var(--divider-color);
+}
+
+.settings-row-label {
+  font-size: 16px;
+  color: var(--text-1);
+}
+
+.settings-row-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background-color: #9BB648;
+}
+
+.settings-arrow {
+  width: 16px;
+  height: 16px;
+}
+
+.settings-row-val {
+  font-size: 15px;
+  color: var(--text-3);
+}
+
+.settings-logout-wrap {
+  display: flex;
+  justify-content: center;
+  padding-bottom: 6px;
+}
+
+.settings-logout-btn {
+  padding: 10px 24px;
+  font-size: 16px;
+  color: var(--danger);
+}
+
+.nickname-input {
+  width: 100%;
+  height: 40px;
+  margin-top: 12px;
+  padding: 0 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-xs);
+  font-size: 14px;
+  color: var(--text-1);
+  text-align: left;
+}
+</style>
