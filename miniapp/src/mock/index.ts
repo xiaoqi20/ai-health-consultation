@@ -1,6 +1,15 @@
 import type { AgreementInfoVO, LoginResponse, SendSmsRequest, SendSmsResponse, SmsLoginRequest } from '@/types/auth'
-import type { ApiResult, HttpMethod } from '@/types/common'
+import type { ApiResult, HttpMethod, PageResult } from '@/types/common'
 import type { ConsultHomeVO } from '@/types/consult'
+import type {
+  CreateHealthDocRequest,
+  HealthDocDetailVO,
+  HealthDocType,
+  HealthDocVO,
+  HealthFileVO,
+  QueryHealthDocsParams,
+} from '@/types/library'
+import { getDocTypeLabel, HEALTH_DOC_TYPE_OPTIONS } from '@/types/library'
 import type {
   AllergyItemVO,
   ChronicDiseaseVO,
@@ -11,7 +20,7 @@ import type {
   SaveFamilyHistoryRequest,
   UpdateBasicInfoRequest,
 } from '@/types/profile'
-import type { UpdateUserProfileRequest, UserProfileVO } from '@/types/user'
+import type { LibraryTagSummary, UpdateUserProfileRequest, UserProfileVO } from '@/types/user'
 
 interface SmsRecord {
   code: string
@@ -32,12 +41,30 @@ let mockProfile: UserProfileVO = {
   memberStatus: 'FREE',
   pointsBalance: 0,
   libraryTags: [
-    { docType: 'OUTPATIENT', label: '门诊病历', count: 3 },
-    { docType: 'INPATIENT', label: '住院病历', count: 1 },
-    { docType: 'LAB_TEST', label: '化验单', count: 1 },
-    { docType: 'EXAM_REPORT', label: '检查报告', count: 3 },
-    { docType: 'CHECKUP_REPORT', label: '体检报告', count: 1 },
+    { docType: 'OUTPATIENT', label: '门诊病历', count: 0 },
+    { docType: 'INPATIENT', label: '住院病历', count: 0 },
+    { docType: 'EXAM_REPORT', label: '检查报告', count: 0 },
+    { docType: 'LAB_REPORT', label: '检验报告', count: 0 },
   ],
+}
+
+/** 内存模拟健康资料库存储（默认空态，严禁预填原型虚假病历数据） */
+let mockLibrarySeq = 1
+const mockLibraryFiles = new Map<number, { file: HealthFileVO; docId: number | null }>()
+const mockLibraryDocs: HealthDocDetailVO[] = []
+
+function syncMockLibraryTags(): LibraryTagSummary[] {
+  const mainTypes: HealthDocType[] = ['OUTPATIENT', 'INPATIENT', 'EXAM_REPORT', 'LAB_REPORT']
+  const tags = mainTypes.map((docType) => ({
+    docType,
+    label: getDocTypeLabel(docType),
+    count: mockLibraryDocs.filter((doc) => doc.docType === docType).length,
+  }))
+  mockProfile = {
+    ...mockProfile,
+    libraryTags: tags,
+  }
+  return tags
 }
 
 /** 内存模拟健康档案（默认空态，严禁预填原型虚假示例数据） */
@@ -182,6 +209,7 @@ export async function handleMockRequest<T, D = Record<string, unknown>>(
   }
 
   if (method === 'GET' && url === '/api/app/user/me') {
+    syncMockLibraryTags()
     return ok({ ...mockProfile } as unknown as T)
   }
 
@@ -349,6 +377,164 @@ export async function handleMockRequest<T, D = Record<string, unknown>>(
     }
     if (method === 'DELETE') {
       mockArchive.familyHistories.splice(idx, 1)
+      return ok(null as unknown as T)
+    }
+  }
+
+  if (method === 'POST' && url === '/api/app/library/files/upload') {
+    const body = (data ?? {}) as unknown as { filePath?: string; originalName?: string }
+    const filePath = (body.filePath ?? '').trim()
+    if (!filePath) {
+      return fail(40000, '请选择需要上传的资料文件')
+    }
+    const rawName = (body.originalName ?? '').trim() || filePath.split(/[\\/]/).pop() || 'document.jpg'
+    const lowerName = rawName.toLowerCase()
+    let fileType: 'pdf' | 'jpg' | 'png' = 'jpg'
+    let mimeType = 'image/jpeg'
+    if (lowerName.endsWith('.pdf')) {
+      fileType = 'pdf'
+      mimeType = 'application/pdf'
+    } else if (lowerName.endsWith('.png')) {
+      fileType = 'png'
+      mimeType = 'image/png'
+    } else if (!lowerName.endsWith('.jpg') && !lowerName.endsWith('.jpeg')) {
+      // H5/小程序部分临时路径无后缀时默认当作 JPG
+      if (filePath.startsWith('http') || filePath.startsWith('wxfile') || filePath.startsWith('blob:')) {
+        fileType = 'jpg'
+        mimeType = 'image/jpeg'
+      } else {
+        return fail(40000, '仅支持上传 PDF、JPG、PNG 格式文件')
+      }
+    }
+    const fileId = mockLibrarySeq++
+    const fileVO: HealthFileVO = {
+      fileId,
+      fileName: rawName,
+      fileType,
+      mimeType,
+      fileSize: 256 * 1024,
+      previewUrl: filePath,
+    }
+    mockLibraryFiles.set(fileId, { file: fileVO, docId: null })
+    return ok(fileVO as unknown as T)
+  }
+
+  if (method === 'GET' && url === '/api/app/library/docs') {
+    const params = (data ?? {}) as unknown as QueryHealthDocsParams
+    const keyword = (params.keyword ?? '').trim().toLowerCase()
+    const docType = params.docType
+    const recentMonths = Number(params.recentMonths ?? 0)
+    const pageNum = Math.max(1, Number(params.pageNum ?? 1))
+    const pageSize = Math.max(1, Math.min(50, Number(params.pageSize ?? 10)))
+
+    let cutoffDate = ''
+    if (recentMonths > 0) {
+      const now = new Date()
+      now.setMonth(now.getMonth() - recentMonths)
+      const y = now.getFullYear()
+      const m = String(now.getMonth() + 1).padStart(2, '0')
+      const d = String(now.getDate()).padStart(2, '0')
+      cutoffDate = `${y}-${m}-${d}`
+    }
+
+    const filtered = mockLibraryDocs.filter((doc) => {
+      if (docType && doc.docType !== docType) return false
+      if (cutoffDate && doc.visitDate < cutoffDate) return false
+      if (keyword) {
+        const hitTitle = doc.title.toLowerCase().includes(keyword)
+        const hitRemark = doc.remark.toLowerCase().includes(keyword)
+        const hitType = doc.docTypeLabel.toLowerCase().includes(keyword)
+        if (!hitTitle && !hitRemark && !hitType) return false
+      }
+      return true
+    })
+
+    const start = (pageNum - 1) * pageSize
+    const list: HealthDocVO[] = filtered.slice(start, start + pageSize).map((doc) => ({
+      id: doc.id,
+      title: doc.title,
+      docType: doc.docType,
+      docTypeLabel: doc.docTypeLabel,
+      visitDate: doc.visitDate,
+      remark: doc.remark,
+      ocrStatus: doc.ocrStatus,
+      createdAt: doc.createdAt,
+      files: doc.files,
+    }))
+
+    const page: PageResult<HealthDocVO> = {
+      list,
+      total: filtered.length,
+      pageNum,
+      pageSize,
+    }
+    return ok(page as unknown as T)
+  }
+
+  if (method === 'POST' && url === '/api/app/library/docs') {
+    const body = (data ?? {}) as unknown as CreateHealthDocRequest
+    const validType = HEALTH_DOC_TYPE_OPTIONS.some((opt) => opt.value === body.docType)
+    if (!validType) {
+      return fail(40000, '请选择有效的资料类型')
+    }
+    if (!body.visitDate || !/^\d{4}-\d{2}-\d{2}$/.test(body.visitDate)) {
+      return fail(40000, '请选择有效的就诊日期')
+    }
+    const todayStr = new Date().toISOString().slice(0, 10)
+    if (body.visitDate > todayStr) {
+      return fail(40000, '就诊日期不能晚于今天')
+    }
+    const fileIds = Array.from(new Set(body.fileIds ?? []))
+    if (fileIds.length === 0 || fileIds.length > 9) {
+      return fail(40000, '请上传 1 至 9 个资料附件')
+    }
+    const attachedFiles: HealthFileVO[] = []
+    for (const fid of fileIds) {
+      const record = mockLibraryFiles.get(fid)
+      if (!record || record.docId !== null) {
+        return fail(40000, '所选附件不存在或已被其他资料绑定')
+      }
+      attachedFiles.push(record.file)
+    }
+
+    const docId = mockLibrarySeq++
+    const docTypeLabel = getDocTypeLabel(body.docType)
+    const title = (body.title ?? '').trim() || `${docTypeLabel}（${body.visitDate}）`
+    const created: HealthDocDetailVO = {
+      id: docId,
+      title,
+      docType: body.docType,
+      docTypeLabel,
+      visitDate: body.visitDate,
+      remark: (body.remark ?? '').trim(),
+      ocrStatus: 'NONE',
+      createdAt: new Date().toISOString().replace('T', ' ').slice(0, 19),
+      files: attachedFiles,
+      ocrText: '',
+      ocrDisclaimer: '以上文本仅用于个人资料辅助检索，不构成医疗诊断或治疗建议。',
+    }
+    for (const fid of fileIds) {
+      const record = mockLibraryFiles.get(fid)
+      if (record) {
+        record.docId = docId
+      }
+    }
+    mockLibraryDocs.unshift(created)
+    syncMockLibraryTags()
+    return ok(created as unknown as T)
+  }
+
+  const libraryDocMatch = url.match(/^\/api\/app\/library\/docs\/(\d+)$/)
+  if (libraryDocMatch) {
+    const docId = Number(libraryDocMatch[1])
+    const idx = mockLibraryDocs.findIndex((item) => item.id === docId)
+    if (idx < 0) return fail(40000, '健康资料记录不存在')
+    if (method === 'GET') {
+      return ok({ ...mockLibraryDocs[idx] } as unknown as T)
+    }
+    if (method === 'DELETE') {
+      mockLibraryDocs.splice(idx, 1)
+      syncMockLibraryTags()
       return ok(null as unknown as T)
     }
   }

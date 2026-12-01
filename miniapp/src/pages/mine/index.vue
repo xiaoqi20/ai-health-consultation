@@ -58,6 +58,11 @@ function goHealthProfile(): void {
   uni.navigateTo({ url: '/pages-sub/profile/index' })
 }
 
+function goLibrary(docType?: string): void {
+  const query = docType ? `?docType=${encodeURIComponent(docType)}` : ''
+  uni.navigateTo({ url: `/pages-sub/library/index${query}` })
+}
+
 function showPhaseTip(featureName: string, phaseLabel: string): void {
   uni.showToast({
     title: `${featureName}将在 ${phaseLabel} 落地`,
@@ -134,7 +139,7 @@ function handleShare(): void {
       </view>
 
       <!-- 健康资料库卡片 -->
-      <view class="mine-block" @click="showPhaseTip('健康资料库', 'Phase 1.3')">
+      <view class="mine-block" @click="goLibrary()">
         <view class="mine-block-head">
           <text class="mine-cell-title">健康资料库</text>
           <image class="mine-cell-arrow" :src="ICON_ARROW_RIGHT_GRAY" mode="aspectFit" />
@@ -144,6 +149,7 @@ function handleShare(): void {
             v-for="item in profile?.libraryTags || []"
             :key="item.docType"
             class="mine-lib-tag"
+            @click.stop="goLibrary(item.docType)"
           >
             {{ item.label }} ({{ item.count }})
           </text>

@@ -11,7 +11,10 @@ import com.aihealth.module.auth.dto.UpdateUserProfileDTO;
 import com.aihealth.module.auth.entity.SysUser;
 import com.aihealth.module.auth.mapper.SysUserMapper;
 import com.aihealth.module.auth.service.impl.UserServiceImpl;
+import com.aihealth.module.auth.vo.LibraryTagSummaryVO;
 import com.aihealth.module.auth.vo.UserProfileVO;
+import com.aihealth.module.library.service.HealthLibraryService;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -30,16 +33,18 @@ class UserServiceImplTest {
     private SysUserMapper sysUserMapper;
     @Mock
     private AliyunOssService aliyunOssService;
+    @Mock
+    private HealthLibraryService healthLibraryService;
 
     private UserServiceImpl userService;
 
     @BeforeEach
     void setUp() {
-        userService = new UserServiceImpl(sysUserMapper, aliyunOssService);
+        userService = new UserServiceImpl(sysUserMapper, aliyunOssService, healthLibraryService);
     }
 
     @Test
-    @DisplayName("获取当前用户资料应返回脱敏手机号与基础档案信息")
+    @DisplayName("获取当前用户资料应返回脱敏手机号与资料库统计标签")
     void shouldReturnMaskedUserProfile() {
         SysUser user = new SysUser();
         user.setId(10L);
@@ -50,6 +55,12 @@ class UserServiceImplTest {
         user.setPointsBalance(0);
         user.setStatus("ACTIVE");
         when(sysUserMapper.selectById(10L)).thenReturn(user);
+        when(healthLibraryService.getUserLibraryTagSummary(10L)).thenReturn(List.of(
+                new LibraryTagSummaryVO("OUTPATIENT", "门诊病历", 2L),
+                new LibraryTagSummaryVO("INPATIENT", "住院病历", 0L),
+                new LibraryTagSummaryVO("EXAM_REPORT", "检查报告", 1L),
+                new LibraryTagSummaryVO("LAB_REPORT", "检验报告", 0L)
+        ));
 
         UserProfileVO vo = userService.getCurrentUserProfile(10L);
 
@@ -57,6 +68,7 @@ class UserServiceImplTest {
         assertThat(vo.phoneMasked()).isEqualTo("139****5678");
         assertThat(vo.nickname()).isEqualTo("健康测试用户");
         assertThat(vo.libraryTags()).hasSize(4);
+        assertThat(vo.libraryTags().get(0).count()).isEqualTo(2L);
     }
 
     @Test

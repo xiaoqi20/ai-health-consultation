@@ -104,7 +104,7 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<Result<Void>> handleMaxUploadSizeExceeded(MaxUploadSizeExceededException ex) {
-        return ResponseEntity.ok(Result.fail(ErrorCode.BAD_REQUEST.getCode(), "上传文件过大，请选择 5MB 以内的图片"));
+        return ResponseEntity.ok(Result.fail(ErrorCode.BAD_REQUEST.getCode(), "上传文件过大，单文件不能超过允许的大小限制"));
     }
 
     /**

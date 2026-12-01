@@ -24,6 +24,9 @@ public class AppProperties {
     /** 阿里云 OSS 对象存储相关配置 */
     private Oss oss = new Oss();
 
+    /** 本地文件存储相关配置（健康资料库附件等受鉴权保护文件） */
+    private Storage storage = new Storage();
+
     /**
      * JWT 签名密钥和过期时间配置
      *
@@ -85,5 +88,20 @@ public class AppProperties {
         private String avatarDir = "avatars";
         /** 单张头像最大字节数，默认 5MB */
         private long maxAvatarSizeBytes = 5242880L;
+    }
+
+    /**
+     * 本地安全文件存储配置（不暴露公开静态路径，统一走鉴权下载接口）
+     *
+     * @author xiaoqi
+     * @date 2026-12-01
+     */
+    @Getter
+    @Setter
+    public static class Storage {
+        /** 本地上传文件保存根目录，默认项目下的 uploads */
+        private String uploadDir = "uploads";
+        /** 健康资料库单个附件最大字节数，默认 10MB */
+        private long maxLibraryFileSizeBytes = 10485760L;
     }
 }

@@ -20,6 +20,7 @@ import com.aihealth.module.auth.mapper.UserAgreementLogMapper;
 import com.aihealth.module.auth.service.impl.AuthServiceImpl;
 import com.aihealth.module.auth.service.impl.UserServiceImpl;
 import com.aihealth.module.auth.vo.LoginVO;
+import com.aihealth.module.library.service.HealthLibraryService;
 import com.aihealth.security.JwtTokenProvider;
 import com.aihealth.security.TokenBlacklistStore;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,6 +42,8 @@ class AuthServiceImplTest {
     private UserAgreementLogMapper userAgreementLogMapper;
     @Mock
     private AliyunOssService aliyunOssService;
+    @Mock
+    private HealthLibraryService healthLibraryService;
 
     private SmsCodeStore smsCodeStore;
     private JwtTokenProvider jwtTokenProvider;
@@ -59,7 +62,7 @@ class AuthServiceImplTest {
         smsCodeStore = new SmsCodeStore(properties);
         jwtTokenProvider = new JwtTokenProvider(properties);
         tokenBlacklistStore = new TokenBlacklistStore();
-        UserService userService = new UserServiceImpl(sysUserMapper, aliyunOssService);
+        UserService userService = new UserServiceImpl(sysUserMapper, aliyunOssService, healthLibraryService);
 
         authService = new AuthServiceImpl(
                 smsCodeStore,

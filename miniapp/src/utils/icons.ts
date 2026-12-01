@@ -101,3 +101,53 @@ export const ICON_SEND_WHITE = toSvgDataUri(
 export const ICON_CLOSE_ORANGE = toSvgDataUri(
   `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M4 4L12 12M12 4L4 12" stroke="#FF7D00" stroke-width="1.6" stroke-linecap="round"/></svg>`,
 )
+
+/** 资料库：顶部蓝色加号 */
+export const ICON_PLUS_PRIMARY = toSvgDataUri(
+  `<svg width="22" height="22" viewBox="0 0 22 22" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M11 4v14M4 11h14" stroke="#165DFF" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+)
+
+/** 资料库：搜索放大镜 */
+export const ICON_SEARCH_GRAY = toSvgDataUri(
+  `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="7" cy="7" r="4.8" stroke="#86909C" stroke-width="1.4"/><path d="M10.8 10.8L13.8 13.8" stroke="#86909C" stroke-width="1.4" stroke-linecap="round"/></svg>`,
+)
+
+/** 资料库：筛选下拉小三角 */
+export const ICON_FILTER_TRIANGLE = toSvgDataUri(
+  `<svg width="10" height="6" viewBox="0 0 10 6" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M1 1l4 4 4-4H1Z" fill="#4E5969"/></svg>`,
+)
+
+/** 资料库：筛选下拉小三角（激活蓝色） */
+export const ICON_FILTER_TRIANGLE_ACTIVE = toSvgDataUri(
+  `<svg width="10" height="6" viewBox="0 0 10 6" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M1 1l4 4 4-4H1Z" fill="#165DFF"/></svg>`,
+)
+
+/** 资料库：卡片更多三点图标 */
+export const ICON_MORE_DOTS = toSvgDataUri(
+  `<svg width="18" height="18" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="4" cy="9" r="1.4" fill="#4E5969"/><circle cx="9" cy="9" r="1.4" fill="#4E5969"/><circle cx="14" cy="9" r="1.4" fill="#4E5969"/></svg>`,
+)
+
+/** 资料库：文档附件图标 */
+export const ICON_DOC_FILE = toSvgDataUri(
+  `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M4 2.5h5.2L12.5 5.8V13a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1Z" stroke="#4E5969" stroke-width="1.3" stroke-linejoin="round"/><path d="M9 2.5V6h3.5" stroke="#4E5969" stroke-width="1.3" stroke-linejoin="round"/></svg>`,
+)
+
+/** 上传抽屉：相册照片图标 */
+export const ICON_UPLOAD_ALBUM = toSvgDataUri(
+  `<svg width="26" height="24" viewBox="0 0 26 24" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="2" y="2.5" width="22" height="19" rx="2.5" stroke="#3E4A59" stroke-width="1.8"/><circle cx="8.5" cy="8.5" r="2" fill="#3E4A59"/><path d="M4.5 18.5l5.2-5.4 3.5 3.6 3.8-4.1 4.5 5.9" stroke="#3E4A59" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+)
+
+/** 上传抽屉：拍照相机图标 */
+export const ICON_UPLOAD_CAMERA = toSvgDataUri(
+  `<svg width="26" height="24" viewBox="0 0 26 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M4.5 6.5h3.2l1.6-2.5h7.4l1.6 2.5h3.2A2.5 2.5 0 0 1 24 9v10a2.5 2.5 0 0 1-2.5 2.5h-17A2.5 2.5 0 0 1 2 19V9a2.5 2.5 0 0 1 2.5-2.5Z" stroke="#3E4A59" stroke-width="1.8" stroke-linejoin="round"/><circle cx="13" cy="13.5" r="3.8" stroke="#3E4A59" stroke-width="1.8"/></svg>`,
+)
+
+/** 上传抽屉：文件夹图标 */
+export const ICON_UPLOAD_FOLDER = toSvgDataUri(
+  `<svg width="26" height="24" viewBox="0 0 26 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3 6a2.5 2.5 0 0 1 2.5-2.5h4.8l2.2 2.5h8A2.5 2.5 0 0 1 23 8.5v10A2.5 2.5 0 0 1 20.5 21h-15A2.5 2.5 0 0 1 3 18.5V6Z" stroke="#3E4A59" stroke-width="1.8" stroke-linejoin="round"/></svg>`,
+)
+
+/** 新增资料：大号灰色加号 */
+export const ICON_UPLOAD_PLUS_GRAY = toSvgDataUri(
+  `<svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M14 4v20M4 14h20" stroke="#86909C" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+)

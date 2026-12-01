@@ -182,3 +182,69 @@ export async function uploadFile<T>(options: UploadFileOptions): Promise<T> {
     }
   }
 }
+
+/**
+ * 鉴权文件下载封装（用于预览/打开受 JWT 保护的资料附件）
+ */
+export async function downloadAuthorizedFile(url: string, showLoading = true): Promise<string> {
+  const userStore = useUserStore()
+  let handledAuthError = false
+
+  if (showLoading) {
+    uni.showLoading({ title: '正在加载附件...', mask: true })
+  }
+
+  try {
+    if (USE_MOCK) {
+      // Mock 模式下直接返回本地临时路径或校验占位路径
+      if (!url || url.startsWith('/api/')) {
+        throw new Error('当前为本地 Mock 模式，请切换真实后端后再下载附件')
+      }
+      return url
+    }
+
+    const header: Record<string, string> = {}
+    if (userStore.token) {
+      header.Authorization = `Bearer ${userStore.token}`
+    }
+
+    const fullUrl = url.startsWith('http://') || url.startsWith('https://')
+      ? url
+      : `${API_BASE_URL}${url}`
+
+    const response = await new Promise<UniApp.DownloadSuccessData>((resolve, reject) => {
+      uni.downloadFile({
+        url: fullUrl,
+        header,
+        timeout: 30000,
+        success: resolve,
+        fail: reject,
+      })
+    })
+
+    if (response.statusCode === 401) {
+      handledAuthError = true
+      handleUnauthorized()
+      throw new Error('登录状态已失效')
+    }
+
+    if (response.statusCode === 403) {
+      throw new Error('无权访问该附件')
+    }
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw new Error(`附件下载失败（HTTP ${response.statusCode}）`)
+    }
+
+    return response.tempFilePath
+  } catch (error) {
+    if (!handledAuthError && error instanceof Error) {
+      uni.showToast({ title: error.message || '附件加载失败，请重试', icon: 'none' })
+    }
+    throw error
+  } finally {
+    if (showLoading) {
+      uni.hideLoading()
+    }
+  }
+}

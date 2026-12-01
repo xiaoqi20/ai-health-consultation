@@ -10,6 +10,7 @@ import com.aihealth.module.auth.mapper.SysUserMapper;
 import com.aihealth.module.auth.service.UserService;
 import com.aihealth.module.auth.vo.LibraryTagSummaryVO;
 import com.aihealth.module.auth.vo.UserProfileVO;
+import com.aihealth.module.library.service.HealthLibraryService;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,10 +29,16 @@ public class UserServiceImpl implements UserService {
 
     private final SysUserMapper sysUserMapper;
     private final AliyunOssService aliyunOssService;
+    private final HealthLibraryService healthLibraryService;
 
-    public UserServiceImpl(SysUserMapper sysUserMapper, AliyunOssService aliyunOssService) {
+    public UserServiceImpl(
+            SysUserMapper sysUserMapper,
+            AliyunOssService aliyunOssService,
+            HealthLibraryService healthLibraryService
+    ) {
         this.sysUserMapper = sysUserMapper;
         this.aliyunOssService = aliyunOssService;
+        this.healthLibraryService = healthLibraryService;
     }
 
     /**
@@ -124,13 +131,7 @@ public class UserServiceImpl implements UserService {
      */
     @Override
     public UserProfileVO buildUserProfileVO(SysUser user) {
-        // 健康资料库模块还没建，先给 4 个默认分类占位（数量都是 0），后面接上真实统计
-        List<LibraryTagSummaryVO> defaultTags = List.of(
-                new LibraryTagSummaryVO("OUTPATIENT", "门诊病历", 0L),
-                new LibraryTagSummaryVO("INPATIENT", "住院病历", 0L),
-                new LibraryTagSummaryVO("EXAM_REPORT", "检查报告", 0L),
-                new LibraryTagSummaryVO("LAB_REPORT", "检验报告", 0L)
-        );
+        List<LibraryTagSummaryVO> tags = healthLibraryService.getUserLibraryTagSummary(user.getId());
         return new UserProfileVO(
                 user.getId(),
                 PhoneMaskUtil.mask(user.getPhone()),
@@ -138,7 +139,7 @@ public class UserServiceImpl implements UserService {
                 user.getAvatarUrl() == null ? "" : user.getAvatarUrl(),
                 user.getMemberStatus() == null ? "FREE" : user.getMemberStatus(),
                 user.getPointsBalance() == null ? 0 : user.getPointsBalance(),
-                defaultTags
+                tags
         );
     }
 
