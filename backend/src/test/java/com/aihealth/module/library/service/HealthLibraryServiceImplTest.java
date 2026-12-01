@@ -305,4 +305,38 @@ class HealthLibraryServiceImplTest {
         assertThat(summary.get(3).docType()).isEqualTo("LAB_REPORT");
         assertThat(summary.get(3).count()).isEqualTo(1L);
     }
+
+    @Test
+    @DisplayName("AI 问诊临时附件上传、清理及防越权校验应正常工作")
+    void shouldUploadAndDeleteConsultTempFileSafely() throws Exception {
+        byte[] pngBytes = new byte[] {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00};
+        MockMultipartFile file = new MockMultipartFile("file", "symptom.png", "image/png", pngBytes);
+
+        doAnswer(inv -> {
+            HealthFile entity = inv.getArgument(0);
+            entity.setId(901L);
+            return 1;
+        }).when(healthFileMapper).insert(any(HealthFile.class));
+
+        HealthFileVO uploaded = libraryService.uploadConsultTempFile(101L, file, "symptom.png");
+        assertThat(uploaded.fileId()).isEqualTo(901L);
+        assertThat(uploaded.fileType()).isEqualTo("png");
+
+        ArgumentCaptor<HealthFile> captor = ArgumentCaptor.forClass(HealthFile.class);
+        verify(healthFileMapper).insert(captor.capture());
+        HealthFile saved = captor.getValue();
+        assertThat(saved.getBizType()).isEqualTo("CONSULT_TEMP");
+        assertThat(saved.getStorageKey()).startsWith("consult/101/");
+
+        // 他人越权删除应被 40300 拦截
+        when(healthFileMapper.selectById(901L)).thenReturn(saved);
+        assertThatThrownBy(() -> libraryService.deleteConsultTempFile(202L, 901L))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode()));
+
+        // 本人删除应清理磁盘文件
+        libraryService.deleteConsultTempFile(101L, 901L);
+        verify(healthFileMapper).deleteById(901L);
+        assertThat(Files.exists(tempUploadDir.resolve(saved.getStorageKey()))).isFalse();
+    }
 }

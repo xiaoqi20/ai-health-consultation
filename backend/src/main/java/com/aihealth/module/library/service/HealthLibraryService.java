@@ -104,4 +104,59 @@ public interface HealthLibraryService {
      * @date 2026-12-01
      */
     List<LibraryTagSummaryVO> getUserLibraryTagSummary(Long currentUserId);
+
+    /**
+     * 上传 AI 问诊临时附件（PDF / JPG / PNG，最大 10MB）
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @param file          上传文件流
+     * @param originalName  可选原始文件名
+     * @return 附件信息视图
+     * @author xiaoqi
+     * @date 2026-12-01
+     */
+    HealthFileVO uploadConsultTempFile(Long currentUserId, MultipartFile file, String originalName);
+
+    /**
+     * 删除未关联提问消息的 AI 问诊临时附件（校验本人归属权）
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @param fileId        附件 ID
+     * @author xiaoqi
+     * @date 2026-12-01
+     */
+    void deleteConsultTempFile(Long currentUserId, Long fileId);
+
+    /**
+     * 按 ID 列表批量校验并读取当前用户拥有的健康资料列表
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @param docIds        资料 ID 列表
+     * @return 校验通过且按入参顺序排列的资料列表
+     * @author xiaoqi
+     * @date 2026-12-01
+     */
+    List<HealthDocVO> listOwnedDocsByIds(Long currentUserId, List<Long> docIds);
+
+    /**
+     * 按 ID 列表批量校验并读取当前用户拥有的 AI 问诊临时附件列表
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @param fileIds       附件 ID 列表
+     * @return 校验通过且按入参顺序排列的附件列表
+     * @author xiaoqi
+     * @date 2026-12-01
+     */
+    List<HealthFileVO> listOwnedConsultFilesByIds(Long currentUserId, List<Long> fileIds);
+
+    /**
+     * 将已用于提问的 AI 问诊临时附件标记为已关联指定消息
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @param fileIds       附件 ID 列表
+     * @param messageId     关联的用户提问消息 ID
+     * @author xiaoqi
+     * @date 2026-12-01
+     */
+    void markConsultFilesBound(Long currentUserId, List<Long> fileIds, Long messageId);
 }

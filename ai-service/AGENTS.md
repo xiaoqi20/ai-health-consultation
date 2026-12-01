@@ -39,6 +39,10 @@
   ```
 - **命名约定**：文件与模块全小写下划线（如 `workflow.py`、`milvus_store.py`）；所有函数必须带完整类型注解（Type Hints）。
 
+### 上下文按需阅读提示
+- 当前目录尚未初始化脚手架代码，待落地后在此维护“现有核心入口速查索引”。
+- 后续修改单个接口或图节点时，按上表路径直接定位对应 `routers/`、`schemas/`、`graph/nodes/`、`services/` 或 `prompts/` 文件，不扫描 `.venv/`、`__pycache__/` 或无关节点。
+
 ---
 
 ## 2. FastAPI + LangChain + LangGraph + Milvus 现代语法铁律

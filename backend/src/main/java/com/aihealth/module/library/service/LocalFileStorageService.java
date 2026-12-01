@@ -45,6 +45,24 @@ public class LocalFileStorageService {
      * @date 2026-12-01
      */
     public StoredFileMeta storeLibraryFile(Long userId, MultipartFile file, String originalName) {
+        return storeScopedFile("library", userId, file, originalName);
+    }
+
+    /**
+     * 校验并保存 AI 问诊临时附件到本地目录，返回落盘后的元数据
+     *
+     * @param userId       当前用户 ID
+     * @param file         上传文件流
+     * @param originalName 可选客户端传入的原始文件名
+     * @return 存储结果元数据
+     * @author xiaoqi
+     * @date 2026-12-01
+     */
+    public StoredFileMeta storeConsultTempFile(Long userId, MultipartFile file, String originalName) {
+        return storeScopedFile("consult", userId, file, originalName);
+    }
+
+    private StoredFileMeta storeScopedFile(String scopeDir, Long userId, MultipartFile file, String originalName) {
         // 1、检查文件非空且大小不超过配置的上限（默认 10MB）
         if (file == null || file.isEmpty()) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "请选择需要上传的文件");
@@ -73,7 +91,7 @@ public class LocalFileStorageService {
         // 4、生成 UUID 相对存储路径，并校验绝对路径严格落在根目录内
         String datePart = LocalDate.now().format(DATE_DIR_FORMAT);
         String randomName = UUID.randomUUID().toString().replace("-", "");
-        String storageKey = "library/" + userId + "/" + datePart + "/" + randomName + "." + spec.extension();
+        String storageKey = scopeDir + "/" + userId + "/" + datePart + "/" + randomName + "." + spec.extension();
         Path targetPath = resolveSafePath(storageKey);
 
         // 5、创建目录并写入磁盘文件

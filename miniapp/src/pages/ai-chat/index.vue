@@ -1,18 +1,45 @@
 ﻿<script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { getConsultHome } from '@/api/consult'
+import { onShow, onUnload } from '@dcloudio/uni-app'
+import { computed, nextTick, onMounted, ref } from 'vue'
+import {
+  askConsult,
+  deleteConsultTempFile,
+  getConsultHome,
+  getConsultMessages,
+  uploadConsultFile,
+} from '@/api/consult'
 import AppNavBar from '@/components/AppNavBar.vue'
+import ConsultLibraryPicker from '@/components/ConsultLibraryPicker.vue'
+import ConsultSessionDrawer from '@/components/ConsultSessionDrawer.vue'
+import ConsultSummaryCard from '@/components/ConsultSummaryCard.vue'
 import DisclaimerBar from '@/components/DisclaimerBar.vue'
 import PageState from '@/components/PageState.vue'
 import { useAppStore } from '@/store/app'
-import type { ConsultHomeVO } from '@/types/consult'
+import type {
+  ConsultAttachmentVO,
+  ConsultHomeVO,
+  ConsultMessageVO,
+  ConsultNextAction,
+  ConsultSessionType,
+  PendingConsultAttachment,
+} from '@/types/consult'
+import { COMMON_SYMPTOM_TAGS } from '@/types/consult'
+import type { HealthDocVO } from '@/types/library'
 import {
   ICON_ARROW_RIGHT_ORANGE,
   ICON_BULB_YELLOW,
+  ICON_CLOSE_DARK,
+  ICON_DOC_FILE,
+  ICON_MENU_CAMERA,
+  ICON_MENU_FILE,
+  ICON_MENU_LIBRARY,
+  ICON_MENU_PHOTO,
   ICON_MIC,
   ICON_NAV_GRID,
+  ICON_NEW_CHAT,
   ICON_PLUS_BLUE,
   ICON_SEND_WHITE,
+  ICON_TRASH_GRAY,
 } from '@/utils/icons'
 
 definePage({
@@ -22,12 +49,86 @@ definePage({
   },
 })
 
+const MAX_ATTACHMENTS = 5
+const MAX_FILE_BYTES = 10 * 1024 * 1024
+const ALLOWED_EXTENSIONS = new Set(['pdf', 'jpg', 'jpeg', 'png'])
+
+interface LocalRetryPayload {
+  userMsgId: number
+  aiMsgId: number
+  sessionId: number | null
+  sessionType: ConsultSessionType
+  question: string
+  attachedDocIds: number[]
+  attachedFileIds: number[]
+}
+
 const appStore = useAppStore()
 const loading = ref<boolean>(false)
 const loadError = ref<boolean>(false)
 const homeData = ref<ConsultHomeVO | null>(null)
+
+const activeSessionId = ref<number | null>(null)
+const sessionMode = ref<ConsultSessionType>('GENERAL_QA')
+const showSymptomIntro = ref<boolean>(false)
+const messages = ref<ConsultMessageVO[]>([])
+const loadingMessages = ref<boolean>(false)
+
 const questionText = ref<string>('')
-const activeQuickPill = ref<'symptom' | 'record' | null>(null)
+const sending = ref<boolean>(false)
+const showUploadMenu = ref<boolean>(false)
+const showLibraryPicker = ref<boolean>(false)
+const showSessionDrawer = ref<boolean>(false)
+
+const pendingAttachments = ref<PendingConsultAttachment[]>([])
+const retryPayloadMap = ref<Record<number, LocalRetryPayload>>({})
+const scrollTargetId = ref<string>('')
+
+let localSeq = 1
+
+const isConversationView = computed(
+  () => messages.value.length > 0 || showSymptomIntro.value || activeSessionId.value !== null,
+)
+
+const hasUploadingAttachment = computed(() =>
+  pendingAttachments.value.some((item) => item.status === 'uploading'),
+)
+
+const hasErrorAttachment = computed(() =>
+  pendingAttachments.value.some((item) => item.status === 'error'),
+)
+
+const selectedLibraryDocIds = computed(() =>
+  pendingAttachments.value
+    .filter((item): item is PendingConsultAttachment & { libraryDoc: HealthDocVO } =>
+      item.kind === 'LIBRARY_DOC' && Boolean(item.libraryDoc),
+    )
+    .map((item) => item.libraryDoc.id),
+)
+
+const readyFileIds = computed(() =>
+  pendingAttachments.value
+    .filter((item) => item.kind === 'UPLOAD_FILE' && item.status === 'done' && item.uploadedFile)
+    .map((item) => item.uploadedFile!.fileId),
+)
+
+const canSend = computed(
+  () =>
+    !sending.value &&
+    !loadingMessages.value &&
+    (questionText.value.trim().length > 0 || pendingAttachments.value.length > 0),
+)
+
+const referenceScopeText = computed(() => {
+  const archiveLabel = homeData.value?.aiReadAuthorized
+    ? '本人健康档案（已授权）'
+    : '本人健康档案（未授权）'
+  const count = pendingAttachments.value.filter((item) => item.status === 'done').length
+  if (count > 0) {
+    return `参考范围：${archiveLabel} + ${count} 份已选资料/附件`
+  }
+  return `参考范围：${archiveLabel}`
+})
 
 async function fetchHomeData(): Promise<void> {
   loading.value = true
@@ -45,78 +146,506 @@ onMounted(() => {
   void fetchHomeData()
 })
 
+onShow(() => {
+  // 从健康档案修改 AI 授权开关返回时，静默刷新授权状态显示
+  if (homeData.value) {
+    void getConsultHome()
+      .then((res) => {
+        homeData.value = res
+      })
+      .catch(() => {
+        // 静默忽略后台刷新失败
+      })
+  }
+})
+
+onUnload(() => {
+  void cleanupUnsentTempFiles()
+})
+
+function scrollToBottom(): void {
+  void nextTick(() => {
+    scrollTargetId.value = ''
+    void nextTick(() => {
+      scrollTargetId.value = 'chatBottomAnchor'
+    })
+  })
+}
+
 function goMine(): void {
   uni.navigateTo({ url: '/pages/mine/index' })
 }
 
-function handleDrawerTip(): void {
-  uni.showToast({ title: '实时数据与历史记录抽屉将在 Phase 2.1 开放', icon: 'none' })
+function goProfileAuth(): void {
+  uni.navigateTo({ url: '/pages-sub/profile/index' })
 }
 
 function handleWarningBanner(): void {
   uni.showToast({ title: '健康预警详情将在 Phase 2.1 开放', icon: 'none' })
 }
 
-function handlePromptClick(prompt: string): void {
-  questionText.value = prompt
-}
-
-function handleQuickPill(kind: 'symptom' | 'record'): void {
-  activeQuickPill.value = activeQuickPill.value === kind ? null : kind
-  const preset = kind === 'symptom' ? '我最近有些头晕咳嗽，需要注意什么？' : '请结合我的健康档案和病历做参考分析'
-  questionText.value = preset
-}
-
-function handleAttachmentTip(): void {
-  uni.showToast({ title: '病历/资料附件选择将在 Phase 1.4 开放', icon: 'none' })
-}
-
 function handleVoiceTip(): void {
   uni.showToast({ title: '语音输入属 P2 扩展能力，当前请使用文字提问', icon: 'none' })
 }
 
-function handleSend(): void {
-  if (!questionText.value.trim()) {
+function handleSummaryAction(action: ConsultNextAction): void {
+  if (action === 'NEARBY_HOSPITAL') {
+    uni.showToast({ title: '附近医院导航将在 Phase 2.4 开放', icon: 'none' })
+    return
+  }
+  uni.showToast({ title: '在线专家咨询将在 Phase 2.4 开放', icon: 'none' })
+}
+
+async function cleanupUnsentTempFiles(): Promise<void> {
+  const unsentFileIds = pendingAttachments.value
+    .filter((item) => item.kind === 'UPLOAD_FILE' && item.status === 'done' && item.uploadedFile)
+    .map((item) => item.uploadedFile!.fileId)
+  pendingAttachments.value = []
+  for (const fileId of unsentFileIds) {
+    try {
+      await deleteConsultTempFile(fileId)
+    } catch {
+      // 取消发送后的临时文件清理尽力执行，不阻断页面交互
+    }
+  }
+}
+
+function resetToNewChat(): void {
+  if (sending.value) {
+    uni.showToast({ title: '正在生成健康参考，请稍候', icon: 'none' })
+    return
+  }
+  void cleanupUnsentTempFiles()
+  activeSessionId.value = null
+  sessionMode.value = 'GENERAL_QA'
+  showSymptomIntro.value = false
+  messages.value = []
+  questionText.value = ''
+  showUploadMenu.value = false
+}
+
+async function loadHistorySession(sessionId: number): Promise<void> {
+  if (sending.value) return
+  await cleanupUnsentTempFiles()
+  loadingMessages.value = true
+  showUploadMenu.value = false
+  try {
+    const list = await getConsultMessages(sessionId)
+    activeSessionId.value = sessionId
+    showSymptomIntro.value = false
+    messages.value = list
+    scrollToBottom()
+  } catch {
+    uni.showToast({ title: '加载对话记录失败，请重试', icon: 'none' })
+  } finally {
+    loadingMessages.value = false
+  }
+}
+
+function handleSessionDeleted(deletedSessionId: number): void {
+  if (activeSessionId.value === deletedSessionId) {
+    activeSessionId.value = null
+    messages.value = []
+    showSymptomIntro.value = false
+    sessionMode.value = 'GENERAL_QA'
+  }
+}
+
+function handlePromptClick(prompt: string): void {
+  if (!prompt.trim()) return
+  void submitQuestion(prompt, 'GENERAL_QA')
+}
+
+function handleSymptomTagClick(tag: string): void {
+  void submitQuestion(`我最近有${tag}的情况，需要注意什么？`, 'SYMPTOM_ANALYSIS')
+}
+
+function handleQuickPill(kind: 'symptom' | 'record'): void {
+  showUploadMenu.value = false
+  if (kind === 'symptom') {
+    if (sessionMode.value === 'SYMPTOM_ANALYSIS' && showSymptomIntro.value && messages.value.length === 0) {
+      sessionMode.value = 'GENERAL_QA'
+      showSymptomIntro.value = false
+      return
+    }
+    sessionMode.value = 'SYMPTOM_ANALYSIS'
+    showSymptomIntro.value = true
+    scrollToBottom()
+    return
+  }
+
+  sessionMode.value = 'RECORD_ANALYSIS'
+  showLibraryPicker.value = true
+}
+
+function toggleUploadMenu(): void {
+  showUploadMenu.value = !showUploadMenu.value
+}
+
+function extractExt(nameOrPath: string): string {
+  const clean = nameOrPath.split('?')[0].split('#')[0]
+  const dotIdx = clean.lastIndexOf('.')
+  if (dotIdx < 0) return ''
+  return clean.slice(dotIdx + 1).toLowerCase()
+}
+
+function validateCandidateFile(fileName: string, fileSize: number, allowEmptyExt = false): string | null {
+  if (fileSize > MAX_FILE_BYTES) {
+    return `「${fileName}」超过 10MB 上限，请压缩后重试`
+  }
+  const ext = extractExt(fileName)
+  if (!ext && allowEmptyExt) {
+    return null
+  }
+  if (!ALLOWED_EXTENSIONS.has(ext)) {
+    return `「${fileName}」格式不支持，仅支持 PDF、JPG、PNG`
+  }
+  return null
+}
+
+async function enqueueAndUploadTempFile(filePath: string, fileName: string, fileSize: number): Promise<void> {
+  if (pendingAttachments.value.length >= MAX_ATTACHMENTS) {
+    uni.showToast({ title: `单次提问最多关联 ${MAX_ATTACHMENTS} 份资料或附件`, icon: 'none' })
+    return
+  }
+  const item: PendingConsultAttachment = {
+    localId: localSeq++,
+    kind: 'UPLOAD_FILE',
+    title: fileName,
+    filePath,
+    fileSize,
+    status: 'uploading',
+    errorMsg: '',
+  }
+  pendingAttachments.value.push(item)
+  await runTempFileUpload(item.localId)
+}
+
+async function runTempFileUpload(localId: number): Promise<void> {
+  const target = pendingAttachments.value.find((item) => item.localId === localId)
+  if (!target || !target.filePath) return
+  target.status = 'uploading'
+  target.errorMsg = ''
+  try {
+    const uploaded = await uploadConsultFile(target.filePath, target.title)
+    target.status = 'done'
+    target.uploadedFile = uploaded
+    target.title = uploaded.fileName
+  } catch (err) {
+    target.status = 'error'
+    target.errorMsg = err instanceof Error ? err.message : '上传失败，请重试'
+  }
+}
+
+function handleChooseImages(sourceType: ('album' | 'camera')[]): void {
+  showUploadMenu.value = false
+  const remaining = MAX_ATTACHMENTS - pendingAttachments.value.length
+  if (remaining <= 0) {
+    uni.showToast({ title: `单次提问最多关联 ${MAX_ATTACHMENTS} 份资料或附件`, icon: 'none' })
+    return
+  }
+
+  uni.chooseImage({
+    count: sourceType[0] === 'camera' ? 1 : remaining,
+    sourceType,
+    sizeType: ['original', 'compressed'],
+    success(res) {
+      const files = Array.isArray(res.tempFiles) ? res.tempFiles : [res.tempFiles]
+      const paths = Array.isArray(res.tempFilePaths) ? res.tempFilePaths : [res.tempFilePaths]
+      paths.forEach((filePath, idx) => {
+        const picked = files[idx]
+        const rawName = picked && 'name' in picked && typeof picked.name === 'string' && picked.name
+          ? picked.name
+          : filePath.split(/[\\/]/).pop() || `image_${Date.now()}.jpg`
+        const rawSize = picked && 'size' in picked && typeof picked.size === 'number' ? picked.size : 0
+        const err = validateCandidateFile(rawName, rawSize, true)
+        if (err) {
+          uni.showToast({ title: err, icon: 'none' })
+          return
+        }
+        void enqueueAndUploadTempFile(filePath, rawName, rawSize)
+      })
+    },
+  })
+}
+
+function handleChooseDocument(): void {
+  showUploadMenu.value = false
+  const remaining = MAX_ATTACHMENTS - pendingAttachments.value.length
+  if (remaining <= 0) {
+    uni.showToast({ title: `单次提问最多关联 ${MAX_ATTACHMENTS} 份资料或附件`, icon: 'none' })
+    return
+  }
+
+  // #ifdef MP-WEIXIN
+  uni.chooseMessageFile({
+    count: remaining,
+    type: 'file',
+    extension: ['pdf', 'jpg', 'jpeg', 'png'],
+    success(res) {
+      res.tempFiles.forEach((file) => {
+        const err = validateCandidateFile(file.name, file.size, false)
+        if (err) {
+          uni.showToast({ title: err, icon: 'none' })
+          return
+        }
+        void enqueueAndUploadTempFile(file.path, file.name, file.size)
+      })
+    },
+  })
+  // #endif
+
+  // #ifndef MP-WEIXIN
+  uni.chooseFile({
+    count: remaining,
+    extension: ['.pdf', '.jpg', '.jpeg', '.png'],
+    success(res) {
+      const rawFiles = Array.isArray(res.tempFiles) ? res.tempFiles : [res.tempFiles]
+      const rawPaths = Array.isArray(res.tempFilePaths) ? res.tempFilePaths : [res.tempFilePaths]
+      rawFiles.forEach((fileItem, idx) => {
+        let filePath = rawPaths[idx] || ''
+        let fileName = `document_${Date.now()}.pdf`
+        let fileSize = 0
+        if (fileItem && typeof fileItem === 'object') {
+          if ('path' in fileItem && typeof fileItem.path === 'string') {
+            filePath = fileItem.path
+          }
+          if ('name' in fileItem && typeof fileItem.name === 'string') {
+            fileName = fileItem.name
+          } else if (filePath) {
+            fileName = filePath.split(/[\\/]/).pop() || fileName
+          }
+          if ('size' in fileItem && typeof fileItem.size === 'number') {
+            fileSize = fileItem.size
+          }
+        }
+        if (!filePath) return
+        const err = validateCandidateFile(fileName, fileSize, false)
+        if (err) {
+          uni.showToast({ title: err, icon: 'none' })
+          return
+        }
+        void enqueueAndUploadTempFile(filePath, fileName, fileSize)
+      })
+    },
+  })
+  // #endif
+}
+
+function openLibraryPicker(): void {
+  showUploadMenu.value = false
+  showLibraryPicker.value = true
+}
+
+function handleLibraryConfirm(docs: HealthDocVO[]): void {
+  showLibraryPicker.value = false
+  const uploadItems = pendingAttachments.value.filter((item) => item.kind === 'UPLOAD_FILE')
+  const docItems: PendingConsultAttachment[] = docs.map((doc) => ({
+    localId: localSeq++,
+    kind: 'LIBRARY_DOC',
+    title: doc.title,
+    status: 'done',
+    errorMsg: '',
+    libraryDoc: doc,
+  }))
+  pendingAttachments.value = [...uploadItems, ...docItems].slice(0, MAX_ATTACHMENTS)
+  if (docItems.length > 0 && !questionText.value.trim()) {
+    questionText.value = '请结合我选择的病历或检查报告帮我梳理健康参考要点'
+  }
+}
+
+async function removePendingAttachment(localId: number): Promise<void> {
+  const target = pendingAttachments.value.find((item) => item.localId === localId)
+  pendingAttachments.value = pendingAttachments.value.filter((item) => item.localId !== localId)
+  if (target?.kind === 'UPLOAD_FILE' && target.status === 'done' && target.uploadedFile) {
+    try {
+      await deleteConsultTempFile(target.uploadedFile.fileId)
+    } catch {
+      // 忽略清理失败
+    }
+  }
+}
+
+async function handleSend(): Promise<void> {
+  await submitQuestion(questionText.value, sessionMode.value)
+}
+
+async function submitQuestion(rawQuestion: string, modeOverride?: ConsultSessionType): Promise<void> {
+  if (sending.value) return
+  if (hasUploadingAttachment.value) {
+    uni.showToast({ title: '附件正在上传中，请稍候', icon: 'none' })
+    return
+  }
+  if (hasErrorAttachment.value) {
+    uni.showToast({ title: '请先重试或移除上传失败的附件', icon: 'none' })
+    return
+  }
+
+  const trimmed = rawQuestion.trim()
+  const hasAttachments = pendingAttachments.value.length > 0
+  if (!trimmed && !hasAttachments) {
     uni.showToast({ title: '请先输入您的健康问题', icon: 'none' })
     return
   }
-  uni.showToast({
-    title: '多轮 AI 健康问答引擎将在 Phase 1.4 接入，当前为首页视觉壳演示',
-    icon: 'none',
-    duration: 2500,
-  })
+
+  const finalQuestion = trimmed || '请结合我附加的病历或检查资料提供健康参考分析'
+  const docIds = [...selectedLibraryDocIds.value]
+  const fileIds = [...readyFileIds.value]
+  const currentMode: ConsultSessionType =
+    modeOverride ?? (docIds.length + fileIds.length > 0 && sessionMode.value === 'GENERAL_QA' ? 'RECORD_ANALYSIS' : sessionMode.value)
+
+  const messageAttachments: ConsultAttachmentVO[] = pendingAttachments.value.map((item) => ({
+    attachType: item.kind,
+    docId: item.libraryDoc?.id ?? null,
+    fileId: item.uploadedFile?.fileId ?? null,
+    title: item.title,
+  }))
+
+  // 立即消费本地输入与附件栏，向消息流追加用户提问 + AI 思考占位气泡
+  showUploadMenu.value = false
+  questionText.value = ''
+  pendingAttachments.value = []
+
+  const userMsgId = -localSeq++
+  const aiMsgId = -localSeq++
+  const nowStr = new Date().toISOString().replace('T', ' ').slice(0, 19)
+
+  messages.value.push(
+    {
+      id: userMsgId,
+      sessionId: activeSessionId.value ?? 0,
+      role: 'USER',
+      content: finalQuestion,
+      attachments: messageAttachments,
+      summaryCard: null,
+      disclaimer: '',
+      status: 'SUCCESS',
+      createdAt: nowStr,
+    },
+    {
+      id: aiMsgId,
+      sessionId: activeSessionId.value ?? 0,
+      role: 'ASSISTANT',
+      content: '正在结合您提供的信息整理健康参考内容，请稍候...',
+      attachments: [],
+      summaryCard: null,
+      disclaimer: '',
+      status: 'PENDING',
+      createdAt: nowStr,
+    },
+  )
+
+  retryPayloadMap.value[aiMsgId] = {
+    userMsgId,
+    aiMsgId,
+    sessionId: activeSessionId.value,
+    sessionType: currentMode,
+    question: finalQuestion,
+    attachedDocIds: docIds,
+    attachedFileIds: fileIds,
+  }
+
+  scrollToBottom()
+  await executeAsk(aiMsgId)
+}
+
+async function executeAsk(aiMsgId: number): Promise<void> {
+  const payload = retryPayloadMap.value[aiMsgId]
+  if (!payload || sending.value) return
+
+  const aiTarget = messages.value.find((m) => m.id === aiMsgId)
+  if (aiTarget) {
+    aiTarget.status = 'PENDING'
+    aiTarget.content = '正在结合您提供的信息整理健康参考内容，请稍候...'
+  }
+
+  sending.value = true
+  try {
+    const reply = await askConsult({
+      sessionId: payload.sessionId ?? activeSessionId.value,
+      sessionType: payload.sessionType,
+      question: payload.question,
+      attachedDocIds: payload.attachedDocIds,
+      attachedFileIds: payload.attachedFileIds,
+    })
+
+    activeSessionId.value = reply.sessionId
+    sessionMode.value = reply.sessionType
+
+    const userTarget = messages.value.find((m) => m.id === payload.userMsgId)
+    if (userTarget) {
+      userTarget.id = reply.userMessageId
+      userTarget.sessionId = reply.sessionId
+    }
+
+    const replyTarget = messages.value.find((m) => m.id === aiMsgId)
+    if (replyTarget) {
+      replyTarget.id = reply.messageId
+      replyTarget.sessionId = reply.sessionId
+      replyTarget.content = reply.answerText
+      replyTarget.summaryCard = reply.summaryCard
+      replyTarget.disclaimer = reply.disclaimer
+      replyTarget.status = 'SUCCESS'
+      replyTarget.createdAt = reply.createdAt
+    }
+
+    delete retryPayloadMap.value[aiMsgId]
+    scrollToBottom()
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '网络异常或服务超时，请点击重试'
+    const isTimeout = msg.includes('timeout') || msg.includes('超时')
+    if (aiTarget) {
+      aiTarget.status = isTimeout ? 'TIMEOUT' : 'FAILED'
+      aiTarget.content = isTimeout
+        ? 'AI 思考响应超时，未生成健康参考内容，请点击下方重试。'
+        : `暂时无法获取健康参考（${msg}），请检查网络后重试。`
+    }
+    scrollToBottom()
+  } finally {
+    sending.value = false
+  }
 }
 </script>
 
 <template>
-  <view class="page-shell chat-shell">
+  <view class="page-shell chat-shell" @click="showUploadMenu = false">
     <!-- 顶部问一问导航栏 -->
     <AppNavBar title="问一问">
       <template #left>
         <button
           class="btn-reset nav-grid-btn"
           aria-label="打开健康数据与历史记录"
-          @click="handleDrawerTip"
+          @click.stop="showSessionDrawer = true"
         >
           <image class="nav-grid-img" :src="ICON_NAV_GRID" mode="aspectFit" />
         </button>
       </template>
       <template #right>
-        <button class="btn-reset nav-mine-btn" @click="goMine">
-          <text>我的</text>
-          <view v-if="appStore.hasUnreadWarning" class="nav-mine-dot" />
-        </button>
+        <view class="nav-right-group">
+          <button
+            v-if="isConversationView"
+            class="btn-reset nav-new-btn"
+            aria-label="开启新对话"
+            @click="resetToNewChat"
+          >
+            <image class="nav-new-img" :src="ICON_NEW_CHAT" mode="aspectFit" />
+          </button>
+          <button class="btn-reset nav-mine-btn" @click="goMine">
+            <text>我的</text>
+            <view v-if="appStore.hasUnreadWarning" class="nav-mine-dot" />
+          </button>
+        </view>
       </template>
     </AppNavBar>
 
-    <!-- 淡黄色血压预警横幅 -->
+    <!-- 淡黄色血压预警横幅（仅当存在有效预警数据时展示） -->
     <view v-if="homeData?.warningText" class="warning-banner" @click="handleWarningBanner">
       <text class="warning-banner-text">{{ homeData.warningText }}</text>
       <image class="warning-banner-arrow" :src="ICON_ARROW_RIGHT_ORANGE" mode="aspectFit" />
     </view>
 
     <!-- 主内容滚动区 -->
-    <scroll-view scroll-y class="chat-scroll">
+    <scroll-view scroll-y class="chat-scroll" :scroll-into-view="scrollTargetId" scroll-with-animation>
       <PageState v-if="loading" status="loading" message="正在准备健康参考内容..." />
       <PageState
         v-else-if="loadError"
@@ -125,7 +654,7 @@ function handleSend(): void {
         @retry="fetchHomeData"
       />
       <template v-else-if="homeData">
-        <!-- 每日药物小常识卡片 -->
+        <!-- 每日药物小常识卡片（1:1 原型样式） -->
         <view class="tip-card">
           <view class="tip-card-header">
             <image class="tip-bulb-img" :src="ICON_BULB_YELLOW" mode="aspectFit" />
@@ -135,53 +664,206 @@ function handleSend(): void {
           <view class="tip-card-desc">{{ homeData.dailyTip.content }}</view>
         </view>
 
-        <!-- 你可以这样问引导区 -->
-        <view class="suggest-section">
-          <view class="suggest-title">你可以这样问</view>
-          <view class="suggest-list">
-            <button
-              v-for="prompt in homeData.quickPrompts"
-              :key="prompt"
-              class="btn-reset suggest-pill"
-              @click="handlePromptClick(prompt)"
-            >
-              {{ prompt }}
-            </button>
+        <!-- 首页欢迎态：你可以这样问 + 免责声明条 -->
+        <template v-if="!isConversationView">
+          <view v-if="homeData.quickPrompts.length > 0" class="suggest-section">
+            <view class="suggest-title">你可以这样问</view>
+            <view class="suggest-list">
+              <button
+                v-for="prompt in homeData.quickPrompts"
+                :key="prompt"
+                class="btn-reset suggest-pill"
+                @click="handlePromptClick(prompt)"
+              >
+                {{ prompt }}
+              </button>
+            </view>
           </view>
-        </view>
 
-        <!-- 医疗安全免责声明条 -->
-        <DisclaimerBar />
+          <DisclaimerBar />
+        </template>
+
+        <!-- 多轮对话流态（原型 State 14） -->
+        <view v-else class="chat-messages">
+          <PageState v-if="loadingMessages" status="loading" message="正在加载历史对话..." />
+
+          <!-- 症状分析引导气泡（点击症状分析进入或对话为空时展示） -->
+          <view v-if="showSymptomIntro" class="msg-row">
+            <view class="ai-avatar">AI</view>
+            <view class="ai-bubble">
+              <view>
+                您好！我是您的 AI 健康助手。请描述您的不适症状、持续时间或体温变化，我会结合健康科普与您授权的资料为您提供参考建议。
+              </view>
+              <view class="symptom-tags">
+                <button
+                  v-for="tag in COMMON_SYMPTOM_TAGS"
+                  :key="tag"
+                  class="btn-reset symptom-tag"
+                  @click="handleSymptomTagClick(tag)"
+                >
+                  {{ tag }}
+                </button>
+              </view>
+            </view>
+          </view>
+
+          <!-- 按角色与时间顺序展示完整消息 -->
+          <template v-for="msg in messages" :key="msg.id">
+            <!-- 用户提问消息 -->
+            <view v-if="msg.role === 'USER'" class="msg-row user">
+              <view class="user-msg-col">
+                <view v-if="msg.attachments.length > 0" class="msg-attach-list">
+                  <view
+                    v-for="(att, idx) in msg.attachments"
+                    :key="`${msg.id}-att-${idx}`"
+                    class="msg-attach-chip"
+                  >
+                    <image class="msg-attach-icon" :src="ICON_DOC_FILE" mode="aspectFit" />
+                    <text class="msg-attach-text">{{ att.title }}</text>
+                  </view>
+                </view>
+                <view class="user-bubble">{{ msg.content }}</view>
+              </view>
+            </view>
+
+            <!-- AI 回复消息 -->
+            <view v-else class="msg-row">
+              <view class="ai-avatar">AI</view>
+              <view class="ai-msg-col">
+                <!-- 思考中占位 -->
+                <view v-if="msg.status === 'PENDING'" class="ai-bubble thinking-bubble">
+                  <view class="thinking-dots">
+                    <view class="dot" />
+                    <view class="dot" />
+                    <view class="dot" />
+                  </view>
+                  <text>{{ msg.content }}</text>
+                </view>
+
+                <!-- 失败或超时重试态 -->
+                <view
+                  v-else-if="msg.status === 'FAILED' || msg.status === 'TIMEOUT'"
+                  class="ai-bubble error-bubble"
+                >
+                  <text class="error-bubble-text">{{ msg.content }}</text>
+                  <button
+                    v-if="retryPayloadMap[msg.id]"
+                    class="btn-reset retry-msg-btn"
+                    @click="executeAsk(msg.id)"
+                  >
+                    重新发送
+                  </button>
+                </view>
+
+                <!-- 成功答复 + 结构化健康参考分析卡片 -->
+                <template v-else>
+                  <view class="ai-bubble">{{ msg.content }}</view>
+                  <ConsultSummaryCard
+                    v-if="msg.summaryCard"
+                    :card="msg.summaryCard"
+                    :disclaimer="msg.disclaimer"
+                    @action="handleSummaryAction"
+                  />
+                </template>
+              </view>
+            </view>
+          </template>
+        </view>
       </template>
+
+      <view id="chatBottomAnchor" class="chat-bottom-anchor" />
     </scroll-view>
 
-    <!-- 底部操作区：快捷胶囊按钮 + 白色输入卡片 -->
-    <view class="chat-composer-wrap">
+    <!-- 底部操作区：上传菜单浮层 + 快捷胶囊 + 附件确认栏 + 输入卡片 -->
+    <view class="chat-composer-wrap" @click.stop>
+      <!-- State 12：左下角上传菜单浮层 -->
+      <view v-if="showUploadMenu" class="upload-menu-popover">
+        <button class="btn-reset upload-menu-item" @click="handleChooseImages(['album'])">
+          <image class="upload-menu-icon" :src="ICON_MENU_PHOTO" mode="aspectFit" />
+          <text>照片</text>
+        </button>
+        <button class="btn-reset upload-menu-item" @click="handleChooseImages(['camera'])">
+          <image class="upload-menu-icon" :src="ICON_MENU_CAMERA" mode="aspectFit" />
+          <text>拍照</text>
+        </button>
+        <button class="btn-reset upload-menu-item" @click="handleChooseDocument">
+          <image class="upload-menu-icon" :src="ICON_MENU_FILE" mode="aspectFit" />
+          <text>本机文件</text>
+        </button>
+        <button class="btn-reset upload-menu-item" @click="openLibraryPicker">
+          <image class="upload-menu-icon" :src="ICON_MENU_LIBRARY" mode="aspectFit" />
+          <text>资料库</text>
+        </button>
+      </view>
+
+      <!-- 快捷胶囊按钮行 -->
       <view class="quick-pills-row">
         <button
           class="btn-reset quick-pill-btn"
-          :class="{ active: activeQuickPill === 'symptom' }"
+          :class="{ active: sessionMode === 'SYMPTOM_ANALYSIS' }"
           @click="handleQuickPill('symptom')"
         >
           症状分析
         </button>
         <button
           class="btn-reset quick-pill-btn"
-          :class="{ active: activeQuickPill === 'record' }"
+          :class="{ active: sessionMode === 'RECORD_ANALYSIS' }"
           @click="handleQuickPill('record')"
         >
           病历分析
         </button>
       </view>
 
+      <!-- 输入卡片 -->
       <view class="composer-card">
+        <!-- 分析前透明展示参考资料范围 -->
+        <view class="scope-bar" @click="goProfileAuth">
+          <text class="scope-text">{{ referenceScopeText }}</text>
+          <text class="scope-action">去设置</text>
+        </view>
+
+        <!-- State 13：待发送附件栏（支持上传中、成功、失败重试与移除） -->
+        <view v-if="pendingAttachments.length > 0" class="composer-attachments">
+          <view
+            v-for="att in pendingAttachments"
+            :key="att.localId"
+            class="attachment-chip"
+            :class="{ error: att.status === 'error' }"
+          >
+            <image class="attachment-doc-icon" :src="ICON_DOC_FILE" mode="aspectFit" />
+            <text class="attachment-name">{{ att.title }}</text>
+            <text v-if="att.status === 'uploading'" class="attachment-status uploading">上传中</text>
+            <text v-else-if="att.status === 'done'" class="attachment-status done">已就绪</text>
+            <button
+              v-else
+              class="btn-reset attachment-retry-btn"
+              @click="runTempFileUpload(att.localId)"
+            >
+              重试
+            </button>
+            <button
+              class="btn-reset attachment-del-btn"
+              aria-label="移除附件"
+              @click="removePendingAttachment(att.localId)"
+            >
+              <image class="attachment-del-img" :src="ICON_TRASH_GRAY" mode="aspectFit" />
+            </button>
+          </view>
+        </view>
+
+        <!-- 输入主行 -->
         <view class="composer-input-row">
           <button
             class="btn-reset plus-toggle-btn"
+            :class="{ open: showUploadMenu }"
             aria-label="展开上传选项"
-            @click="handleAttachmentTip"
+            @click="toggleUploadMenu"
           >
-            <image class="plus-img" :src="ICON_PLUS_BLUE" mode="aspectFit" />
+            <image
+              class="plus-img"
+              :src="showUploadMenu ? ICON_CLOSE_DARK : ICON_PLUS_BLUE"
+              mode="aspectFit"
+            />
           </button>
 
           <view class="composer-input-box">
@@ -205,7 +887,7 @@ function handleSend(): void {
               <image class="mic-img" :src="ICON_MIC" mode="aspectFit" />
             </button>
             <button
-              v-if="questionText.trim().length > 0"
+              v-if="canSend"
               class="btn-reset send-btn"
               aria-label="发送消息"
               @click="handleSend"
@@ -217,11 +899,30 @@ function handleSend(): void {
       </view>
       <view class="safe-bottom-spacer" />
     </view>
+
+    <!-- 左侧历史会话与实时数据抽屉 -->
+    <ConsultSessionDrawer
+      :visible="showSessionDrawer"
+      :active-session-id="activeSessionId"
+      @close="showSessionDrawer = false"
+      @new-chat="resetToNewChat"
+      @select-session="loadHistorySession"
+      @deleted-session="handleSessionDeleted"
+    />
+
+    <!-- 健康资料库选择器 -->
+    <ConsultLibraryPicker
+      :visible="showLibraryPicker"
+      :selected-doc-ids="selectedLibraryDocIds"
+      :max-total="MAX_ATTACHMENTS"
+      :current-other-count="pendingAttachments.filter((i) => i.kind === 'UPLOAD_FILE').length"
+      @close="showLibraryPicker = false"
+      @confirm="handleLibraryConfirm"
+    />
   </view>
 </template>
 
 <style lang="scss" scoped>
-/* 1:1 复刻 static/css/ai-health.css */
 .chat-shell {
   height: 100vh;
   background-color: var(--bg-page);
@@ -242,6 +943,25 @@ function handleSend(): void {
   height: 20px;
 }
 
+.nav-right-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nav-new-btn {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.nav-new-img {
+  width: 18px;
+  height: 18px;
+}
+
 .nav-mine-btn {
   position: relative;
   font-size: 16px;
@@ -260,7 +980,6 @@ function handleSend(): void {
   background-color: #FF7D00;
 }
 
-/* 顶部淡黄色血压预警横幅 */
 .warning-banner {
   flex: none;
   height: 38px;
@@ -288,11 +1007,11 @@ function handleSend(): void {
   height: 14px;
 }
 
-/* 主滚动区 */
 .chat-scroll {
   flex: 1;
   min-height: 0;
   padding: 14px 16px 16px;
+  box-sizing: border-box;
 }
 
 /* 每日药物小常识卡片 */
@@ -301,7 +1020,7 @@ function handleSend(): void {
   border-radius: 12px;
   padding: 16px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.025);
-  margin-bottom: 22px;
+  margin-bottom: 18px;
 }
 
 .tip-card-header {
@@ -319,7 +1038,6 @@ function handleSend(): void {
 .tip-card-label {
   font-size: 15px;
   color: #C96A00;
-  font-weight: 400;
 }
 
 .tip-card-title {
@@ -368,11 +1086,235 @@ function handleSend(): void {
   text-align: left;
 }
 
-/* 底部输入与快捷胶囊区 */
+/* 多轮对话流 */
+.chat-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 12px;
+}
+
+.msg-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.msg-row.user {
+  justify-content: flex-end;
+}
+
+.ai-avatar {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background-color: #C9CDD4;
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 2px;
+}
+
+.ai-msg-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ai-bubble {
+  background-color: #FFFFFF;
+  border-radius: 12px;
+  padding: 13px 15px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text-1);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.025);
+  word-break: break-word;
+}
+
+.thinking-bubble {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #4E5969;
+}
+
+.thinking-dots {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: #165DFF;
+  animation: dotPulse 1.2s infinite ease-in-out;
+}
+
+.dot:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.dot:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes dotPulse {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+.error-bubble {
+  border: 1px solid #FFCCC7;
+  background-color: #FFF2F0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.error-bubble-text {
+  font-size: 13.5px;
+  color: #CF1322;
+}
+
+.retry-msg-btn {
+  padding: 5px 12px;
+  border-radius: 999px;
+  background-color: #165DFF;
+  color: #FFFFFF;
+  font-size: 12.5px;
+}
+
+.user-msg-col {
+  max-width: 82%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.msg-attach-list {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.msg-attach-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background-color: #FFFFFF;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+}
+
+.msg-attach-icon {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+.msg-attach-text {
+  font-size: 12px;
+  color: #4E5969;
+  max-width: 180px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.user-bubble {
+  background-color: #165DFF;
+  color: #FFFFFF;
+  border-radius: 12px;
+  padding: 11px 16px;
+  font-size: 14px;
+  line-height: 1.5;
+  box-shadow: 0 2px 8px rgba(22, 93, 255, 0.18);
+  word-break: break-word;
+}
+
+.symptom-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.symptom-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background-color: #DDF7E3;
+  color: #00A83C;
+  font-size: 13px;
+}
+
+.chat-bottom-anchor {
+  height: 8px;
+}
+
+/* 底部输入与浮层区 */
 .chat-composer-wrap {
   flex: none;
+  position: relative;
   padding: 4px 16px 0;
   background-color: var(--bg-page);
+  z-index: 25;
+}
+
+.upload-menu-popover {
+  position: absolute;
+  left: 16px;
+  bottom: 100%;
+  margin-bottom: -36px;
+  width: 124px;
+  background-color: #FFFFFF;
+  border-radius: 10px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12);
+  padding: 2px 0;
+  display: flex;
+  flex-direction: column;
+  z-index: 35;
+}
+
+.upload-menu-item {
+  height: 44px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--text-1);
+}
+
+.upload-menu-item + .upload-menu-item {
+  border-top: 1px solid #F2F3F5;
+}
+
+.upload-menu-icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
 }
 
 .quick-pills-row {
@@ -402,8 +1344,103 @@ function handleSend(): void {
 .composer-card {
   background-color: #FFFFFF;
   border-radius: 14px;
-  padding: 10px 12px;
+  padding: 8px 12px 10px;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.035);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.scope-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background-color: #F7F8FA;
+}
+
+.scope-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  color: #4E5969;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scope-action {
+  flex: none;
+  font-size: 11.5px;
+  color: #165DFF;
+}
+
+.composer-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 8px 5px 10px;
+  background-color: #F2F3F5;
+  border-radius: 8px;
+}
+
+.attachment-chip.error {
+  background-color: #FFF2F0;
+}
+
+.attachment-doc-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.attachment-name {
+  max-width: 140px;
+  font-size: 12.5px;
+  color: var(--text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.attachment-status {
+  font-size: 11px;
+  flex: none;
+}
+
+.attachment-status.uploading {
+  color: #165DFF;
+}
+
+.attachment-status.done {
+  color: #00B42A;
+}
+
+.attachment-retry-btn {
+  font-size: 11.5px;
+  color: #F53F3F;
+  padding: 0 4px;
+}
+
+.attachment-del-btn {
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.attachment-del-img {
+  width: 14px;
+  height: 14px;
 }
 
 .composer-input-row {
@@ -422,6 +1459,10 @@ function handleSend(): void {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+.plus-toggle-btn.open {
+  background-color: #7AA8FF;
 }
 
 .plus-img {

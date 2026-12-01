@@ -36,6 +36,10 @@ admin/
         └── business/              # 医疗健康管理页（每域含 index.vue + components/*-form-modal.vue）
 ```
 
+### 上下文按需阅读提示
+- 当前目录尚未初始化精简后的 SmartAdmin 脚手架，待落地后在此维护“现有核心入口速查索引”。
+- 后续修改单个管理模块时，直接定位 `src/api/business/<domain>-api.ts`、`src/views/business/<domain>/` 与 `src/constants/business/` 对应文件，不扫描 `node_modules/`、`dist/` 或无关系统菜单代码。
+
 ---
 
 ## 3. 后端适配与安全通信铁律

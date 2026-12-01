@@ -151,3 +151,63 @@ export const ICON_UPLOAD_FOLDER = toSvgDataUri(
 export const ICON_UPLOAD_PLUS_GRAY = toSvgDataUri(
   `<svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M14 4v20M4 14h20" stroke="#86909C" stroke-width="1.6" stroke-linecap="round"/></svg>`,
 )
+
+/** 问一问：展开菜单后的深色叉号 */
+export const ICON_CLOSE_DARK = toSvgDataUri(
+  `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3 3l8 8M11 3l-8 8" stroke="#1D2129" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+)
+
+/** 问一问上传菜单：照片 */
+export const ICON_MENU_PHOTO = toSvgDataUri(
+  `<svg width="18" height="18" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="2.5" y="3.5" width="15" height="13" rx="2" stroke="#4E5969" stroke-width="1.5"/><circle cx="7" cy="8" r="1.4" fill="#4E5969"/><path d="M3.5 14l4-4 3 2.5 2.5-2 3.5 3.5" stroke="#4E5969" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+)
+
+/** 问一问上传菜单：拍照 */
+export const ICON_MENU_CAMERA = toSvgDataUri(
+  `<svg width="18" height="18" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h2l1.2-1.5h3.6L13 5.5h2A1.5 1.5 0 0 1 16.5 7v7.5A1.5 1.5 0 0 1 15 16H5a1.5 1.5 0 0 1-1.5-1.5V7Z" stroke="#4E5969" stroke-width="1.5"/><circle cx="10" cy="10.8" r="2.6" stroke="#4E5969" stroke-width="1.5"/></svg>`,
+)
+
+/** 问一问上传菜单：本机文件 */
+export const ICON_MENU_FILE = toSvgDataUri(
+  `<svg width="18" height="18" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3 5.5A1.5 1.5 0 0 1 4.5 4h3.4l1.5 1.8h6.1A1.5 1.5 0 0 1 17 7.3v7.2a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5V5.5Z" stroke="#4E5969" stroke-width="1.5"/></svg>`,
+)
+
+/** 问一问上传菜单：资料库 */
+export const ICON_MENU_LIBRARY = toSvgDataUri(
+  `<svg width="18" height="18" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M4 4.5v11M8 5.5h8M8 10h8M8 14.5h5.5" stroke="#4E5969" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+)
+
+/** 问一问参考卡片：记录板图标 */
+export const ICON_CLIPBOARD_REF = toSvgDataUri(
+  `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="3" y="2.5" width="10" height="11.5" rx="1.5" fill="#86909C"/><rect x="5.5" y="1.5" width="5" height="2" rx="0.8" fill="#4E5969"/><path d="M5.5 8.2l1.8 1.8L10.8 6.5" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+)
+
+/** 问一问建议措施：橙色灯泡 */
+export const ICON_ADVICE_BULB_ORANGE = toSvgDataUri(
+  `<svg width="16" height="16" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M10 2a5.5 5.5 0 0 0-3.2 10c.5.4.8 1 .9 1.6h4.6c.1-.6.4-1.2.9-1.6A5.5 5.5 0 0 0 10 2Z" fill="#D25F00"/><path d="M8.2 15.5h3.6M8.8 17.6h2.4" stroke="#D25F00" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+)
+
+/** 问一问建议措施：橙色对勾 */
+export const ICON_ADVICE_CHECK_ORANGE = toSvgDataUri(
+  `<svg width="13" height="13" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M2.5 7.5l3 3 6-6.5" stroke="#C96A00" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+)
+
+/** 问一问服务入口：附近医院白色图标 */
+export const ICON_HOSPITAL_WHITE = toSvgDataUri(
+  `<svg width="18" height="18" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M4 17V5.5A1.5 1.5 0 0 1 5.5 4h9A1.5 1.5 0 0 1 16 5.5V17" fill="#FFFFFF"/><path d="M8 17v-3.5h4V17" fill="#165DFF"/><path d="M10 6.5v4M8 8.5h4" stroke="#165DFF" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+)
+
+/** 问一问服务入口：专家咨询白色图标 */
+export const ICON_EXPERT_WHITE = toSvgDataUri(
+  `<svg width="18" height="18" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M4.5 11.5V10a5.5 5.5 0 0 1 11 0v1.5" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"/><rect x="3.5" y="10.5" width="3" height="4.5" rx="1.2" fill="#FFFFFF"/><rect x="13.5" y="10.5" width="3" height="4.5" rx="1.2" fill="#FFFFFF"/></svg>`,
+)
+
+/** 通用垃圾桶删除图标 */
+export const ICON_TRASH_GRAY = toSvgDataUri(
+  `<svg width="16" height="16" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3.5 5h11M7 5V3.5h4V5M5 5l.8 10h6.4L13 5" stroke="#4E5969" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.8 8v4M10.2 8v4" stroke="#4E5969" stroke-width="1.4" stroke-linecap="round"/></svg>`,
+)
+
+/** 问一问：新建对话图标 */
+export const ICON_NEW_CHAT = toSvgDataUri(
+  `<svg width="18" height="18" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M10 3.5H5.5A2 2 0 0 0 3.5 5.5v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V10" stroke="#165DFF" stroke-width="1.6" stroke-linecap="round"/><path d="M13.5 2.8a1.6 1.6 0 0 1 2.3 2.3l-5.5 5.5-2.8.5.5-2.8 5.5-5.5Z" stroke="#165DFF" stroke-width="1.5" stroke-linejoin="round"/></svg>`,
+)

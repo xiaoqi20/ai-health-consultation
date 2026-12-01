@@ -47,6 +47,7 @@ import org.springframework.web.multipart.MultipartFile;
 public class HealthLibraryServiceImpl implements HealthLibraryService {
 
     private static final String BIZ_TYPE_HEALTH_DOC = "HEALTH_DOC";
+    private static final String BIZ_TYPE_CONSULT_TEMP = "CONSULT_TEMP";
     private static final String OCR_STATUS_NONE = "NONE";
     private static final String OCR_DISCLAIMER = "以上文本仅用于个人资料辅助检索，不构成医生面诊、诊断或处方结论。";
     private static final LocalDate MIN_VISIT_DATE = LocalDate.of(1900, 1, 1);
@@ -80,11 +81,35 @@ public class HealthLibraryServiceImpl implements HealthLibraryService {
     public HealthFileVO uploadFile(Long currentUserId, MultipartFile file, String originalName) {
         LocalFileStorageService.StoredFileMeta stored =
                 localFileStorageService.storeLibraryFile(currentUserId, file, originalName);
+        return saveStoredFileEntity(currentUserId, BIZ_TYPE_HEALTH_DOC, stored);
+    }
 
+    /**
+     * 上传 AI 问诊临时附件（PDF / JPG / PNG，最大 10MB）
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @param file          上传文件流
+     * @param originalName  可选原始文件名
+     * @return 附件信息视图
+     * @author xiaoqi
+     * @date 2026-12-01
+     */
+    @Override
+    public HealthFileVO uploadConsultTempFile(Long currentUserId, MultipartFile file, String originalName) {
+        LocalFileStorageService.StoredFileMeta stored =
+                localFileStorageService.storeConsultTempFile(currentUserId, file, originalName);
+        return saveStoredFileEntity(currentUserId, BIZ_TYPE_CONSULT_TEMP, stored);
+    }
+
+    private HealthFileVO saveStoredFileEntity(
+            Long currentUserId,
+            String bizType,
+            LocalFileStorageService.StoredFileMeta stored
+    ) {
         HealthFile entity = new HealthFile();
         entity.setUserId(currentUserId);
         entity.setDocId(null);
-        entity.setBizType(BIZ_TYPE_HEALTH_DOC);
+        entity.setBizType(bizType);
         entity.setBizId(null);
         entity.setOriginalName(stored.originalName());
         entity.setStorageKey(stored.storageKey());
@@ -390,6 +415,133 @@ public class HealthLibraryServiceImpl implements HealthLibraryService {
                         countMap.getOrDefault(type.getCode(), 0L)
                 ))
                 .toList();
+    }
+
+    /**
+     * 删除未关联提问消息的 AI 问诊临时附件（校验本人归属权并清理磁盘文件）
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @param fileId        附件 ID
+     * @author xiaoqi
+     * @date 2026-12-01
+     */
+    @Override
+    public void deleteConsultTempFile(Long currentUserId, Long fileId) {
+        HealthFile file = healthFileMapper.selectById(fileId);
+        if (file == null) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "临时附件不存在或已被清理");
+        }
+        if (!Objects.equals(file.getUserId(), currentUserId)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "无权删除他人上传的附件");
+        }
+        if (!BIZ_TYPE_CONSULT_TEMP.equals(file.getBizType())) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "该附件不属于问诊临时附件");
+        }
+        if (file.getBizId() != null) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "已发送的问诊附件不可删除");
+        }
+
+        healthFileMapper.deleteById(file.getId());
+        localFileStorageService.deleteQuietly(file.getStorageKey());
+    }
+
+    /**
+     * 按 ID 列表批量校验并读取当前用户拥有的健康资料列表
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @param docIds        资料 ID 列表
+     * @return 校验通过且按入参顺序排列的资料列表
+     * @author xiaoqi
+     * @date 2026-12-01
+     */
+    @Override
+    public List<HealthDocVO> listOwnedDocsByIds(Long currentUserId, List<Long> docIds) {
+        if (docIds == null || docIds.isEmpty()) {
+            return List.of();
+        }
+        List<Long> uniqueIds = new ArrayList<>(new LinkedHashSet<>(docIds));
+        List<HealthDoc> docs = healthDocMapper.selectList(
+                new LambdaQueryWrapper<HealthDoc>().in(HealthDoc::getId, uniqueIds)
+        );
+        Map<Long, HealthDoc> docMap = docs.stream()
+                .collect(Collectors.toMap(HealthDoc::getId, Function.identity()));
+
+        List<HealthDocVO> result = new ArrayList<>(uniqueIds.size());
+        for (Long docId : uniqueIds) {
+            HealthDoc doc = docMap.get(docId);
+            if (doc == null) {
+                throw new BusinessException(ErrorCode.BAD_REQUEST, "所选健康资料不存在或已被删除");
+            }
+            if (!Objects.equals(doc.getUserId(), currentUserId)) {
+                throw new BusinessException(ErrorCode.FORBIDDEN, "无权引用他人的健康资料");
+            }
+            result.add(toDocVO(doc, Collections.emptyList()));
+        }
+        return result;
+    }
+
+    /**
+     * 按 ID 列表批量校验并读取当前用户拥有的 AI 问诊临时附件列表
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @param fileIds       附件 ID 列表
+     * @return 校验通过且按入参顺序排列的附件列表
+     * @author xiaoqi
+     * @date 2026-12-01
+     */
+    @Override
+    public List<HealthFileVO> listOwnedConsultFilesByIds(Long currentUserId, List<Long> fileIds) {
+        if (fileIds == null || fileIds.isEmpty()) {
+            return List.of();
+        }
+        List<Long> uniqueIds = new ArrayList<>(new LinkedHashSet<>(fileIds));
+        List<HealthFile> files = healthFileMapper.selectList(
+                new LambdaQueryWrapper<HealthFile>().in(HealthFile::getId, uniqueIds)
+        );
+        Map<Long, HealthFile> fileMap = files.stream()
+                .collect(Collectors.toMap(HealthFile::getId, Function.identity()));
+
+        List<HealthFileVO> result = new ArrayList<>(uniqueIds.size());
+        for (Long fileId : uniqueIds) {
+            HealthFile file = fileMap.get(fileId);
+            if (file == null) {
+                throw new BusinessException(ErrorCode.BAD_REQUEST, "所选问诊附件不存在或已被删除");
+            }
+            if (!Objects.equals(file.getUserId(), currentUserId)) {
+                throw new BusinessException(ErrorCode.FORBIDDEN, "无权引用他人上传的问诊附件");
+            }
+            if (!BIZ_TYPE_CONSULT_TEMP.equals(file.getBizType())) {
+                throw new BusinessException(ErrorCode.BAD_REQUEST, "附件类型不匹配，请重新上传");
+            }
+            result.add(toFileVO(file));
+        }
+        return result;
+    }
+
+    /**
+     * 将已用于提问的 AI 问诊临时附件标记为已关联指定消息
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @param fileIds       附件 ID 列表
+     * @param messageId     关联的用户提问消息 ID
+     * @author xiaoqi
+     * @date 2026-12-01
+     */
+    @Override
+    public void markConsultFilesBound(Long currentUserId, List<Long> fileIds, Long messageId) {
+        if (fileIds == null || fileIds.isEmpty() || messageId == null) {
+            return;
+        }
+        List<Long> uniqueIds = new ArrayList<>(new LinkedHashSet<>(fileIds));
+        healthFileMapper.update(
+                null,
+                new LambdaUpdateWrapper<HealthFile>()
+                        .eq(HealthFile::getUserId, currentUserId)
+                        .eq(HealthFile::getBizType, BIZ_TYPE_CONSULT_TEMP)
+                        .in(HealthFile::getId, uniqueIds)
+                        .isNull(HealthFile::getBizId)
+                        .set(HealthFile::getBizId, messageId)
+        );
     }
 
     private HealthDoc requireOwnedDoc(Long currentUserId, Long docId) {

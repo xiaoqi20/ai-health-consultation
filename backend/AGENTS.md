@@ -57,6 +57,22 @@
   2. **Entity 与 DTO/VO 严格隔离**：`Controller` 接收参数必须用 `DTO` 并加 `@Valid`（Jakarta Validation）；返回值必须封装为 `Result<VO>`，**严禁直接将 `@TableName` Entity 暴露给接口**。
   3. **Controller 保持薄层**：Controller 只做参数校验、读取当前登录用户 ID、调用 Service 和封装响应，严禁写业务逻辑或跨模块直调 Mapper。
 
+### 现有核心入口速查索引（按需定位，免全局扫描）
+
+> 修改单业务域接口时，只定位并读取目标 `module/<domain>/` 下相关类及必要公共基类，不扫描其他业务域与 `target/` 目录；新增业务域或核心基础设施后同步补充此表。
+
+| 类别 | 精确路径（相对于 `backend/`，Java 类位于 `src/main/java/com/aihealth/`） |
+|---|---|
+| 启动与配置 | `AiHealthApplication.java`、`src/main/resources/application.yml`、`config/{AppProperties,MyBatisPlusConfig,CorsConfig,OpenApiConfig,RestClientConfig}.java` |
+| 统一响应与异常 | `common/result/{Result,ErrorCode,PageVO}.java`、`common/exception/{BusinessException,GlobalExceptionHandler}.java` |
+| 安全与鉴权 | `security/{SecurityConfig,JwtTokenProvider,JwtAuthenticationFilter,SecurityUserContext,TokenBlacklistStore}.java` |
+| 文件与工具 | `module/library/service/LocalFileStorageService.java`、`common/oss/AliyunOssService.java`、`common/util/{PhoneMaskUtil,BeanCopyUtil,DateTimeUtil}.java` |
+| 业务域 `auth` | `module/auth/controller/{AppAuthController,AppUserController}.java`（含对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
+| 业务域 `profile` | `module/profile/controller/AppHealthProfileController.java`（含对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
+| 业务域 `library` | `module/library/controller/AppHealthLibraryController.java`（含对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
+| 业务域 `consult` | `module/consult/controller/AppConsultController.java`（含 `client/AiConsultGatewayClient.java` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
+| Flyway 迁移脚本 | `src/main/resources/db/migration/{V1__init_p0,V2__init_p1,V3__init_p2}.sql` |
+
 ---
 
 ## 3. Spring Security 7 + JWT 规范

@@ -39,6 +39,20 @@ miniapp/
 
 - **路由与配置生成（`uni-helper`）**：页面路径、导航栏标题与分包通过 `pages.config.ts` 及页面内 `<route lang="json5">` / `definePage` 声明，**严禁直接手改自动生成的 `src/pages.json`**。
 
+### 现有核心入口速查索引（按需定位，免全局扫描）
+
+> 修改单页时，优先只读目标 `.vue` 及其对应的 `src/api/<domain>.ts`、`src/types/<domain>.ts`，禁止扫描 `node_modules/`、`dist/` 或无关页面；新增业务页面/接口后同步更新此表。
+
+| 类别 | 精确路径（相对于 `miniapp/`） |
+|---|---|
+| 入口与配置 | `src/main.ts`、`src/App.vue`、`pages.config.ts`、`manifest.config.ts`、`vite.config.ts`（勿手改 `src/pages.json`） |
+| 网络与拦截器 | `src/utils/http.ts`、`src/interceptors/{index,request,route}.ts` |
+| 状态与样式 | `src/store/{index,user,app}.ts`、`src/styles/{theme,common}.scss`、`src/utils/icons.ts` |
+| 通用组件 | `src/components/{AppNavBar,DisclaimerBar,PageState,ConsultSummaryCard,ConsultLibraryPicker,ConsultSessionDrawer}.vue` |
+| 接口与类型 | `src/api/{auth,user,profile,library,consult}.ts`、`src/types/{common,auth,user,profile,library,consult}.ts` |
+| 主包页面 | `src/pages/{login,ai-chat,mine}/index.vue` |
+| 分包页面 | `src/pages-sub/profile/{index,basic,allergy,chronic,family}.vue`、`src/pages-sub/library/{index,create}.vue`、`src/pages-sub/settings/{index,about}.vue` |
+
 ---
 
 ## 3. 微信小程序跨端兼容性铁律（防踩坑）

@@ -1,10 +1,80 @@
-import type { ConsultHomeVO } from '@/types/consult'
-import { request } from '@/utils/http'
+import type { PageResult } from '@/types/common'
+import type {
+  ConsultAskRequest,
+  ConsultHomeVO,
+  ConsultMessageVO,
+  ConsultReplyVO,
+  ConsultSessionVO,
+} from '@/types/consult'
+import type { HealthFileVO } from '@/types/library'
+import { request, uploadFile } from '@/utils/http'
 
-/** 获取问一问首页推荐提问、预警摘要与每日药物小常识 */
+/** 获取问一问首页推荐提问、预警摘要、每日药物小常识与档案授权态 */
 export function getConsultHome(): Promise<ConsultHomeVO> {
   return request<ConsultHomeVO>({
     url: '/api/app/consult/home',
     method: 'GET',
+    hideErrorToast: true,
+  })
+}
+
+/** 上传问一问临时附件（PDF / JPG / PNG，最大 10MB） */
+export function uploadConsultFile(filePath: string, originalName?: string): Promise<HealthFileVO> {
+  return uploadFile<HealthFileVO>({
+    url: '/api/app/consult/files/upload',
+    filePath,
+    name: 'file',
+    formData: originalName ? { originalName } : undefined,
+    hideErrorToast: true,
+  })
+}
+
+/** 删除未发送的问一问临时附件 */
+export function deleteConsultTempFile(fileId: number): Promise<void> {
+  return request<void>({
+    url: `/api/app/consult/files/${fileId}`,
+    method: 'DELETE',
+    hideErrorToast: true,
+  })
+}
+
+/** 发起 AI 健康提问或症状/病历分析（同步返回） */
+export function askConsult(payload: ConsultAskRequest): Promise<ConsultReplyVO> {
+  return request<ConsultReplyVO, ConsultAskRequest>({
+    url: '/api/app/consult/ask',
+    method: 'POST',
+    data: payload,
+    hideErrorToast: true,
+  })
+}
+
+/** 分页获取历史问诊会话列表 */
+export function getConsultSessions(
+  pageNum = 1,
+  pageSize = 20,
+): Promise<PageResult<ConsultSessionVO>> {
+  return request<PageResult<ConsultSessionVO>, { pageNum: number; pageSize: number }>({
+    url: '/api/app/consult/sessions',
+    method: 'GET',
+    data: { pageNum, pageSize },
+    hideErrorToast: true,
+  })
+}
+
+/** 获取指定会话的历史消息明细 */
+export function getConsultMessages(sessionId: number): Promise<ConsultMessageVO[]> {
+  return request<ConsultMessageVO[]>({
+    url: `/api/app/consult/sessions/${sessionId}/messages`,
+    method: 'GET',
+    hideErrorToast: true,
+  })
+}
+
+/** 删除指定问诊会话 */
+export function deleteConsultSession(sessionId: number): Promise<void> {
+  return request<void>({
+    url: `/api/app/consult/sessions/${sessionId}`,
+    method: 'DELETE',
+    showLoading: true,
   })
 }

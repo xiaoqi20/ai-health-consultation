@@ -27,6 +27,9 @@ public class AppProperties {
     /** 本地文件存储相关配置（健康资料库附件等受鉴权保护文件） */
     private Storage storage = new Storage();
 
+    /** AI 服务内部网关与降级配置 */
+    private Ai ai = new Ai();
+
     /**
      * JWT 签名密钥和过期时间配置
      *
@@ -103,5 +106,28 @@ public class AppProperties {
         private String uploadDir = "uploads";
         /** 健康资料库单个附件最大字节数，默认 10MB */
         private long maxLibraryFileSizeBytes = 10485760L;
+    }
+
+    /**
+     * AI 服务内部调用与安全降级配置
+     *
+     * @author xiaoqi
+     * @date 2026-12-01
+     */
+    @Getter
+    @Setter
+    public static class Ai {
+        /** AI 服务内网地址，默认 http://127.0.0.1:8000 */
+        private String serviceUrl = "http://127.0.0.1:8000";
+        /** 内部鉴权令牌（X-Internal-Token） */
+        private String internalToken = "";
+        /** 模型提供模式：mock（本地合规模板）/ openai / remote */
+        private String provider = "mock";
+        /** 连接超时时间（毫秒） */
+        private int connectTimeoutMs = 5000;
+        /** 读取超时时间（毫秒） */
+        private int readTimeoutMs = 30000;
+        /** 远程 AI 服务不可达时是否允许降级返回安全参考内容 */
+        private boolean fallbackEnabled = true;
     }
 }
