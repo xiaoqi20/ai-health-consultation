@@ -1,5 +1,14 @@
-import type { LoginResponse, SendSmsRequest, SendSmsResponse, SmsLoginRequest } from '@/types/auth'
+import type { AgreementInfoVO, LoginResponse, SendSmsRequest, SendSmsResponse, SmsLoginRequest } from '@/types/auth'
 import { request } from '@/utils/http'
+
+/** 获取合规协议摘要 */
+export function getAgreements(): Promise<AgreementInfoVO[]> {
+  return request<AgreementInfoVO[]>({
+    url: '/api/app/auth/agreements',
+    method: 'GET',
+    hideErrorToast: true,
+  })
+}
 
 /** 发送短信验证码 */
 export function sendSmsCode(payload: SendSmsRequest): Promise<SendSmsResponse> {

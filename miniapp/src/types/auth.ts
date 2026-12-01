@@ -28,3 +28,11 @@ export interface LoginResponse {
   isNewUser: boolean
   user: UserProfileVO
 }
+
+/** 合规协议摘要视图（对齐后端 AgreementInfoVO） */
+export interface AgreementInfoVO {
+  type: 'TERMS' | 'PRIVACY' | 'CHILDREN_PRIVACY' | string
+  version: string
+  title: string
+  summary: string
+}

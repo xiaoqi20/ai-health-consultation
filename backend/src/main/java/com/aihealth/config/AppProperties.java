@@ -1,0 +1,89 @@
+package com.aihealth.config;
+
+import lombok.Getter;
+import lombok.Setter;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+/**
+ * 读取 application.yml 里 app.* 下的自定义业务配置
+ *
+ * @author xiaoqi
+ * @date 2026-11-30
+ */
+@Getter
+@Setter
+@ConfigurationProperties(prefix = "app")
+public class AppProperties {
+
+    /** JWT 令牌相关配置 */
+    private Jwt jwt = new Jwt();
+
+    /** 短信验证码相关配置 */
+    private Sms sms = new Sms();
+
+    /** 阿里云 OSS 对象存储相关配置 */
+    private Oss oss = new Oss();
+
+    /**
+     * JWT 签名密钥和过期时间配置
+     *
+     * @author xiaoqi
+     * @date 2026-11-30
+     */
+    @Getter
+    @Setter
+    public static class Jwt {
+        /** 用来签名 Token 的密钥（至少 32 个字节） */
+        private String secret;
+        /** Token 有效时长（秒），默认 7 天 */
+        private long expireSeconds = 604800L;
+    }
+
+    /**
+     * 模拟短信验证码规则配置
+     *
+     * @author xiaoqi
+     * @date 2026-11-30
+     */
+    @Getter
+    @Setter
+    public static class Sms {
+        /** 验证码有效时长（秒），默认 5 分钟 */
+        private int expireSeconds = 300;
+        /** 同一个手机号再次发送的等待秒数，默认 60 秒 */
+        private int cooldownSeconds = 60;
+        /** 最多允许输错几次，默认 5 次 */
+        private int maxAttempts = 5;
+        /** 本地开发时是否在接口返回值里带上 mockCode 方便调试 */
+        private boolean exposeMockCode = true;
+    }
+
+    /**
+     * 阿里云 OSS 对象存储配置
+     *
+     * @author xiaoqi
+     * @date 2026-12-01
+     */
+    @Getter
+    @Setter
+    public static class Oss {
+        /** 是否启用阿里云 OSS 上传（本地没配密钥时默认 false） */
+        private boolean enabled = false;
+        /** OSS 访问端点，例如 https://oss-cn-hangzhou.aliyuncs.com */
+        private String endpoint = "https://oss-cn-hangzhou.aliyuncs.com";
+        /** OSS 地域 ID，用于 V4 签名，例如 cn-hangzhou */
+        private String region = "cn-hangzhou";
+        /** 存储空间名称（Bucket） */
+        private String bucket = "";
+        /** 访问密钥 ID（只从环境变量读取，不能写死） */
+        private String accessKeyId = "";
+        /** 访问密钥 Secret（只从环境变量读取，不能写死） */
+        private String accessKeySecret = "";
+        /** 自定义访问域名前缀（可选，没配就按默认 Bucket 域名拼） */
+        private String publicBaseUrl = "";
+        /** 头像在 Bucket 里的存放目录前缀 */
+        private String avatarDir = "avatars";
+        /** 单张头像最大字节数，默认 5MB */
+        private long maxAvatarSizeBytes = 5242880L;
+    }
+}

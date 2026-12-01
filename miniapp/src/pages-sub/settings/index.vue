@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { logout } from '@/api/auth'
-import { updateUserProfile } from '@/api/user'
+import { updateUserProfile, uploadUserAvatar } from '@/api/user'
 import AppNavBar from '@/components/AppNavBar.vue'
 import { useUserStore } from '@/store/user'
 import { ICON_ARROW_RIGHT_GRAY } from '@/utils/icons'
@@ -18,8 +18,12 @@ const profile = computed(() => userStore.userInfo)
 const showNicknameDialog = ref<boolean>(false)
 const nicknameDraft = ref<string>('')
 const saving = ref<boolean>(false)
+const uploadingAvatar = ref<boolean>(false)
+
+const MAX_AVATAR_BYTES = 5 * 1024 * 1024
 
 function handleChooseAvatar(): void {
+  if (uploadingAvatar.value) return
   uni.showActionSheet({
     itemList: ['拍照', '从手机相册选择'],
     success(res) {
@@ -31,12 +35,20 @@ function handleChooseAvatar(): void {
         async success(imgRes) {
           const tempPath = imgRes.tempFilePaths[0]
           if (!tempPath) return
+          const pickedFile = Array.isArray(imgRes.tempFiles) ? imgRes.tempFiles[0] : undefined
+          if (pickedFile && 'size' in pickedFile && typeof pickedFile.size === 'number' && pickedFile.size > MAX_AVATAR_BYTES) {
+            uni.showToast({ title: '头像图片大小不能超过 5MB', icon: 'none' })
+            return
+          }
+          uploadingAvatar.value = true
           try {
-            const updated = await updateUserProfile({ avatarUrl: tempPath })
+            const updated = await uploadUserAvatar(tempPath)
             userStore.updateProfile(updated)
             uni.showToast({ title: '头像已更新', icon: 'success' })
           } catch {
             // 错误已由 http.ts 统一提示
+          } finally {
+            uploadingAvatar.value = false
           }
         },
         fail() {
@@ -48,7 +60,7 @@ function handleChooseAvatar(): void {
 }
 
 function openNicknameDialog(): void {
-  nicknameDraft.value = profile.value?.nickname || '章小雨'
+  nicknameDraft.value = profile.value?.nickname || ''
   showNicknameDialog.value = true
 }
 
@@ -111,7 +123,7 @@ function handleLogout(): void {
         <button class="btn-reset settings-row has-divider" @click="openNicknameDialog">
           <text class="settings-row-label">昵称</text>
           <view class="settings-row-right">
-            <text class="settings-row-val">{{ profile?.nickname || '章小雨' }}</text>
+            <text class="settings-row-val">{{ profile?.nickname || '未设置昵称' }}</text>
             <image class="settings-arrow" :src="ICON_ARROW_RIGHT_GRAY" mode="aspectFit" />
           </view>
         </button>

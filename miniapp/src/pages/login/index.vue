@@ -1,6 +1,6 @@
 ﻿<script setup lang="ts">
-import { computed, onUnmounted, ref } from 'vue'
-import { loginBySms, sendSmsCode } from '@/api/auth'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { getAgreements, loginBySms, sendSmsCode } from '@/api/auth'
 import AppNavBar from '@/components/AppNavBar.vue'
 import { useAppStore } from '@/store/app'
 import { useUserStore } from '@/store/user'
@@ -23,30 +23,30 @@ definePage({
 type LoginViewState = '03' | '04' | '10'
 type ProtocolKey = 'cmcc' | 'user' | 'privacy' | 'children'
 
-const TERMS_VERSION = 'v1.0.0'
+const termsVersion = ref<string>('v1.0')
 
-const PROTOCOL_DOCS: Record<ProtocolKey, { title: string; content: string }> = {
+const protocolDocs = ref<Record<ProtocolKey, { title: string; content: string }>>({
   cmcc: {
     title: '中国移动认证服务条款',
     content:
       '本服务由中国移动通信集团有限公司提供本机号码一键认证与安全校验能力。在您同意本条款后，系统将基于运营商网络网关核验当前设备手机号码归属，仅用于快速登录身份确认，不会留存无关通信记录。',
   },
   user: {
-    title: 'AI智能医疗辅助系统用户协议',
+    title: '服务条款',
     content:
-      '欢迎使用 AI智能医疗辅助系统。本平台提供智能预问诊、健康咨询与报告辅助解读等信息服务，相关建议仅供健康管理参考，不能替代执业医师的面对面诊断或急救治疗。使用过程中请妥善保管个人账号与密码安全。',
+      '本服务提供的健康问答、症状与病历分析仅供健康科普与就医参考，不替代执业医师线下面诊、临床诊断或处方。',
   },
   privacy: {
     title: '隐私政策',
     content:
-      '我们高度重视您的个人隐私与健康信息保护。收集您的手机号码、账号凭证及咨询记录仅用于身份认证、问诊辅助与健康档案同步。未经您的明确授权，我们不会向无关第三方共享或出售您的个人敏感信息。',
+      '个人健康档案、检查资料与问诊记录严格按本人账户隔离存储，未经您的明确授权不会向第三方共享。',
   },
   children: {
     title: '儿童个人信息保护政策',
     content:
-      '若未满 14 周岁的未成年人使用本系统服务，请在监护人的陪同与明确同意下进行账号注册与健康咨询。我们将采取严格加密与最小必要原则保护未成年人个人及健康档案数据安全。',
+      '若涉及未满十四周岁未成年人的健康信息录入，须由监护人阅读并同意本保护政策后在监护下使用。',
   },
-}
+})
 
 const userStore = useUserStore()
 const appStore = useAppStore()
@@ -66,8 +66,33 @@ const showSmsHelpConfirm = ref<boolean>(false)
 
 let timer: ReturnType<typeof setInterval> | null = null
 
-const protocolDetail = computed(() => (activeProtocol.value ? PROTOCOL_DOCS[activeProtocol.value] : null))
+const protocolDetail = computed(() => (activeProtocol.value ? protocolDocs.value[activeProtocol.value] : null))
 const displayHelpPhone = computed(() => (phone.value.trim() ? phone.value.trim() : '1590000000'))
+
+onMounted(async () => {
+  try {
+    const list = await getAgreements()
+    const keyMap: Record<string, ProtocolKey> = {
+      TERMS: 'user',
+      PRIVACY: 'privacy',
+      CHILDREN_PRIVACY: 'children',
+    }
+    list.forEach((item) => {
+      const targetKey = keyMap[item.type]
+      if (targetKey) {
+        protocolDocs.value[targetKey] = {
+          title: item.title,
+          content: item.summary,
+        }
+      }
+      if (item.type === 'TERMS' && item.version) {
+        termsVersion.value = item.version
+      }
+    })
+  } catch {
+    // 拉取失败时保留本地兜底协议文案，不阻塞登录流程
+  }
+})
 
 onUnmounted(() => {
   if (timer) {
@@ -155,10 +180,10 @@ async function handleSmsLogin(): Promise<void> {
       phone: cleanPhone,
       code: cleanCode,
       agreedTerms: true,
-      termsVersion: TERMS_VERSION,
+      termsVersion: termsVersion.value,
     })
     userStore.setAuth(res.token, res.user)
-    appStore.setAgreedTermsVersion(TERMS_VERSION)
+    appStore.setAgreedTermsVersion(termsVersion.value)
     uni.showToast({ title: '登录成功', icon: 'success' })
     setTimeout(() => {
       uni.reLaunch({ url: '/pages/ai-chat/index' })
@@ -173,10 +198,16 @@ async function handleOneClickDemoLogin(): Promise<void> {
     uni.showToast({ title: '请先阅读并勾选同意服务条款与隐私政策', icon: 'none' })
     return
   }
-  // 本地演示一键登录复用 Mock 验证码登录链路
-  phone.value = '15900009998'
-  const res = await sendSmsCode({ phone: '15900009998' })
-  smsCode.value = res.mockCode ?? '123456'
+  // 本地演示一键登录复用验证码登录链路（仅在返回演示验证码时自动提交）
+  const demoPhone = '15900009998'
+  const res = await sendSmsCode({ phone: demoPhone })
+  if (!res.mockCode) {
+    uni.showToast({ title: '当前未开启模拟验证码，请使用手机号验证码登录', icon: 'none' })
+    viewState.value = '04'
+    return
+  }
+  phone.value = demoPhone
+  smsCode.value = res.mockCode
   await handleSmsLogin()
 }
 

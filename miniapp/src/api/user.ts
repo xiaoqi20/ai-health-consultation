@@ -1,5 +1,5 @@
 import type { UpdateUserProfileRequest, UserProfileVO } from '@/types/user'
-import { request } from '@/utils/http'
+import { request, uploadFile } from '@/utils/http'
 
 /** 获取当前登录用户资料 */
 export function getCurrentUser(): Promise<UserProfileVO> {
@@ -15,5 +15,15 @@ export function updateUserProfile(payload: UpdateUserProfileRequest): Promise<Us
     url: '/api/app/user/me',
     method: 'PUT',
     data: payload,
+  })
+}
+
+/** 上传并更新用户头像（阿里云 OSS） */
+export function uploadUserAvatar(filePath: string): Promise<UserProfileVO> {
+  return uploadFile<UserProfileVO>({
+    url: '/api/app/user/avatar',
+    filePath,
+    name: 'file',
+    showLoading: true,
   })
 }

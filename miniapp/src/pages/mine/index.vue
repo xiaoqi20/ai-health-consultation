@@ -87,12 +87,12 @@ function handleShare(): void {
             mode="aspectFill"
           />
           <view class="mine-user-meta">
-            <view class="mine-user-name">{{ profile?.nickname || '章小雨' }}</view>
+            <view class="mine-user-name">{{ profile?.nickname || '未设置昵称' }}</view>
             <view class="mine-points-row">
               <view class="mine-bolt-badge">
                 <image class="mine-bolt-sm" :src="ICON_BOLT_WHITE_SM" mode="aspectFit" />
               </view>
-              <text class="mine-points-num">{{ profile?.pointsBalance ?? 10 }}</text>
+              <text class="mine-points-num">{{ profile?.pointsBalance ?? 0 }}</text>
             </view>
           </view>
           <button

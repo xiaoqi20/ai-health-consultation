@@ -1,4 +1,4 @@
-import type { LoginResponse, SendSmsRequest, SendSmsResponse, SmsLoginRequest } from '@/types/auth'
+import type { AgreementInfoVO, LoginResponse, SendSmsRequest, SendSmsResponse, SmsLoginRequest } from '@/types/auth'
 import type { ApiResult, HttpMethod } from '@/types/common'
 import type { ConsultHomeVO } from '@/types/consult'
 import type { UpdateUserProfileRequest, UserProfileVO } from '@/types/user'
@@ -13,14 +13,14 @@ interface SmsRecord {
 /** 内存模拟短信验证码存储（带 5 分钟 TTL、60 秒冷却、5 次错误限制） */
 const smsStore = new Map<string, SmsRecord>()
 
-/** 内存模拟用户资料（对应原型 19_我的 初始展示，脱敏手机号） */
+/** 内存模拟用户资料（中性演示占位，脱敏手机号） */
 let mockProfile: UserProfileVO = {
   userId: 10001,
   phoneMasked: '159****9998',
-  nickname: '章小雨',
+  nickname: '健康演示用户',
   avatarUrl: '/static/avatar.png',
   memberStatus: 'FREE',
-  pointsBalance: 10,
+  pointsBalance: 0,
   libraryTags: [
     { docType: 'OUTPATIENT', label: '门诊病历', count: 3 },
     { docType: 'INPATIENT', label: '住院病历', count: 1 },
@@ -131,6 +131,30 @@ export async function handleMockRequest<T, D = Record<string, unknown>>(
     return ok(null as unknown as T)
   }
 
+  if (method === 'GET' && url === '/api/app/auth/agreements') {
+    const agreements: AgreementInfoVO[] = [
+      {
+        type: 'TERMS',
+        version: 'v1.0',
+        title: '服务条款',
+        summary: '本服务提供的健康问答、症状与病历分析仅供健康科普与就医参考，不替代执业医师线下面诊、临床诊断或处方。',
+      },
+      {
+        type: 'PRIVACY',
+        version: 'v1.0',
+        title: '隐私政策',
+        summary: '个人健康档案、检查资料与问诊记录严格按本人账户隔离存储，未经您的明确授权不会向第三方共享。',
+      },
+      {
+        type: 'CHILDREN_PRIVACY',
+        version: 'v1.0',
+        title: '儿童个人信息保护政策',
+        summary: '若涉及未满十四周岁未成年人的健康信息录入，须由监护人阅读并同意本保护政策后在监护下使用。',
+      },
+    ]
+    return ok(agreements as unknown as T)
+  }
+
   if (method === 'GET' && url === '/api/app/user/me') {
     return ok({ ...mockProfile } as unknown as T)
   }
@@ -141,6 +165,19 @@ export async function handleMockRequest<T, D = Record<string, unknown>>(
       ...mockProfile,
       ...(body.nickname !== undefined ? { nickname: body.nickname.trim() } : {}),
       ...(body.avatarUrl !== undefined ? { avatarUrl: body.avatarUrl } : {}),
+    }
+    return ok({ ...mockProfile } as unknown as T)
+  }
+
+  if (method === 'POST' && url === '/api/app/user/avatar') {
+    const body = (data ?? {}) as unknown as { filePath?: string }
+    const filePath = (body.filePath ?? '').trim()
+    if (!filePath) {
+      return fail(40000, '请选择需要上传的头像图片')
+    }
+    mockProfile = {
+      ...mockProfile,
+      avatarUrl: filePath,
     }
     return ok({ ...mockProfile } as unknown as T)
   }

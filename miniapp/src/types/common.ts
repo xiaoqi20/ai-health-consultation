@@ -24,3 +24,13 @@ export interface RequestOptions<D = Record<string, unknown>> {
   showLoading?: boolean
   hideErrorToast?: boolean
 }
+
+/** 文件上传配置项 */
+export interface UploadFileOptions {
+  url: string
+  filePath: string
+  name?: string
+  formData?: Record<string, string>
+  showLoading?: boolean
+  hideErrorToast?: boolean
+}

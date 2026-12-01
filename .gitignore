@@ -6,6 +6,8 @@ desktop.ini
 .idea/
 .vscode/
 backend/uploads/
+backend/target/
+~$*.xlsx
 .venv/
 __pycache__/
 *.pyc
