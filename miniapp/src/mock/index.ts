@@ -1,6 +1,16 @@
 import type { AgreementInfoVO, LoginResponse, SendSmsRequest, SendSmsResponse, SmsLoginRequest } from '@/types/auth'
 import type { ApiResult, HttpMethod } from '@/types/common'
 import type { ConsultHomeVO } from '@/types/consult'
+import type {
+  AllergyItemVO,
+  ChronicDiseaseVO,
+  CreateAllergyRequest,
+  FamilyHistoryVO,
+  HealthArchiveVO,
+  SaveChronicDiseaseRequest,
+  SaveFamilyHistoryRequest,
+  UpdateBasicInfoRequest,
+} from '@/types/profile'
 import type { UpdateUserProfileRequest, UserProfileVO } from '@/types/user'
 
 interface SmsRecord {
@@ -28,6 +38,22 @@ let mockProfile: UserProfileVO = {
     { docType: 'EXAM_REPORT', label: '检查报告', count: 3 },
     { docType: 'CHECKUP_REPORT', label: '体检报告', count: 1 },
   ],
+}
+
+/** 内存模拟健康档案（默认空态，严禁预填原型虚假示例数据） */
+let mockArchiveIdSeq = 1
+const mockArchive: HealthArchiveVO = {
+  basicInfo: {
+    realName: '',
+    gender: 'UNKNOWN',
+    bloodType: 'UNKNOWN',
+    heightCm: null,
+    weightKg: null,
+    aiReadAuthorized: true,
+  },
+  allergies: [],
+  chronicDiseases: [],
+  familyHistories: [],
 }
 
 function maskPhone(phone: string): string {
@@ -194,6 +220,137 @@ export async function handleMockRequest<T, D = Record<string, unknown>>(
       quickPrompts: ['请分析我最近7天的健康数据', '嗓子疼，需要注意什么？'],
     }
     return ok(homeData as unknown as T)
+  }
+
+  if (method === 'GET' && url === '/api/app/profile') {
+    return ok({
+      basicInfo: { ...mockArchive.basicInfo },
+      allergies: [...mockArchive.allergies],
+      chronicDiseases: [...mockArchive.chronicDiseases],
+      familyHistories: [...mockArchive.familyHistories],
+    } as unknown as T)
+  }
+
+  if (method === 'PUT' && url === '/api/app/profile/basic') {
+    const body = (data ?? {}) as unknown as UpdateBasicInfoRequest
+    if (body.realName !== undefined) {
+      const trimmed = body.realName.trim()
+      if (!trimmed) {
+        return fail(40000, '姓名不能为空')
+      }
+      mockArchive.basicInfo.realName = trimmed
+    }
+    if (body.gender !== undefined) mockArchive.basicInfo.gender = body.gender
+    if (body.bloodType !== undefined) mockArchive.basicInfo.bloodType = body.bloodType
+    if (body.heightCm !== undefined) mockArchive.basicInfo.heightCm = body.heightCm
+    if (body.weightKg !== undefined) mockArchive.basicInfo.weightKg = body.weightKg
+    if (body.aiReadAuthorized !== undefined) mockArchive.basicInfo.aiReadAuthorized = body.aiReadAuthorized
+    return ok({ ...mockArchive.basicInfo } as unknown as T)
+  }
+
+  if (method === 'POST' && url === '/api/app/profile/allergies') {
+    const body = (data ?? {}) as unknown as CreateAllergyRequest
+    const allergenName = (body.allergenName ?? '').trim()
+    if (!allergenName) return fail(40000, '过敏原名称不能为空')
+    if (mockArchive.allergies.some((item) => item.allergenName === allergenName)) {
+      return fail(40000, '该过敏史标签已存在')
+    }
+    const created: AllergyItemVO = { id: mockArchiveIdSeq++, allergenName }
+    mockArchive.allergies.push(created)
+    return ok(created as unknown as T)
+  }
+
+  const allergyDelMatch = url.match(/^\/api\/app\/profile\/allergies\/(\d+)$/)
+  if (method === 'DELETE' && allergyDelMatch) {
+    const id = Number(allergyDelMatch[1])
+    const idx = mockArchive.allergies.findIndex((item) => item.id === id)
+    if (idx < 0) return fail(40000, '过敏史记录不存在')
+    mockArchive.allergies.splice(idx, 1)
+    return ok(null as unknown as T)
+  }
+
+  if (method === 'POST' && url === '/api/app/profile/chronic') {
+    const body = (data ?? {}) as unknown as SaveChronicDiseaseRequest
+    const diseaseName = (body.diseaseName ?? '').trim()
+    const currentYear = new Date().getFullYear()
+    if (!diseaseName) return fail(40000, '慢性病名称不能为空')
+    if (!body.diagnosedYear || body.diagnosedYear < 1900 || body.diagnosedYear > currentYear) {
+      return fail(40000, `确诊年份须在 1900 至 ${currentYear} 之间`)
+    }
+    const created: ChronicDiseaseVO = {
+      id: mockArchiveIdSeq++,
+      diseaseName,
+      diagnosedYear: body.diagnosedYear,
+      remark: (body.remark ?? '').trim(),
+    }
+    mockArchive.chronicDiseases.unshift(created)
+    return ok(created as unknown as T)
+  }
+
+  const chronicMatch = url.match(/^\/api\/app\/profile\/chronic\/(\d+)$/)
+  if (chronicMatch) {
+    const id = Number(chronicMatch[1])
+    const idx = mockArchive.chronicDiseases.findIndex((item) => item.id === id)
+    if (idx < 0) return fail(40000, '慢性病史记录不存在')
+    if (method === 'PUT') {
+      const body = (data ?? {}) as unknown as SaveChronicDiseaseRequest
+      const diseaseName = (body.diseaseName ?? '').trim()
+      const currentYear = new Date().getFullYear()
+      if (!diseaseName) return fail(40000, '慢性病名称不能为空')
+      if (!body.diagnosedYear || body.diagnosedYear < 1900 || body.diagnosedYear > currentYear) {
+        return fail(40000, `确诊年份须在 1900 至 ${currentYear} 之间`)
+      }
+      const updated: ChronicDiseaseVO = {
+        id,
+        diseaseName,
+        diagnosedYear: body.diagnosedYear,
+        remark: (body.remark ?? '').trim(),
+      }
+      mockArchive.chronicDiseases[idx] = updated
+      return ok(updated as unknown as T)
+    }
+    if (method === 'DELETE') {
+      mockArchive.chronicDiseases.splice(idx, 1)
+      return ok(null as unknown as T)
+    }
+  }
+
+  if (method === 'POST' && url === '/api/app/profile/family') {
+    const body = (data ?? {}) as unknown as SaveFamilyHistoryRequest
+    const diseaseName = (body.diseaseName ?? '').trim()
+    if (!diseaseName) return fail(40000, '家族病史名称不能为空')
+    const created: FamilyHistoryVO = {
+      id: mockArchiveIdSeq++,
+      relation: body.relation ?? 'OTHER',
+      diseaseName,
+      note: (body.note ?? '').trim(),
+    }
+    mockArchive.familyHistories.unshift(created)
+    return ok(created as unknown as T)
+  }
+
+  const familyMatch = url.match(/^\/api\/app\/profile\/family\/(\d+)$/)
+  if (familyMatch) {
+    const id = Number(familyMatch[1])
+    const idx = mockArchive.familyHistories.findIndex((item) => item.id === id)
+    if (idx < 0) return fail(40000, '家族病史记录不存在')
+    if (method === 'PUT') {
+      const body = (data ?? {}) as unknown as SaveFamilyHistoryRequest
+      const diseaseName = (body.diseaseName ?? '').trim()
+      if (!diseaseName) return fail(40000, '家族病史名称不能为空')
+      const updated: FamilyHistoryVO = {
+        id,
+        relation: body.relation ?? 'OTHER',
+        diseaseName,
+        note: (body.note ?? '').trim(),
+      }
+      mockArchive.familyHistories[idx] = updated
+      return ok(updated as unknown as T)
+    }
+    if (method === 'DELETE') {
+      mockArchive.familyHistories.splice(idx, 1)
+      return ok(null as unknown as T)
+    }
   }
 
   return fail(40400, `Mock 接口未定义：${method} ${url}`)

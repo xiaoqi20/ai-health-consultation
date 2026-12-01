@@ -54,6 +54,10 @@ function goAbout(): void {
   uni.navigateTo({ url: '/pages-sub/settings/about' })
 }
 
+function goHealthProfile(): void {
+  uni.navigateTo({ url: '/pages-sub/profile/index' })
+}
+
 function showPhaseTip(featureName: string, phaseLabel: string): void {
   uni.showToast({
     title: `${featureName}将在 ${phaseLabel} 落地`,
@@ -121,7 +125,7 @@ function handleShare(): void {
       </view>
 
       <!-- 健康档案卡片 -->
-      <view class="mine-block" @click="showPhaseTip('健康档案', 'Phase 1.2')">
+      <view class="mine-block" @click="goHealthProfile">
         <view class="mine-block-head">
           <text class="mine-cell-title">健康档案</text>
           <image class="mine-cell-arrow" :src="ICON_ARROW_RIGHT_GRAY" mode="aspectFit" />

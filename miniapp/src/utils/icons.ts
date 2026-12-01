@@ -96,3 +96,8 @@ export const ICON_PLUS_BLUE = toSvgDataUri(
 export const ICON_SEND_WHITE = toSvgDataUri(
   `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M8 13V3.2M8 3.2L4 7.2M8 3.2L12 7.2" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
 )
+
+/** 过敏史胶囊：橙色叉号图标 */
+export const ICON_CLOSE_ORANGE = toSvgDataUri(
+  `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M4 4L12 12M12 4L4 12" stroke="#FF7D00" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+)
