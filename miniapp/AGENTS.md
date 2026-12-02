@@ -49,9 +49,9 @@ miniapp/
 | 网络与拦截器 | `src/utils/http.ts`、`src/interceptors/{index,request,route}.ts` |
 | 状态与样式 | `src/store/{index,user,app}.ts`、`src/styles/{theme,common}.scss`、`src/utils/icons.ts` |
 | 通用组件 | `src/components/{AppNavBar,DisclaimerBar,PageState,ConsultSummaryCard,ConsultLibraryPicker,ConsultSessionDrawer,BpTrendChart}.vue` |
-| 接口与类型 | `src/api/{auth,user,profile,library,consult,health}.ts`、`src/types/{common,auth,user,profile,library,consult,health,ucharts.d}.ts` |
+| 接口与类型 | `src/api/{auth,user,profile,library,consult,health,medication}.ts`、`src/types/{common,auth,user,profile,library,consult,health,medication,ucharts.d}.ts` |
 | 主包页面 | `src/pages/{login,ai-chat,mine}/index.vue` |
-| 分包页面 | `src/pages-sub/profile/{index,basic,allergy,chronic,family}.vue`、`src/pages-sub/library/{index,create}.vue`、`src/pages-sub/warning/{index,detail,realtime,history}.vue`、`src/pages-sub/settings/{index,about}.vue` |
+| 分包页面 | `src/pages-sub/profile/{index,basic,allergy,chronic,family}.vue`、`src/pages-sub/library/{index,create}.vue`、`src/pages-sub/warning/{index,detail,realtime,history}.vue`、`src/pages-sub/medication/{index,edit,reminder}.vue`、`src/pages-sub/settings/{index,about}.vue` |
 
 ---
 

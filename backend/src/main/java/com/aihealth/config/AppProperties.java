@@ -30,6 +30,9 @@ public class AppProperties {
     /** AI 服务内部网关与降级配置 */
     private Ai ai = new Ai();
 
+    /** 用药提醒定时扫描与微信订阅配置 */
+    private Medication medication = new Medication();
+
     /**
      * JWT 签名密钥和过期时间配置
      *
@@ -129,5 +132,22 @@ public class AppProperties {
         private int readTimeoutMs = 30000;
         /** 远程 AI 服务不可达时是否允许降级返回安全参考内容 */
         private boolean fallbackEnabled = true;
+    }
+
+    /**
+     * 用药提醒扫描与微信订阅消息配置
+     *
+     * @author xiaoqi
+     * @date 2026-12-02
+     */
+    @Getter
+    @Setter
+    public static class Medication {
+        /** 是否启用定时提醒扫描任务 */
+        private boolean remindScanEnabled = true;
+        /** 定时扫描间隔（毫秒），默认每 60 秒扫描一次 */
+        private long remindScanIntervalMs = 60000L;
+        /** 微信服务号或小程序用药提醒模板编号（为空时记录本地模拟提醒） */
+        private String wxTemplateId = "";
     }
 }

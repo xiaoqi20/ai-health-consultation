@@ -2,6 +2,7 @@ package com.aihealth;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * 后端项目启动类
@@ -9,6 +10,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
  * @author xiaoqi
  * @date 2026-11-30
  */
+@EnableScheduling
 @SpringBootApplication
 public class AiHealthApplication {
 

@@ -35,6 +35,24 @@ import type {
 } from '@/types/library'
 import { getDocTypeLabel, HEALTH_DOC_TYPE_OPTIONS } from '@/types/library'
 import type {
+  BatchReminderUpdateVO,
+  MedicationFreqType,
+  MedicationFreqUnit,
+  MedicationListVO,
+  MedicationPlanStatus,
+  MedicationPlanVO,
+  MedicationRemindLogVO,
+  SaveMedicationPlanRequest,
+  TodayMedicationVO,
+  UpdateMedicationReminderRequest,
+} from '@/types/medication'
+import {
+  formatTodayDate,
+  getFreqLabel,
+  getPlanStatusLabel,
+  getWxSubscribeStatusLabel,
+} from '@/types/medication'
+import type {
   AllergyItemVO,
   ChronicDiseaseVO,
   CreateAllergyRequest,
@@ -271,6 +289,107 @@ function evaluateMockWarning(record: HealthMetricRecordVO): HealthWarningVO | nu
 }
 
 const MOCK_DISCLAIMER = '以上内容仅供健康参考，不能替代专业医生的面诊、诊断或处方。'
+
+/** 内存模拟用药计划列表与提醒发送日志（默认空态，由用户新增操作驱动） */
+let mockMedicationSeq = 1
+const mockMedicationPlans: MedicationPlanVO[] = []
+const mockMedicationRemindLogs: MedicationRemindLogVO[] = []
+
+function resolveMockPlanStatus(plan: MedicationPlanVO, today: string): MedicationPlanStatus {
+  if (plan.status === 'STOPPED') return 'STOPPED'
+  if (plan.endDate && plan.endDate < today) return 'EXPIRED'
+  return 'ACTIVE'
+}
+
+function isMockPlanDueToday(plan: MedicationPlanVO, today: string): boolean {
+  if (resolveMockPlanStatus(plan, today) !== 'ACTIVE') return false
+  if (today < plan.startDate) return false
+  if (plan.endDate && today > plan.endDate) return false
+  const start = new Date(`${plan.startDate}T00:00:00`)
+  const target = new Date(`${today}T00:00:00`)
+  const diffDays = Math.round((target.getTime() - start.getTime()) / 86_400_000)
+  if (diffDays < 0) return false
+  if (plan.freqType === 'DAILY') return true
+  if (plan.freqType === 'WEEKLY') return diffDays % 7 === 0
+  if (plan.freqType === 'MONTHLY') return start.getDate() === target.getDate()
+  if (plan.freqUnit === 'WEEK') return diffDays % (7 * plan.freqInterval) === 0
+  if (plan.freqUnit === 'MONTH') {
+    const monthDiff =
+      (target.getFullYear() - start.getFullYear()) * 12 + (target.getMonth() - start.getMonth())
+    return monthDiff >= 0 && monthDiff % plan.freqInterval === 0 && start.getDate() === target.getDate()
+  }
+  return diffDays % plan.freqInterval === 0
+}
+
+function normalizeMockPlan(plan: MedicationPlanVO): MedicationPlanVO {
+  const today = formatTodayDate()
+  const status = resolveMockPlanStatus(plan, today)
+  return {
+    ...plan,
+    status,
+    statusLabel: getPlanStatusLabel(status),
+    freqLabel: getFreqLabel(plan.freqType, plan.freqInterval, plan.freqUnit),
+    wxSubscribeLabel: getWxSubscribeStatusLabel(plan.wxSubscribeStatus),
+    dueToday: isMockPlanDueToday({ ...plan, status }, today),
+  }
+}
+
+function buildMockMedicationList(statusFilter: string): MedicationListVO {
+  const normalized = mockMedicationPlans.map(normalizeMockPlan)
+  const activeList = normalized.filter((item) => item.status === 'ACTIVE')
+  const expiredList = normalized.filter((item) => item.status !== 'ACTIVE')
+  const list =
+    statusFilter === 'ACTIVE'
+      ? activeList
+      : statusFilter === 'EXPIRED'
+        ? expiredList
+        : normalized
+  const todayPlans: TodayMedicationVO[] = activeList
+    .filter((item) => item.dueToday)
+    .map((item) => ({
+      planId: item.id,
+      drugName: item.drugName,
+      dosage: item.dosage,
+      remindTimes: item.remindTimes,
+      remindEnabled: item.remindEnabled,
+      remark: item.remark,
+    }))
+  return {
+    activeCount: activeList.length,
+    expiredCount: expiredList.length,
+    list,
+    todayPlans,
+  }
+}
+
+function validateAndNormalizeMockSave(body: SaveMedicationPlanRequest): {
+  error?: string
+  freqType: MedicationFreqType
+  freqInterval: number
+  freqUnit: MedicationFreqUnit
+  remindTimes: string[]
+} {
+  const freqType = body.freqType
+  const freqInterval =
+    freqType === 'CUSTOM' ? Math.trunc(Number(body.freqInterval ?? 0)) : 1
+  const freqUnit: MedicationFreqUnit =
+    freqType === 'WEEKLY'
+      ? 'WEEK'
+      : freqType === 'MONTHLY'
+        ? 'MONTH'
+        : freqType === 'CUSTOM'
+          ? (body.freqUnit ?? 'DAY')
+          : 'DAY'
+  if (freqType === 'CUSTOM' && (!Number.isInteger(freqInterval) || freqInterval < 1 || freqInterval > 365)) {
+    return { error: '自定义间隔必须为 1~365 的正整数', freqType, freqInterval: 1, freqUnit: 'DAY', remindTimes: [] }
+  }
+  const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/
+  const times = Array.from(new Set((body.remindTimes ?? []).map((t) => t.trim()).filter(Boolean))).sort()
+  if (times.length === 0 || times.length > 8 || !times.every((t) => timePattern.test(t))) {
+    return { error: '请填写 1~8 个合法服药时间点（HH:mm）', freqType, freqInterval, freqUnit, remindTimes: [] }
+  }
+  return { freqType, freqInterval, freqUnit, remindTimes: times }
+}
 
 function nowFormatted(): string {
   return new Date().toISOString().replace('T', ' ').slice(0, 19)
@@ -1100,6 +1219,141 @@ export async function handleMockRequest<T, D = Record<string, unknown>>(
       disclaimer: MOCK_DISCLAIMER,
     }
     return ok(detail as unknown as T)
+  }
+
+  if (method === 'GET' && url === '/api/app/medications') {
+    const q = (data ?? {}) as Record<string, unknown>
+    const statusFilter = String(q.status ?? 'ALL').toUpperCase()
+    return ok(buildMockMedicationList(statusFilter) as unknown as T)
+  }
+
+  if (method === 'GET' && url === '/api/app/medications/remind-logs') {
+    const q = (data ?? {}) as Record<string, unknown>
+    const limit = Math.min(50, Math.max(1, Number(q.limit ?? 20) || 20))
+    return ok(mockMedicationRemindLogs.slice(0, limit) as unknown as T)
+  }
+
+  if (method === 'POST' && url === '/api/app/medications/reminder/batch') {
+    const body = (data ?? {}) as unknown as UpdateMedicationReminderRequest
+    const today = formatTodayDate()
+    let updatedCount = 0
+    for (let i = 0; i < mockMedicationPlans.length; i += 1) {
+      const current = mockMedicationPlans[i]
+      if (resolveMockPlanStatus(current, today) !== 'ACTIVE') continue
+      mockMedicationPlans[i] = normalizeMockPlan({
+        ...current,
+        remindEnabled: body.remindEnabled ?? current.remindEnabled,
+        wxSubscribeStatus: body.wxSubscribeStatus ?? current.wxSubscribeStatus,
+        updatedAt: nowFormatted(),
+      })
+      updatedCount += 1
+    }
+    const result: BatchReminderUpdateVO = {
+      updatedCount,
+      plans: mockMedicationPlans.map(normalizeMockPlan).filter((p) => p.status === 'ACTIVE'),
+    }
+    return ok(result as unknown as T)
+  }
+
+  if (method === 'POST' && url === '/api/app/medications') {
+    const body = (data ?? {}) as unknown as SaveMedicationPlanRequest
+    if (!body.drugName?.trim() || !body.dosage?.trim() || !body.startDate?.trim()) {
+      return fail(40000, '请完整填写药物名称、开始日期与单次剂量')
+    }
+    if (body.endDate && body.endDate < body.startDate) {
+      return fail(40000, '结束日期不能早于开始日期')
+    }
+    const checked = validateAndNormalizeMockSave(body)
+    if (checked.error) {
+      return fail(40000, checked.error)
+    }
+    const now = nowFormatted()
+    const created = normalizeMockPlan({
+      id: mockMedicationSeq++,
+      drugName: body.drugName.trim(),
+      dosage: body.dosage.trim(),
+      startDate: body.startDate.trim(),
+      endDate: body.endDate?.trim() || null,
+      freqType: checked.freqType,
+      freqInterval: checked.freqInterval,
+      freqUnit: checked.freqUnit,
+      freqLabel: '',
+      remindTimes: checked.remindTimes,
+      remark: (body.remark ?? '').trim(),
+      remindEnabled: body.remindEnabled ?? true,
+      wxSubscribeStatus: 'NOT_ASKED',
+      wxSubscribeLabel: '',
+      status: 'ACTIVE',
+      statusLabel: '',
+      dueToday: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+    mockMedicationPlans.unshift(created)
+    return ok(created as unknown as T)
+  }
+
+  const medReminderMatch = url.match(/^\/api\/app\/medications\/(\d+)\/reminder$/)
+  if (method === 'PUT' && medReminderMatch) {
+    const id = Number(medReminderMatch[1])
+    const idx = mockMedicationPlans.findIndex((item) => item.id === id)
+    if (idx < 0) return fail(40000, '用药记录不存在')
+    const body = (data ?? {}) as unknown as UpdateMedicationReminderRequest
+    const updated = normalizeMockPlan({
+      ...mockMedicationPlans[idx],
+      remindEnabled: body.remindEnabled ?? mockMedicationPlans[idx].remindEnabled,
+      wxSubscribeStatus: body.wxSubscribeStatus ?? mockMedicationPlans[idx].wxSubscribeStatus,
+      updatedAt: nowFormatted(),
+    })
+    mockMedicationPlans[idx] = updated
+    return ok(updated as unknown as T)
+  }
+
+  const medDetailMatch = url.match(/^\/api\/app\/medications\/(\d+)$/)
+  if (medDetailMatch) {
+    const id = Number(medDetailMatch[1])
+    const idx = mockMedicationPlans.findIndex((item) => item.id === id)
+    if (idx < 0) return fail(40000, '用药记录不存在')
+    if (method === 'GET') {
+      return ok(normalizeMockPlan(mockMedicationPlans[idx]) as unknown as T)
+    }
+    if (method === 'PUT') {
+      const body = (data ?? {}) as unknown as SaveMedicationPlanRequest
+      if (!body.drugName?.trim() || !body.dosage?.trim() || !body.startDate?.trim()) {
+        return fail(40000, '请完整填写药物名称、开始日期与单次剂量')
+      }
+      if (body.endDate && body.endDate < body.startDate) {
+        return fail(40000, '结束日期不能早于开始日期')
+      }
+      const checked = validateAndNormalizeMockSave(body)
+      if (checked.error) {
+        return fail(40000, checked.error)
+      }
+      const nextEnd = body.endDate?.trim() || null
+      const nextStatus: MedicationPlanStatus =
+        body.status === 'STOPPED' ? 'STOPPED' : 'ACTIVE'
+      const updated = normalizeMockPlan({
+        ...mockMedicationPlans[idx],
+        drugName: body.drugName.trim(),
+        dosage: body.dosage.trim(),
+        startDate: body.startDate.trim(),
+        endDate: nextEnd,
+        freqType: checked.freqType,
+        freqInterval: checked.freqInterval,
+        freqUnit: checked.freqUnit,
+        remindTimes: checked.remindTimes,
+        remark: (body.remark ?? '').trim(),
+        remindEnabled: body.remindEnabled ?? mockMedicationPlans[idx].remindEnabled,
+        status: nextStatus,
+        updatedAt: nowFormatted(),
+      })
+      mockMedicationPlans[idx] = updated
+      return ok(updated as unknown as T)
+    }
+    if (method === 'DELETE') {
+      mockMedicationPlans.splice(idx, 1)
+      return ok(null as unknown as T)
+    }
   }
 
   return fail(40400, `Mock 接口未定义：${method} ${url}`)

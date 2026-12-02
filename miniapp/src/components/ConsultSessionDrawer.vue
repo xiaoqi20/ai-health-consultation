@@ -2,13 +2,16 @@
 import { ref, watch } from 'vue'
 import { deleteConsultSession, getConsultSessions } from '@/api/consult'
 import { getRealtimeHealth } from '@/api/health'
+import { getMedicationList } from '@/api/medication'
 import PageState from '@/components/PageState.vue'
 import type { ConsultSessionVO } from '@/types/consult'
 import { getSessionTypeLabel } from '@/types/consult'
 import type { RealtimeHealthVO } from '@/types/health'
+import type { TodayMedicationVO } from '@/types/medication'
 import {
   ICON_ARROW_RIGHT_BLUE,
   ICON_NEW_CHAT,
+  ICON_PILL_BLUE,
   ICON_REFRESH_GRAY,
   ICON_TRASH_GRAY,
 } from '@/utils/icons'
@@ -35,6 +38,7 @@ const sessions = ref<ConsultSessionVO[]>([])
 const realtimeLoading = ref<boolean>(false)
 const realtimeError = ref<boolean>(false)
 const realtimeData = ref<RealtimeHealthVO | null>(null)
+const todayMedications = ref<TodayMedicationVO[]>([])
 
 watch(
   () => props.visible,
@@ -65,7 +69,12 @@ async function fetchRealtime(): Promise<void> {
   realtimeLoading.value = true
   realtimeError.value = false
   try {
-    realtimeData.value = await getRealtimeHealth()
+    const [healthRes, medRes] = await Promise.all([
+      getRealtimeHealth(),
+      getMedicationList('ACTIVE').catch(() => null),
+    ])
+    realtimeData.value = healthRes
+    todayMedications.value = medRes ? medRes.todayPlans : []
   } catch {
     realtimeError.value = true
   } finally {
@@ -231,6 +240,29 @@ function goSubPage(url: string): void {
                 <view class="drawer-metric-unit">{{ metric.unit }}</view>
                 <view class="drawer-metric-meta">
                   {{ metric.hasData ? `${metric.sourceLabel} · ${metric.trendLabel}` : '暂无实测数据' }}
+                </view>
+              </view>
+            </view>
+
+            <view class="drawer-med-card" @click="goSubPage('/pages-sub/medication/index')">
+              <view class="drawer-med-head">
+                <view class="drawer-med-title-row">
+                  <image class="drawer-med-icon" :src="ICON_PILL_BLUE" mode="aspectFit" />
+                  <text class="drawer-med-title">今日用药</text>
+                </view>
+                <text class="drawer-med-manage">管理</text>
+              </view>
+              <view v-if="todayMedications.length === 0" class="drawer-med-empty">
+                今日暂无待服药物，点击添加或查看计划
+              </view>
+              <view v-else class="drawer-med-list">
+                <view
+                  v-for="med in todayMedications.slice(0, 3)"
+                  :key="med.planId"
+                  class="drawer-med-item"
+                >
+                  <text class="drawer-med-name">{{ med.drugName }} · {{ med.dosage }}</text>
+                  <text class="drawer-med-time">{{ med.remindTimes.join('/') }}</text>
                 </view>
               </view>
             </view>
@@ -512,6 +544,76 @@ function goSubPage(url: string): void {
 .drawer-metric-meta {
   font-size: 11px;
   color: #4E5969;
+}
+
+.drawer-med-card {
+  background-color: #FFFFFF;
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 10px;
+}
+
+.drawer-med-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.drawer-med-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.drawer-med-icon {
+  width: 15px;
+  height: 15px;
+}
+
+.drawer-med-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #1D2129;
+}
+
+.drawer-med-manage {
+  font-size: 12px;
+  color: #165DFF;
+}
+
+.drawer-med-empty {
+  font-size: 12px;
+  color: #86909C;
+}
+
+.drawer-med-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.drawer-med-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.drawer-med-name {
+  color: #1D2129;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drawer-med-time {
+  color: #165DFF;
+  font-weight: 500;
+  flex: none;
 }
 
 .drawer-entry-list {

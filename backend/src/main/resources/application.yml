@@ -60,6 +60,10 @@ app:
     connect-timeout-ms: ${AI_CONNECT_TIMEOUT_MS:5000}
     read-timeout-ms: ${AI_READ_TIMEOUT_MS:30000}
     fallback-enabled: ${AI_FALLBACK_ENABLED:true}
+  medication:
+    remind-scan-enabled: ${MEDICATION_REMIND_SCAN_ENABLED:true}
+    remind-scan-interval-ms: ${MEDICATION_REMIND_SCAN_INTERVAL_MS:60000}
+    wx-template-id: ${WX_MEDICATION_TEMPLATE_ID:}
 
 springdoc:
   api-docs:

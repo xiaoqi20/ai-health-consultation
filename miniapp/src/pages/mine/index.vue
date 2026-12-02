@@ -70,6 +70,10 @@ function goWarnings(): void {
   uni.navigateTo({ url: '/pages-sub/warning/index' })
 }
 
+function goMedications(): void {
+  uni.navigateTo({ url: '/pages-sub/medication/index' })
+}
+
 function goLibrary(docType?: string): void {
   const query = docType ? `?docType=${encodeURIComponent(docType)}` : ''
   uni.navigateTo({ url: `/pages-sub/library/index${query}` })
@@ -172,7 +176,7 @@ function handleShare(): void {
       <view class="mine-group">
         <button
           class="btn-reset mine-cell"
-          @click="showPhaseTip('我的用药', 'Phase 2.2')"
+          @click="goMedications"
         >
           <text class="mine-cell-title">我的用药</text>
           <image class="mine-cell-arrow" :src="ICON_ARROW_RIGHT_GRAY" mode="aspectFit" />

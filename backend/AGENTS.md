@@ -56,6 +56,11 @@
   1. **构造器注入**：所有 Service / Controller 一律使用构造器注入（推荐配合 Lombok `@RequiredArgsConstructor`），禁止字段 `@Autowired`。
   2. **Entity 与 DTO/VO 严格隔离**：`Controller` 接收参数必须用 `DTO` 并加 `@Valid`（Jakarta Validation）；返回值必须封装为 `Result<VO>`，**严禁直接将 `@TableName` Entity 暴露给接口**。
   3. **Controller 保持薄层**：Controller 只做参数校验、读取当前登录用户 ID、调用 Service 和封装响应，严禁写业务逻辑或跨模块直调 Mapper。
+  4. **中文文档与代码注释规范**：
+     - 类顶部统一带中文 Javadoc（含 `@author xiaoqi`、`@date YYYY-MM-DD`）；
+     - `Controller`、`Service`、`ServiceImpl`（含所有公开与私有辅助方法）、定时任务、`Entity` 静态工厂及 `Enum` 辅助方法均需补全中文 Javadoc（功能摘要 + `@param` + `@return` + `@author` + `@date`）；
+     - 所有 Java `record` VO 必须在类 Javadoc 中用 `@param <字段名> <中文业务说明>` 逐项写清全部字段注释，静态 `from(...)` 方法同步补全 Javadoc；`DTO`、`Entity` 及类常量需配 `/** ... */` 中文注释；
+     - `ServiceImpl` 中多步骤核心流程使用 `// 1、...`、`// 2、...` 分步中文注释；所有注释仅写业务作用，不出现数据库表名与字段名。
 
 ### 现有核心入口速查索引（按需定位，免全局扫描）
 
@@ -72,6 +77,7 @@
 | 业务域 `library` | `module/library/controller/AppHealthLibraryController.java`（含对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `consult` | `module/consult/controller/AppConsultController.java`（含 `client/AiConsultGatewayClient.java` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `health` | `module/health/controller/AppHealthController.java`（含 `enums/` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
+| 业务域 `medication` | `module/medication/controller/AppMedicationController.java`（含 `enums/`、`MedicationReminderScheduler.java` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | Flyway 迁移脚本 | `src/main/resources/db/migration/{V1__init_p0,V2__init_p1,V3__init_p2,V4__seed_health_warning_rules}.sql` |
 
 ---

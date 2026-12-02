@@ -246,3 +246,28 @@ export const ICON_HEART_PULSE = toSvgDataUri(
 export const ICON_CLOCK_GRAY = toSvgDataUri(
   `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="8" cy="8" r="6.2" stroke="#86909C" stroke-width="1.3"/><path d="M8 4.8v3.4l2.2 1.3" stroke="#86909C" stroke-width="1.3" stroke-linecap="round"/></svg>`,
 )
+
+/** 我的用药：右上角竖三点菜单图标 */
+export const ICON_MORE_VERTICAL = toSvgDataUri(
+  `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="5.5" r="1.7" fill="#4E5969"/><circle cx="12" cy="12" r="1.7" fill="#4E5969"/><circle cx="12" cy="18.5" r="1.7" fill="#4E5969"/></svg>`,
+)
+
+/** 我的用药：菜单编辑笔图标 */
+export const ICON_EDIT_GRAY = toSvgDataUri(
+  `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 20h9" stroke="#4E5969" stroke-width="1.8" stroke-linecap="round"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z" stroke="#4E5969" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+)
+
+/** 我的用药：提醒铃铛图标 */
+export const ICON_BELL_GRAY = toSvgDataUri(
+  `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" stroke="#4E5969" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M13.73 21a2 2 0 0 1-3.46 0" stroke="#4E5969" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+)
+
+/** 我的用药：悬浮新增白色加号 */
+export const ICON_PLUS_WHITE = toSvgDataUri(
+  `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 4v16M4 12h16" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/></svg>`,
+)
+
+/** 抽屉今日用药：蓝色胶囊图标 */
+export const ICON_PILL_BLUE = toSvgDataUri(
+  `<svg width="16" height="16" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M6.8 13.2 13.2 6.8a3.2 3.2 0 1 1 4.5 4.5l-6.4 6.4a3.2 3.2 0 0 1-4.5-4.5Z" stroke="#165DFF" stroke-width="1.6" transform="translate(-2 -2)"/><path d="M8.5 8.5l3 3" stroke="#165DFF" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+)
