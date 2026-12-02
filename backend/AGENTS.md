@@ -78,7 +78,8 @@
 | 业务域 `consult` | `module/consult/controller/AppConsultController.java`（含 `client/AiConsultGatewayClient.java` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `health` | `module/health/controller/AppHealthController.java`（含 `enums/` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `medication` | `module/medication/controller/AppMedicationController.java`（含 `enums/`、`MedicationReminderScheduler.java` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
-| Flyway 迁移脚本 | `src/main/resources/db/migration/{V1__init_p0,V2__init_p1,V3__init_p2,V4__seed_health_warning_rules}.sql` |
+| 业务域 `device` | `module/device/controller/AppDeviceController.java`（含 `enums/` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
+| Flyway 迁移脚本 | `src/main/resources/db/migration/{V1__init_p0,V2__init_p1,V3__init_p2,V4__seed_health_warning_rules,V5__seed_device_catalog}.sql` |
 
 ---
 

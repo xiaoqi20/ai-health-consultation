@@ -223,4 +223,17 @@ class HealthDataServiceImplTest {
                 .isInstanceOf(BusinessException.class)
                 .satisfies(ex -> assertThat(((BusinessException) ex).getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode()));
     }
+
+    @Test
+    @DisplayName("按设备删除本人历史测量记录时应校验非空并执行清理")
+    void shouldDeleteMetricsByDeviceForOwnerOnly() {
+        when(metricRecordMapper.delete(any())).thenReturn(3);
+
+        int removed = healthDataService.deleteDeviceMetrics(101L, 88L);
+        int ignored = healthDataService.deleteDeviceMetrics(101L, null);
+
+        assertThat(removed).isEqualTo(3);
+        assertThat(ignored).isZero();
+        verify(metricRecordMapper).delete(any());
+    }
 }

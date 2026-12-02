@@ -147,24 +147,70 @@ public class HealthDataServiceImpl implements HealthDataService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public CreateHealthMetricResultVO createMetricRecord(Long currentUserId, CreateHealthMetricDTO dto) {
+        return saveMetricRecordAndEvaluate(currentUserId, null, dto, MetricSourceType.MANUAL);
+    }
+
+    /**
+     * 供智能设备模块同步一条带设备来源标识的测量记录，并按已审核规则评估预警
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @param deviceId      来源用户设备主键 ID
+     * @param dto           测量数据请求
+     * @param sourceType    数据来源枚举（为空时默认归类为模拟设备）
+     * @return 落库记录与可能触发的预警信息
+     * @author xiaoqi
+     * @date 2026-12-02
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public CreateHealthMetricResultVO recordDeviceMetric(
+            Long currentUserId,
+            Long deviceId,
+            CreateHealthMetricDTO dto,
+            MetricSourceType sourceType
+    ) {
+        MetricSourceType effectiveSource = sourceType == null ? MetricSourceType.SIMULATED : sourceType;
+        return saveMetricRecordAndEvaluate(currentUserId, deviceId, dto, effectiveSource);
+    }
+
+    /**
+     * 校验、持久化单条测量记录并执行已审核预警规则匹配
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @param deviceId      来源设备 ID（手动录入传 null）
+     * @param dto           测量数据请求
+     * @param sourceType    数据来源枚举
+     * @return 落库记录与可能触发的预警信息
+     * @author xiaoqi
+     * @date 2026-12-02
+     */
+    private CreateHealthMetricResultVO saveMetricRecordAndEvaluate(
+            Long currentUserId,
+            Long deviceId,
+            CreateHealthMetricDTO dto,
+            MetricSourceType sourceType
+    ) {
+        // 1、校验指标编码与主副生理数值范围
         HealthMetricType metricType = HealthMetricType.fromCode(dto.metricType());
         validateMetricValues(metricType, dto.valuePrimary(), dto.valueSecondary());
 
+        // 2、解析测量时间并在本地生成记录实体落库
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime measuredAt = parseMeasuredAt(dto.measuredAt(), now);
 
         HealthMetricRecord record = HealthMetricRecord.create(
                 currentUserId,
-                null,
+                deviceId,
                 metricType,
                 dto.valuePrimary(),
                 dto.valueSecondary(),
-                MetricSourceType.MANUAL.name(),
+                sourceType.name(),
                 measuredAt,
                 now
         );
         metricRecordMapper.insert(record);
 
+        // 3、按已启用预警规则实时评估并在触发时记录预警
         HealthWarningRecord warning = evaluateAndSaveWarning(currentUserId, metricType, record, now);
 
         return CreateHealthMetricResultVO.builder()
@@ -344,6 +390,28 @@ public class HealthDataServiceImpl implements HealthDataService {
         }
         HealthWarningRecord latest = unread.get(0);
         return "健康预警：" + latest.getTitle() + "（" + latest.getTriggerValue() + "）";
+    }
+
+    /**
+     * 删除指定用户下关联某个监测设备的全部历史健康指标记录
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @param deviceId      来源监测设备 ID
+     * @return 实际删除的指标记录条数
+     * @author xiaoqi
+     * @date 2026-12-02
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int deleteDeviceMetrics(Long currentUserId, Long deviceId) {
+        if (currentUserId == null || deviceId == null) {
+            return 0;
+        }
+        return metricRecordMapper.delete(
+                new LambdaQueryWrapper<HealthMetricRecord>()
+                        .eq(HealthMetricRecord::getUserId, currentUserId)
+                        .eq(HealthMetricRecord::getDeviceId, deviceId)
+        );
     }
 
     private RealtimeMetricVO buildRealtimeMetric(HealthMetricType type, List<HealthMetricRecord> list) {

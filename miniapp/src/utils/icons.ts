@@ -271,3 +271,28 @@ export const ICON_PLUS_WHITE = toSvgDataUri(
 export const ICON_PILL_BLUE = toSvgDataUri(
   `<svg width="16" height="16" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M6.8 13.2 13.2 6.8a3.2 3.2 0 1 1 4.5 4.5l-6.4 6.4a3.2 3.2 0 0 1-4.5-4.5Z" stroke="#165DFF" stroke-width="1.6" transform="translate(-2 -2)"/><path d="M8.5 8.5l3 3" stroke="#165DFF" stroke-width="1.6" stroke-linecap="round"/></svg>`,
 )
+
+/** 智能设备：智能手表图标 */
+export const ICON_DEVICE_WATCH = toSvgDataUri(
+  `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="7" y="5" width="10" height="14" rx="2.5" stroke="#4E5969" stroke-width="1.7"/><path d="M9 5V2.8A.8.8 0 0 1 9.8 2h4.4a.8.8 0 0 1 .8.8V5M9 19v2.2a.8.8 0 0 0 .8.8h4.4a.8.8 0 0 0 .8-.8V19" stroke="#4E5969" stroke-width="1.7" stroke-linecap="round"/><path d="M12 9.5v2.8l1.8 1.2" stroke="#165DFF" stroke-width="1.7" stroke-linecap="round"/></svg>`,
+)
+
+/** 智能设备：体重秤图标 */
+export const ICON_DEVICE_SCALE = toSvgDataUri(
+  `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="4" y="4" width="16" height="16" rx="3" stroke="#4E5969" stroke-width="1.7"/><rect x="8" y="6.8" width="8" height="3.6" rx="1.2" stroke="#165DFF" stroke-width="1.5"/><path d="M12 10.4 13.3 8" stroke="#165DFF" stroke-width="1.4" stroke-linecap="round"/></svg>`,
+)
+
+/** 智能设备：血压计图标 */
+export const ICON_DEVICE_BP = toSvgDataUri(
+  `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="4" y="6" width="9" height="12" rx="2" stroke="#4E5969" stroke-width="1.7"/><rect x="6.2" y="8.4" width="4.6" height="3.6" rx="0.8" stroke="#165DFF" stroke-width="1.4"/><path d="M13 13.5h2.2a2.8 2.8 0 0 0 2.8-2.8V8.5M16 5.5h4v5a2 2 0 0 1-4 0v-5Z" stroke="#4E5969" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+)
+
+/** 智能设备：血糖仪图标 */
+export const ICON_DEVICE_GLUCOSE = toSvgDataUri(
+  `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 3.5c2.8 3.6 5.5 6.8 5.5 10a5.5 5.5 0 1 1-11 0c0-3.2 2.7-6.4 5.5-10Z" stroke="#4E5969" stroke-width="1.7" stroke-linejoin="round"/><path d="M9.8 14.2a2.6 2.6 0 0 0 2.6 2.3" stroke="#165DFF" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+)
+
+/** 智能设备：指夹式血氧仪图标 */
+export const ICON_DEVICE_OXIMETER = toSvgDataUri(
+  `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="5" y="6" width="14" height="12" rx="3" stroke="#4E5969" stroke-width="1.7"/><path d="M7.5 12h2.2l1.1-2.4 1.8 4.8 1.2-2.4h2.7" stroke="#165DFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+)

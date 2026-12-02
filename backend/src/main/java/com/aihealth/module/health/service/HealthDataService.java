@@ -2,6 +2,7 @@ package com.aihealth.module.health.service;
 
 import com.aihealth.common.result.PageVO;
 import com.aihealth.module.health.dto.CreateHealthMetricDTO;
+import com.aihealth.module.health.enums.MetricSourceType;
 import com.aihealth.module.health.vo.CreateHealthMetricResultVO;
 import com.aihealth.module.health.vo.HealthTrendVO;
 import com.aihealth.module.health.vo.HealthWarningDetailVO;
@@ -32,6 +33,24 @@ public interface HealthDataService {
      * @return 落库记录与可能触发的预警信息
      */
     CreateHealthMetricResultVO createMetricRecord(Long currentUserId, CreateHealthMetricDTO dto);
+
+    /**
+     * 供智能设备模块同步一条带设备来源标识的测量记录，并按已审核规则评估预警
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @param deviceId      来源用户设备主键 ID
+     * @param dto           测量数据请求
+     * @param sourceType    数据来源枚举（为空时默认归类为模拟设备）
+     * @return 落库记录与可能触发的预警信息
+     * @author xiaoqi
+     * @date 2026-12-02
+     */
+    CreateHealthMetricResultVO recordDeviceMetric(
+            Long currentUserId,
+            Long deviceId,
+            CreateHealthMetricDTO dto,
+            MetricSourceType sourceType
+    );
 
     /**
      * 查询当前用户指定指标的真实测量趋势（缺失日期保持为空，不伪造插值）
@@ -77,4 +96,15 @@ public interface HealthDataService {
      * @return 预警摘要文案
      */
     String getLatestUnreadWarningSummary(Long currentUserId);
+
+    /**
+     * 删除指定用户下关联某个监测设备的全部历史健康指标记录
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @param deviceId      来源监测设备 ID
+     * @return 实际删除的指标记录条数
+     * @author xiaoqi
+     * @date 2026-12-02
+     */
+    int deleteDeviceMetrics(Long currentUserId, Long deviceId);
 }

@@ -74,6 +74,10 @@ function goMedications(): void {
   uni.navigateTo({ url: '/pages-sub/medication/index' })
 }
 
+function goDevices(): void {
+  uni.navigateTo({ url: '/pages-sub/devices/index' })
+}
+
 function goLibrary(docType?: string): void {
   const query = docType ? `?docType=${encodeURIComponent(docType)}` : ''
   uni.navigateTo({ url: `/pages-sub/library/index${query}` })
@@ -183,7 +187,7 @@ function handleShare(): void {
         </button>
         <button
           class="btn-reset mine-cell has-divider"
-          @click="showPhaseTip('设备管理', 'Phase 2.3')"
+          @click="goDevices"
         >
           <text class="mine-cell-title">设备管理</text>
           <image class="mine-cell-arrow" :src="ICON_ARROW_RIGHT_GRAY" mode="aspectFit" />
