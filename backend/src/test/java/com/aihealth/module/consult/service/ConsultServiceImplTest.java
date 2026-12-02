@@ -30,6 +30,7 @@ import com.aihealth.module.consult.vo.ConsultHomeVO;
 import com.aihealth.module.consult.vo.ConsultMessageVO;
 import com.aihealth.module.consult.vo.ConsultReplyVO;
 import com.aihealth.module.consult.vo.ConsultSessionVO;
+import com.aihealth.module.health.service.HealthDataService;
 import com.aihealth.module.library.service.HealthLibraryService;
 import com.aihealth.module.library.vo.HealthDocVO;
 import com.aihealth.module.library.vo.HealthFileVO;
@@ -80,6 +81,8 @@ class ConsultServiceImplTest {
     private HealthProfileService healthProfileService;
     @Mock
     private HealthLibraryService healthLibraryService;
+    @Mock
+    private HealthDataService healthDataService;
 
     private ConsultServiceImpl consultService;
 
@@ -122,6 +125,7 @@ class ConsultServiceImplTest {
                 dailyHealthTipMapper,
                 healthProfileService,
                 healthLibraryService,
+                healthDataService,
                 gatewayClient,
                 new ObjectMapper(),
                 transactionTemplate
@@ -136,6 +140,7 @@ class ConsultServiceImplTest {
                 new BasicInfoVO("张三", "MALE", "A", new BigDecimal("175.0"), new BigDecimal("68.0"), false),
                 List.of(), List.of(), List.of()
         ));
+        when(healthDataService.getLatestUnreadWarningSummary(101L)).thenReturn("");
 
         ConsultHomeVO home = consultService.getHome(101L);
 

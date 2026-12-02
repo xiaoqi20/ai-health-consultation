@@ -211,3 +211,38 @@ export const ICON_TRASH_GRAY = toSvgDataUri(
 export const ICON_NEW_CHAT = toSvgDataUri(
   `<svg width="18" height="18" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M10 3.5H5.5A2 2 0 0 0 3.5 5.5v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V10" stroke="#165DFF" stroke-width="1.6" stroke-linecap="round"/><path d="M13.5 2.8a1.6 1.6 0 0 1 2.3 2.3l-5.5 5.5-2.8.5.5-2.8 5.5-5.5Z" stroke="#165DFF" stroke-width="1.5" stroke-linejoin="round"/></svg>`,
 )
+
+/** 健康预警：查看报告蓝色右箭头 */
+export const ICON_ARROW_RIGHT_BLUE = toSvgDataUri(
+  `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M6 3.5L10.5 8 6 12.5" stroke="#165DFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+)
+
+/** 预警详情：趋势图绿色柱状图标 */
+export const ICON_TREND_GREEN = toSvgDataUri(
+  `<svg width="18" height="18" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3 3.5v13h14" stroke="#00A83C" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.5 13.5v-4M10 13.5v-7M13.5 13.5v-5.5" stroke="#00A83C" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+)
+
+/** 预警详情：蓝色关注感叹圆标 */
+export const ICON_INSIGHT_ALERT_WHITE = toSvgDataUri(
+  `<svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="8.8" y="4" width="2.4" height="8" rx="1.2" fill="#FFFFFF"/><circle cx="10" cy="14.8" r="1.4" fill="#FFFFFF"/></svg>`,
+)
+
+/** 预警详情：绿色健康建议图标 */
+export const ICON_INSIGHT_ADVICE_WHITE = toSvgDataUri(
+  `<svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M6.5 11.5l5-5a2.8 2.8 0 0 1 4 4l-5 5a2.8 2.8 0 0 1-4-4Z" stroke="#FFFFFF" stroke-width="1.8"/><path d="M8.5 9.5l3 3" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+)
+
+/** 实时数据：刷新图标 */
+export const ICON_REFRESH_GRAY = toSvgDataUri(
+  `<svg width="17" height="17" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M16.5 9.5a6.5 6.5 0 0 0-11-4.7M3.5 10.5a6.5 6.5 0 0 0 11 4.7" stroke="#4E5969" stroke-width="1.6" stroke-linecap="round"/><path d="M16.5 5v4.5H12M3.5 15v-4.5H8" stroke="#4E5969" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+)
+
+/** 实时数据：红心心率图标 */
+export const ICON_HEART_PULSE = toSvgDataUri(
+  `<svg width="16" height="16" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M10 17s-6.5-4.1-6.5-8.5A3.6 3.6 0 0 1 10 6.2a3.6 3.6 0 0 1 6.5 2.3C16.5 12.9 10 17 10 17Z" fill="#FFFFFF"/><path d="M5.5 10h2.2l1-2 1.8 4 1-2h2.5" stroke="#F53F3F" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+)
+
+/** 历史记录：时钟图标 */
+export const ICON_CLOCK_GRAY = toSvgDataUri(
+  `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="8" cy="8" r="6.2" stroke="#86909C" stroke-width="1.3"/><path d="M8 4.8v3.4l2.2 1.3" stroke="#86909C" stroke-width="1.3" stroke-linecap="round"/></svg>`,
+)

@@ -71,7 +71,8 @@
 | 业务域 `profile` | `module/profile/controller/AppHealthProfileController.java`（含对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `library` | `module/library/controller/AppHealthLibraryController.java`（含对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `consult` | `module/consult/controller/AppConsultController.java`（含 `client/AiConsultGatewayClient.java` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
-| Flyway 迁移脚本 | `src/main/resources/db/migration/{V1__init_p0,V2__init_p1,V3__init_p2}.sql` |
+| 业务域 `health` | `module/health/controller/AppHealthController.java`（含 `enums/` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
+| Flyway 迁移脚本 | `src/main/resources/db/migration/{V1__init_p0,V2__init_p1,V3__init_p2,V4__seed_health_warning_rules}.sql` |
 
 ---
 

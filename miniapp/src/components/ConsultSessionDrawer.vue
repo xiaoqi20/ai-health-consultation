@@ -1,10 +1,17 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { deleteConsultSession, getConsultSessions } from '@/api/consult'
+import { getRealtimeHealth } from '@/api/health'
 import PageState from '@/components/PageState.vue'
 import type { ConsultSessionVO } from '@/types/consult'
 import { getSessionTypeLabel } from '@/types/consult'
-import { ICON_NEW_CHAT, ICON_TRASH_GRAY } from '@/utils/icons'
+import type { RealtimeHealthVO } from '@/types/health'
+import {
+  ICON_ARROW_RIGHT_BLUE,
+  ICON_NEW_CHAT,
+  ICON_REFRESH_GRAY,
+  ICON_TRASH_GRAY,
+} from '@/utils/icons'
 
 interface Props {
   visible: boolean
@@ -25,11 +32,18 @@ const loading = ref<boolean>(false)
 const loadError = ref<boolean>(false)
 const sessions = ref<ConsultSessionVO[]>([])
 
+const realtimeLoading = ref<boolean>(false)
+const realtimeError = ref<boolean>(false)
+const realtimeData = ref<RealtimeHealthVO | null>(null)
+
 watch(
   () => props.visible,
   (val) => {
-    if (val && activeTab.value === 'history') {
+    if (!val) return
+    if (activeTab.value === 'history') {
       void fetchSessions()
+    } else {
+      void fetchRealtime()
     }
   },
 )
@@ -47,10 +61,24 @@ async function fetchSessions(): Promise<void> {
   }
 }
 
+async function fetchRealtime(): Promise<void> {
+  realtimeLoading.value = true
+  realtimeError.value = false
+  try {
+    realtimeData.value = await getRealtimeHealth()
+  } catch {
+    realtimeError.value = true
+  } finally {
+    realtimeLoading.value = false
+  }
+}
+
 function handleSwitchTab(tab: 'history' | 'realtime'): void {
   activeTab.value = tab
   if (tab === 'history') {
     void fetchSessions()
+  } else {
+    void fetchRealtime()
   }
 }
 
@@ -83,8 +111,9 @@ function handleDelete(session: ConsultSessionVO): void {
   })
 }
 
-function handlePlaceholderFeature(): void {
-  uni.showToast({ title: '该服务入口将在 Phase 2 接入后开放', icon: 'none' })
+function goSubPage(url: string): void {
+  emit('close')
+  uni.navigateTo({ url })
 }
 </script>
 
@@ -119,7 +148,15 @@ function handlePlaceholderFeature(): void {
             <text>开启新对话</text>
           </button>
 
-          <view class="history-heading">所有对话</view>
+          <view class="history-head-row">
+            <text class="history-heading">所有对话</text>
+            <button
+              class="btn-reset manage-history-btn"
+              @click="goSubPage('/pages-sub/warning/history')"
+            >
+              管理全部
+            </button>
+          </view>
 
           <PageState v-if="loading" status="loading" message="正在加载历史对话..." />
           <PageState
@@ -161,18 +198,58 @@ function handlePlaceholderFeature(): void {
         </view>
       </scroll-view>
 
-      <!-- 实时数据占位面板（Phase 2.1 正式接入） -->
-      <view v-else class="realtime-placeholder">
-        <view class="realtime-tip-card">
-          <view class="realtime-tip-title">实时健康数据 & 今日用药</view>
-          <view class="realtime-tip-desc">
-            监测设备实时指标、血压趋势图及每日用药提醒将在 Phase 2.1 与 2.2 接入后在此同步展示。
+      <!-- 实时数据面板（接入真实 /api/app/health/realtime） -->
+      <scroll-view v-else scroll-y class="drawer-scroll">
+        <view class="realtime-inner">
+          <view class="realtime-head-row">
+            <text class="realtime-sec-title">健康数据</text>
+            <button class="btn-reset refresh-icon-btn" aria-label="刷新" @click="fetchRealtime">
+              <image class="refresh-icon-img" :src="ICON_REFRESH_GRAY" mode="aspectFit" />
+            </button>
           </view>
-          <button class="btn-reset realtime-action-btn" @click="handlePlaceholderFeature">
-            了解后续能力
-          </button>
+          <view class="realtime-sync-time">
+            {{ realtimeData?.lastSyncAt ? `最近同步：${realtimeData.lastSyncAt}` : '暂无实测同步数据' }}
+          </view>
+
+          <PageState v-if="realtimeLoading" status="loading" message="正在获取健康数据..." />
+          <PageState
+            v-else-if="realtimeError"
+            status="error"
+            message="读取健康数据失败"
+            @retry="fetchRealtime"
+          />
+
+          <template v-else-if="realtimeData">
+            <view class="drawer-metrics-grid">
+              <view
+                v-for="metric in realtimeData.metrics"
+                :key="metric.metricType"
+                class="drawer-metric-card"
+              >
+                <view class="drawer-metric-label">{{ metric.metricLabel }}</view>
+                <view class="drawer-metric-val">{{ metric.displayValue }}</view>
+                <view class="drawer-metric-unit">{{ metric.unit }}</view>
+                <view class="drawer-metric-meta">
+                  {{ metric.hasData ? `${metric.sourceLabel} · ${metric.trendLabel}` : '暂无实测数据' }}
+                </view>
+              </view>
+            </view>
+
+            <view class="drawer-entry-list">
+              <view class="drawer-entry-card" @click="goSubPage('/pages-sub/warning/realtime')">
+                <text class="drawer-entry-text">查看趋势图表与记录测量值</text>
+                <image class="drawer-entry-arrow" :src="ICON_ARROW_RIGHT_BLUE" mode="aspectFit" />
+              </view>
+              <view class="drawer-entry-card" @click="goSubPage('/pages-sub/warning/index')">
+                <text class="drawer-entry-text">
+                  健康预警记录{{ realtimeData.unreadWarningCount > 0 ? `（${realtimeData.unreadWarningCount} 条未读）` : '' }}
+                </text>
+                <image class="drawer-entry-arrow" :src="ICON_ARROW_RIGHT_BLUE" mode="aspectFit" />
+              </view>
+            </view>
+          </template>
         </view>
-      </view>
+      </scroll-view>
     </view>
   </view>
 </template>
@@ -245,7 +322,8 @@ function handlePlaceholderFeature(): void {
   min-height: 0;
 }
 
-.history-inner {
+.history-inner,
+.realtime-inner {
   padding: 16px 14px 28px;
 }
 
@@ -269,11 +347,22 @@ function handlePlaceholderFeature(): void {
   height: 18px;
 }
 
+.history-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
 .history-heading {
   font-size: 14px;
   font-weight: 500;
   color: #4E5969;
-  margin-bottom: 10px;
+}
+
+.manage-history-btn {
+  font-size: 12.5px;
+  color: #165DFF;
 }
 
 .session-list {
@@ -357,37 +446,97 @@ function handlePlaceholderFeature(): void {
   height: 15px;
 }
 
-.realtime-placeholder {
-  padding: 20px 14px;
-}
-
-.realtime-tip-card {
-  background-color: #FFFFFF;
-  border-radius: 12px;
-  padding: 16px;
+.realtime-head-row {
   display: flex;
-  flex-direction: column;
-  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
 }
 
-.realtime-tip-title {
+.realtime-sec-title {
   font-size: 15px;
   font-weight: 500;
   color: var(--text-1);
 }
 
-.realtime-tip-desc {
+.refresh-icon-btn {
+  padding: 4px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.refresh-icon-img {
+  width: 16px;
+  height: 16px;
+}
+
+.realtime-sync-time {
+  font-size: 12px;
+  color: #86909C;
+  margin-bottom: 12px;
+}
+
+.drawer-metrics-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.drawer-metric-card {
+  background-color: #FFFFFF;
+  border-radius: 10px;
+  padding: 12px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.02);
+}
+
+.drawer-metric-label {
   font-size: 13px;
-  line-height: 1.55;
+  color: #4E5969;
+  margin-bottom: 6px;
+}
+
+.drawer-metric-val {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--text-1);
+  line-height: 1.2;
+}
+
+.drawer-metric-unit {
+  font-size: 11px;
+  color: #86909C;
+  margin-bottom: 6px;
+}
+
+.drawer-metric-meta {
+  font-size: 11px;
   color: #4E5969;
 }
 
-.realtime-action-btn {
-  align-self: flex-start;
-  padding: 6px 14px;
-  border-radius: 999px;
-  background-color: #E8F1FF;
+.drawer-entry-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.drawer-entry-card {
+  background-color: #FFFFFF;
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.drawer-entry-text {
+  font-size: 13.5px;
   color: #165DFF;
-  font-size: 13px;
+  font-weight: 500;
+}
+
+.drawer-entry-arrow {
+  width: 15px;
+  height: 15px;
 }
 </style>

@@ -1,6 +1,7 @@
 ﻿<script setup lang="ts">
 import { onShow } from '@dcloudio/uni-app'
 import { computed, ref } from 'vue'
+import { getHealthWarnings } from '@/api/health'
 import { getCurrentUser } from '@/api/user'
 import AppNavBar from '@/components/AppNavBar.vue'
 import { useAppStore } from '@/store/app'
@@ -25,7 +26,7 @@ const showSubPreviewModal = ref<boolean>(false)
 const profile = computed(() => userStore.userInfo)
 
 onShow(() => {
-  // 每次进入个人中心刷新最新资料与积分余额
+  // 每次进入个人中心刷新最新资料、积分余额及未读预警状态
   if (userStore.isLoggedIn) {
     void getCurrentUser()
       .then((res) => {
@@ -33,6 +34,13 @@ onShow(() => {
       })
       .catch(() => {
         // 保持本地缓存视图，避免打断展示
+      })
+    void getHealthWarnings(1, 1, 'UNREAD')
+      .then((page) => {
+        appStore.setHasUnreadWarning(page.total > 0)
+      })
+      .catch(() => {
+        // 静默忽略未读角标刷新异常
       })
   }
 })
@@ -56,6 +64,10 @@ function goAbout(): void {
 
 function goHealthProfile(): void {
   uni.navigateTo({ url: '/pages-sub/profile/index' })
+}
+
+function goWarnings(): void {
+  uni.navigateTo({ url: '/pages-sub/warning/index' })
 }
 
 function goLibrary(docType?: string): void {
@@ -106,7 +118,7 @@ function handleShare(): void {
           </view>
           <button
             class="btn-reset mine-warning-link"
-            @click="showPhaseTip('健康预警', 'Phase 2.1')"
+            @click="goWarnings"
           >
             <text>健康预警</text>
             <view v-if="appStore.hasUnreadWarning" class="mine-warning-dot" />

@@ -12,6 +12,20 @@ import type {
   ConsultSummaryCardVO,
 } from '@/types/consult'
 import type {
+  CreateHealthMetricRequest,
+  CreateHealthMetricResultVO,
+  HealthMetricRecordVO,
+  HealthMetricType,
+  HealthTrendVO,
+  HealthWarningDetailVO,
+  HealthWarningVO,
+  RealtimeHealthVO,
+  RealtimeMetricVO,
+  WarningReadStatus,
+  WarningRiskLevel,
+} from '@/types/health'
+import { getMetricTypeLabel, getMetricUnit, getRiskLevelLabel } from '@/types/health'
+import type {
   CreateHealthDocRequest,
   HealthDocDetailVO,
   HealthDocType,
@@ -98,6 +112,163 @@ let mockConsultSeq = 1
 const mockConsultFiles = new Map<number, { file: HealthFileVO; bound: boolean }>()
 const mockConsultSessions: ConsultSessionVO[] = []
 const mockConsultMessages = new Map<number, ConsultMessageVO[]>()
+
+/** 内存模拟健康指标与预警记录（默认严格空态，不预置虚假演示预警） */
+let mockHealthSeq = 1
+const mockHealthRecords: HealthMetricRecordVO[] = []
+const mockHealthWarnings: HealthWarningVO[] = []
+
+function formatMetricDisplay(type: HealthMetricType, primary: number, secondary: number | null): string {
+  if (type === 'BLOOD_PRESSURE' && secondary !== null) {
+    return `${Math.round(primary)}/${Math.round(secondary)}`
+  }
+  if (type === 'BLOOD_GLUCOSE') {
+    return primary.toFixed(1)
+  }
+  return String(Math.round(primary))
+}
+
+function buildMockTrend(metricType: HealthMetricType, days: number): HealthTrendVO {
+  const safeDays = Math.max(7, Math.min(days, 90))
+  const today = new Date()
+  const categories: string[] = []
+  const primaryValues: Array<number | null> = []
+  const secondaryValues: Array<number | null> = []
+
+  const filtered = mockHealthRecords
+    .filter((r) => r.metricType === metricType)
+    .sort((a, b) => a.measuredAt.localeCompare(b.measuredAt))
+
+  const dayLatestMap = new Map<string, HealthMetricRecordVO>()
+  for (const item of filtered) {
+    dayLatestMap.set(item.measuredAt.slice(0, 10), item)
+  }
+
+  for (let i = safeDays - 1; i >= 0; i--) {
+    const d = new Date(today)
+    d.setDate(today.getDate() - i)
+    const isoDate = d.toISOString().slice(0, 10)
+    const label = `${d.getMonth() + 1}/${d.getDate()}`
+    categories.push(label)
+    const hit = dayLatestMap.get(isoDate)
+    if (hit) {
+      primaryValues.push(hit.valuePrimary)
+      secondaryValues.push(hit.valueSecondary)
+    } else {
+      primaryValues.push(null)
+      secondaryValues.push(null)
+    }
+  }
+
+  const hasAnyData = filtered.length > 0
+  const latest = hasAnyData ? filtered[filtered.length - 1] : null
+  const prev = filtered.length > 1 ? filtered[filtered.length - 2] : null
+
+  let latestValue = '--'
+  let latestTrendLabel = '暂无对比数据'
+  let averageValue = '--'
+  let averageTrendLabel = '暂无均值'
+
+  if (latest) {
+    latestValue = latest.displayValue
+    if (prev) {
+      const diff = latest.valuePrimary - prev.valuePrimary
+      latestTrendLabel = diff > 0 ? '↑ 较上次升高' : diff < 0 ? '↓ 较上次下降' : '与上次持平'
+    } else {
+      latestTrendLabel = '首次测量记录'
+    }
+    const avgP = filtered.reduce((acc, cur) => acc + cur.valuePrimary, 0) / filtered.length
+    if (metricType === 'BLOOD_PRESSURE') {
+      const secList = filtered.filter((r) => r.valueSecondary !== null)
+      const avgS =
+        secList.length > 0
+          ? secList.reduce((acc, cur) => acc + (cur.valueSecondary ?? 0), 0) / secList.length
+          : 0
+      averageValue = `${Math.round(avgP)}/${Math.round(avgS)}`
+    } else if (metricType === 'BLOOD_GLUCOSE') {
+      averageValue = avgP.toFixed(1)
+    } else {
+      averageValue = String(Math.round(avgP))
+    }
+    averageTrendLabel = latest.valuePrimary > avgP ? '↑ 近期偏高' : '波动平稳'
+  }
+
+  const series =
+    metricType === 'BLOOD_PRESSURE'
+      ? [
+          { name: '收缩压', color: '#D14338', values: primaryValues },
+          { name: '舒张压', color: '#2C6AE3', values: secondaryValues },
+        ]
+      : [{ name: getMetricTypeLabel(metricType), color: '#165DFF', values: primaryValues }]
+
+  return {
+    metricType,
+    metricLabel: getMetricTypeLabel(metricType),
+    unit: getMetricUnit(metricType),
+    days: safeDays,
+    latestValue,
+    latestTrendLabel,
+    averageValue,
+    averageTrendLabel,
+    categories,
+    series,
+    hasAnyData,
+  }
+}
+
+function evaluateMockWarning(record: HealthMetricRecordVO): HealthWarningVO | null {
+  const { metricType, valuePrimary, valueSecondary } = record
+  let riskLevel: WarningRiskLevel | null = null
+  let title = ''
+  let detailText = ''
+
+  if (metricType === 'BLOOD_PRESSURE' && valueSecondary !== null) {
+    if (valuePrimary >= 160 || valueSecondary >= 100) {
+      riskLevel = 'HIGH'
+      title = '血压明显升高提示'
+      detailText = '本次测得血压显著高于常规参考区间，建议静坐休息后复测，如有不适请及时线下就诊评估。'
+    } else if (valuePrimary >= 140 || valueSecondary >= 90) {
+      riskLevel = 'MEDIUM'
+      title = '血压偏高关注提示'
+      detailText = '本次血压高于常规参考范围，建议保持规律监测并关注近期波动情况，必要时咨询执业医师。'
+    }
+  } else if (metricType === 'HEART_RATE') {
+    if (valuePrimary > 100) {
+      riskLevel = 'MEDIUM'
+      title = '静息心率偏快提示'
+      detailText = '本次心率高于静息参考区间，建议平稳休息 10 分钟后复测，若持续偏快请结合症状咨询医生。'
+    } else if (valuePrimary < 50) {
+      riskLevel = 'MEDIUM'
+      title = '心率偏慢关注提示'
+      detailText = '本次心率低于常规参考区间，如伴有头晕或乏力，请及时前往医疗机构进一步检查。'
+    }
+  } else if (metricType === 'BLOOD_GLUCOSE' && valuePrimary >= 7.0) {
+    riskLevel = 'MEDIUM'
+    title = '血糖偏高关注提示'
+    detailText = '本次血糖数值偏高，建议结合空腹或餐后状态持续记录，规律监测后向医生咨询饮食与管理建议。'
+  } else if (metricType === 'BLOOD_OXYGEN' && valuePrimary < 94) {
+    riskLevel = 'HIGH'
+    title = '血氧饱和度偏低提示'
+    detailText = '本次血氧饱和度低于 94%，建议重新规范测量确认；若伴随胸闷或呼吸不适请立即就医。'
+  }
+
+  if (!riskLevel) return null
+  const warning: HealthWarningVO = {
+    id: mockHealthSeq++,
+    metricType,
+    metricLabel: getMetricTypeLabel(metricType),
+    riskLevel,
+    riskLevelLabel: getRiskLevelLabel(riskLevel),
+    title,
+    detailText,
+    triggerValue: `${record.displayValue} ${record.unit}`,
+    readStatus: 'UNREAD',
+    triggeredAt: record.measuredAt,
+    dateGroup: '今天',
+  }
+  mockHealthWarnings.unshift(warning)
+  return warning
+}
 
 const MOCK_DISCLAIMER = '以上内容仅供健康参考，不能替代专业医生的面诊、诊断或处方。'
 
@@ -264,8 +435,9 @@ export async function handleMockRequest<T, D = Record<string, unknown>>(
   }
 
   if (method === 'GET' && url === '/api/app/consult/home') {
+    const firstUnread = mockHealthWarnings.find((w) => w.readStatus === 'UNREAD')
     const homeData: ConsultHomeVO = {
-      warningText: '',
+      warningText: firstUnread ? `健康预警：${firstUnread.title}（${firstUnread.triggerValue}）` : '',
       dailyTip: {
         id: 1,
         title: '合理用药小贴士：避免同类退热镇痛药叠加使用',
@@ -764,6 +936,170 @@ export async function handleMockRequest<T, D = Record<string, unknown>>(
       syncMockLibraryTags()
       return ok(null as unknown as T)
     }
+  }
+
+  if (method === 'GET' && url === '/api/app/health/realtime') {
+    const metricOrder: HealthMetricType[] = ['BLOOD_PRESSURE', 'HEART_RATE', 'BLOOD_GLUCOSE', 'BLOOD_OXYGEN']
+    const metrics: RealtimeMetricVO[] = metricOrder.map((type) => {
+      const list = mockHealthRecords
+        .filter((r) => r.metricType === type)
+        .sort((a, b) => b.measuredAt.localeCompare(a.measuredAt))
+      const latest = list[0]
+      const prev = list[1]
+      if (!latest) {
+        return {
+          metricType: type,
+          metricLabel: getMetricTypeLabel(type),
+          unit: getMetricUnit(type),
+          hasData: false,
+          displayValue: '--',
+          valuePrimary: null,
+          valueSecondary: null,
+          trendLabel: '暂无对比数据',
+          trendDirection: 'NONE',
+          sourceType: '',
+          sourceLabel: '暂无数据',
+          measuredAt: '',
+          syncedAt: '',
+        }
+      }
+      let trendDirection: 'UP' | 'DOWN' | 'STABLE' = 'STABLE'
+      let trendLabel = '首次测量'
+      if (prev) {
+        const diff = Number((latest.valuePrimary - prev.valuePrimary).toFixed(1))
+        if (diff > 0) {
+          trendDirection = 'UP'
+          trendLabel = `↑ 较上次 +${diff}`
+        } else if (diff < 0) {
+          trendDirection = 'DOWN'
+          trendLabel = `↓ 较上次 ${diff}`
+        } else {
+          trendDirection = 'STABLE'
+          trendLabel = '与上次持平'
+        }
+      }
+      return {
+        metricType: type,
+        metricLabel: latest.metricLabel,
+        unit: latest.unit,
+        hasData: true,
+        displayValue: latest.displayValue,
+        valuePrimary: latest.valuePrimary,
+        valueSecondary: latest.valueSecondary,
+        trendLabel,
+        trendDirection,
+        sourceType: latest.sourceType,
+        sourceLabel: latest.sourceLabel,
+        measuredAt: latest.measuredAt,
+        syncedAt: latest.syncedAt,
+      }
+    })
+    const sortedRecent = [...mockHealthRecords].sort((a, b) => b.measuredAt.localeCompare(a.measuredAt))
+    const resp: RealtimeHealthVO = {
+      lastSyncAt: sortedRecent[0]?.syncedAt ?? '',
+      unreadWarningCount: mockHealthWarnings.filter((w) => w.readStatus === 'UNREAD').length,
+      metrics,
+      recentRecords: sortedRecent.slice(0, 10),
+    }
+    return ok(resp as unknown as T)
+  }
+
+  if (method === 'POST' && url === '/api/app/health/records') {
+    const body = (data ?? {}) as unknown as CreateHealthMetricRequest
+    if (!body.metricType || body.valuePrimary === undefined || body.valuePrimary === null) {
+      return fail(40000, '请完整填写测量指标与数值')
+    }
+    if (body.metricType === 'BLOOD_PRESSURE') {
+      if (body.valueSecondary === undefined || body.valueSecondary === null) {
+        return fail(40000, '录入血压时请同时填写收缩压和舒张压')
+      }
+      if (body.valuePrimary <= body.valueSecondary) {
+        return fail(40000, '收缩压必须大于舒张压')
+      }
+    }
+    const now = nowFormatted()
+    const measuredAt = (body.measuredAt ?? '').trim() || now
+    const secondary = body.metricType === 'BLOOD_PRESSURE' ? (body.valueSecondary ?? null) : null
+    const record: HealthMetricRecordVO = {
+      id: mockHealthSeq++,
+      metricType: body.metricType,
+      metricLabel: getMetricTypeLabel(body.metricType),
+      displayValue: formatMetricDisplay(body.metricType, body.valuePrimary, secondary),
+      valuePrimary: body.valuePrimary,
+      valueSecondary: secondary,
+      unit: getMetricUnit(body.metricType),
+      sourceType: 'MANUAL',
+      sourceLabel: '手动录入',
+      measuredAt,
+      syncedAt: now,
+    }
+    mockHealthRecords.unshift(record)
+    const triggeredWarning = evaluateMockWarning(record)
+    const result: CreateHealthMetricResultVO = { record, triggeredWarning }
+    return ok(result as unknown as T)
+  }
+
+  if (method === 'GET' && url === '/api/app/health/trends') {
+    const q = (data ?? {}) as Record<string, unknown>
+    const metricType = (String(q.metricType ?? 'BLOOD_PRESSURE') as HealthMetricType) || 'BLOOD_PRESSURE'
+    const days = Number(q.days ?? 30) || 30
+    return ok(buildMockTrend(metricType, days) as unknown as T)
+  }
+
+  if (method === 'GET' && url === '/api/app/health/warnings') {
+    const q = (data ?? {}) as Record<string, unknown>
+    const pageNum = Math.max(1, Number(q.pageNum ?? 1))
+    const pageSize = Math.max(1, Number(q.pageSize ?? 20))
+    const readStatus = q.readStatus ? (String(q.readStatus) as WarningReadStatus) : undefined
+    const filtered = readStatus
+      ? mockHealthWarnings.filter((w) => w.readStatus === readStatus)
+      : mockHealthWarnings
+    const start = (pageNum - 1) * pageSize
+    const page: PageResult<HealthWarningVO> = {
+      list: filtered.slice(start, start + pageSize),
+      total: filtered.length,
+      pageNum,
+      pageSize,
+    }
+    return ok(page as unknown as T)
+  }
+
+  if (method === 'POST' && url === '/api/app/health/warnings/read-all') {
+    mockHealthWarnings.forEach((w) => {
+      w.readStatus = 'READ'
+    })
+    return ok(null as unknown as T)
+  }
+
+  const warningDetailMatch = url.match(/^\/api\/app\/health\/warnings\/(\d+)$/)
+  if (method === 'GET' && warningDetailMatch) {
+    const id = Number(warningDetailMatch[1])
+    const found = mockHealthWarnings.find((w) => w.id === id)
+    if (!found) {
+      return fail(40400, '健康预警记录不存在')
+    }
+    found.readStatus = 'READ'
+    const trend = buildMockTrend(found.metricType, 30)
+    const detail: HealthWarningDetailVO = {
+      warning: { ...found },
+      ruleVersion: 'v1.0',
+      trend,
+      analysisLead: `根据您近期的${found.metricLabel}测量数据变化，整理以下健康监测参考要点：`,
+      insights: [
+        {
+          title: `${found.metricLabel}出现波动`,
+          description: `最近一次测量结果为 ${found.triggerValue}，建议在静息状态下间隔复测并记录测量前活动情况。`,
+          theme: 'blue',
+        },
+        {
+          title: '日常复测与就医参考',
+          description: '请保持规律作息与按医嘱管理，如连续多次偏离参考范围或伴随身体不适，请及时前往医院就诊。',
+          theme: 'green',
+        },
+      ],
+      disclaimer: MOCK_DISCLAIMER,
+    }
+    return ok(detail as unknown as T)
   }
 
   return fail(40400, `Mock 接口未定义：${method} ${url}`)

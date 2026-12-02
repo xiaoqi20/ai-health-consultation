@@ -134,7 +134,9 @@ async function fetchHomeData(): Promise<void> {
   loading.value = true
   loadError.value = false
   try {
-    homeData.value = await getConsultHome()
+    const home = await getConsultHome()
+    homeData.value = home
+    appStore.setHasUnreadWarning(Boolean(home.warningText))
   } catch {
     loadError.value = true
   } finally {
@@ -147,11 +149,18 @@ onMounted(() => {
 })
 
 onShow(() => {
-  // 从健康档案修改 AI 授权开关返回时，静默刷新授权状态显示
+  // 若从历史记录页面带回了待回看会话 ID，自动加载对应对话
+  const pendingSessionId = appStore.consumePendingConsultSessionId()
+  if (pendingSessionId) {
+    void loadHistorySession(pendingSessionId)
+  }
+
+  // 从健康档案或预警页返回时，静默刷新首页授权与预警横幅状态
   if (homeData.value) {
     void getConsultHome()
       .then((res) => {
         homeData.value = res
+        appStore.setHasUnreadWarning(Boolean(res.warningText))
       })
       .catch(() => {
         // 静默忽略后台刷新失败
@@ -181,7 +190,7 @@ function goProfileAuth(): void {
 }
 
 function handleWarningBanner(): void {
-  uni.showToast({ title: '健康预警详情将在 Phase 2.1 开放', icon: 'none' })
+  uni.navigateTo({ url: '/pages-sub/warning/index' })
 }
 
 function handleVoiceTip(): void {

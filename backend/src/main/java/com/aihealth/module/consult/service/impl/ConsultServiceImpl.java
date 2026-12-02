@@ -25,6 +25,7 @@ import com.aihealth.module.consult.vo.ConsultReplyVO;
 import com.aihealth.module.consult.vo.ConsultSessionVO;
 import com.aihealth.module.consult.vo.ConsultSummaryCardVO;
 import com.aihealth.module.consult.vo.DailyTipVO;
+import com.aihealth.module.health.service.HealthDataService;
 import com.aihealth.module.library.service.HealthLibraryService;
 import com.aihealth.module.library.vo.HealthDocVO;
 import com.aihealth.module.library.vo.HealthFileVO;
@@ -94,6 +95,7 @@ public class ConsultServiceImpl implements ConsultService {
     private final DailyHealthTipMapper dailyHealthTipMapper;
     private final HealthProfileService healthProfileService;
     private final HealthLibraryService healthLibraryService;
+    private final HealthDataService healthDataService;
     private final AiConsultGatewayClient aiConsultGatewayClient;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
@@ -105,6 +107,7 @@ public class ConsultServiceImpl implements ConsultService {
             DailyHealthTipMapper dailyHealthTipMapper,
             HealthProfileService healthProfileService,
             HealthLibraryService healthLibraryService,
+            HealthDataService healthDataService,
             AiConsultGatewayClient aiConsultGatewayClient,
             ObjectMapper objectMapper,
             TransactionTemplate transactionTemplate
@@ -115,6 +118,7 @@ public class ConsultServiceImpl implements ConsultService {
         this.dailyHealthTipMapper = dailyHealthTipMapper;
         this.healthProfileService = healthProfileService;
         this.healthLibraryService = healthLibraryService;
+        this.healthDataService = healthDataService;
         this.aiConsultGatewayClient = aiConsultGatewayClient;
         this.objectMapper = objectMapper;
         this.transactionTemplate = transactionTemplate;
@@ -163,9 +167,9 @@ public class ConsultServiceImpl implements ConsultService {
 
         HealthArchiveVO archive = healthProfileService.getHealthArchive(currentUserId);
         boolean aiReadAuthorized = archive.basicInfo() != null && archive.basicInfo().aiReadAuthorized();
+        String warningSummary = healthDataService.getLatestUnreadWarningSummary(currentUserId);
 
-        // P0 阶段尚无实时预警数据，严禁输出虚假演示预警
-        return new ConsultHomeVO("", dailyTipVO, quickPrompts, aiReadAuthorized);
+        return new ConsultHomeVO(warningSummary, dailyTipVO, quickPrompts, aiReadAuthorized);
     }
 
     /**
