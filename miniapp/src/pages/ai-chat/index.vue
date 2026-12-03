@@ -36,11 +36,13 @@ import {
   ICON_MENU_PHOTO,
   ICON_MIC,
   ICON_NAV_GRID,
+  ICON_NAV_USER,
   ICON_NEW_CHAT,
   ICON_PLUS_BLUE,
   ICON_SEND_WHITE,
   ICON_TRASH_GRAY,
 } from '@/utils/icons'
+import { getNavBarMetrics } from '@/utils/navBar'
 
 definePage({
   type: 'home',
@@ -64,6 +66,7 @@ interface LocalRetryPayload {
 }
 
 const appStore = useAppStore()
+const hasCapsule = getNavBarMetrics().hasCapsule
 const loading = ref<boolean>(false)
 const loadError = ref<boolean>(false)
 const homeData = ref<ConsultHomeVO | null>(null)
@@ -199,10 +202,10 @@ function handleVoiceTip(): void {
 
 function handleSummaryAction(action: ConsultNextAction): void {
   if (action === 'NEARBY_HOSPITAL') {
-    uni.showToast({ title: '附近医院导航将在 Phase 2.4 开放', icon: 'none' })
+    uni.navigateTo({ url: '/pages-sub/hospitals/index' })
     return
   }
-  uni.showToast({ title: '在线专家咨询将在 Phase 2.4 开放', icon: 'none' })
+  uni.navigateTo({ url: '/pages-sub/experts/index' })
 }
 
 async function cleanupUnsentTempFiles(): Promise<void> {
@@ -621,16 +624,34 @@ async function executeAsk(aiMsgId: number): Promise<void> {
     <!-- 顶部问一问导航栏 -->
     <AppNavBar title="问一问">
       <template #left>
-        <button
-          class="btn-reset nav-grid-btn"
-          aria-label="打开健康数据与历史记录"
-          @click.stop="showSessionDrawer = true"
-        >
-          <image class="nav-grid-img" :src="ICON_NAV_GRID" mode="aspectFit" />
-        </button>
+        <view class="nav-left-group">
+          <button
+            class="btn-reset nav-grid-btn"
+            aria-label="打开健康数据与历史记录"
+            @click.stop="showSessionDrawer = true"
+          >
+            <image class="nav-grid-img" :src="ICON_NAV_GRID" mode="aspectFit" />
+          </button>
+          <!-- 微信小程序端将操作入口放在左侧，右侧留白给原生胶囊按钮 -->
+          <template v-if="hasCapsule">
+            <button class="btn-reset nav-mine-pill" aria-label="我的" @click.stop="goMine">
+              <image class="nav-mine-icon" :src="ICON_NAV_USER" mode="aspectFit" />
+              <text class="nav-mine-label">我的</text>
+              <view v-if="appStore.hasUnreadWarning" class="nav-mine-pill-dot" />
+            </button>
+            <button
+              v-if="isConversationView"
+              class="btn-reset nav-new-btn"
+              aria-label="开启新对话"
+              @click.stop="resetToNewChat"
+            >
+              <image class="nav-new-img" :src="ICON_NEW_CHAT" mode="aspectFit" />
+            </button>
+          </template>
+        </view>
       </template>
       <template #right>
-        <view class="nav-right-group">
+        <view v-if="!hasCapsule" class="nav-right-group">
           <button
             v-if="isConversationView"
             class="btn-reset nav-new-btn"
@@ -938,8 +959,8 @@ async function executeAsk(aiMsgId: number): Promise<void> {
 }
 
 .nav-grid-btn {
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   padding: 4px;
   border-radius: 6px;
   display: inline-flex;
@@ -952,15 +973,18 @@ async function executeAsk(aiMsgId: number): Promise<void> {
   height: 20px;
 }
 
+.nav-left-group,
 .nav-right-group {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
 }
 
 .nav-new-btn {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -971,12 +995,59 @@ async function executeAsk(aiMsgId: number): Promise<void> {
   height: 18px;
 }
 
+.nav-mine-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 28px;
+  padding: 0 9px 0 7px;
+  border-radius: 999px;
+  background-color: #F2F3F5;
+  border: 1px solid rgba(29, 33, 41, 0.06);
+  flex-shrink: 0;
+  white-space: nowrap;
+  line-height: 1;
+}
+
+.nav-mine-pill:active {
+  background-color: #E5E6EB;
+}
+
+.nav-mine-icon {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+.nav-mine-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-1);
+  line-height: 1;
+}
+
+.nav-mine-pill-dot {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: #FF7D00;
+  border: 1.5px solid #FFFFFF;
+  box-sizing: border-box;
+}
+
 .nav-mine-btn {
   position: relative;
   font-size: 16px;
   font-weight: 400;
   color: var(--text-1);
   padding: 4px 8px 4px 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .nav-mine-dot {

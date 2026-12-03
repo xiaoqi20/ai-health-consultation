@@ -7,12 +7,15 @@ import PageState from '@/components/PageState.vue'
 import { useAppStore } from '@/store/app'
 import type { HealthWarningVO } from '@/types/health'
 import { ICON_ARROW_RIGHT_BLUE } from '@/utils/icons'
+import { getNavBarMetrics } from '@/utils/navBar'
 
 definePage({
   style: {
     navigationBarTitleText: '健康预警',
   },
 })
+
+const hasCapsule = getNavBarMetrics().hasCapsule
 
 interface WarningGroup {
   label: string
@@ -91,7 +94,7 @@ function getRiskClass(level: HealthWarningVO['riskLevel']): string {
     <AppNavBar title="健康预警" :show-back="true">
       <template #right>
         <button
-          v-if="unreadCount > 0"
+          v-if="!hasCapsule && unreadCount > 0"
           class="btn-reset nav-read-btn"
           :disabled="markingAll"
           @click="handleMarkAllRead"
@@ -121,6 +124,17 @@ function getRiskClass(level: HealthWarningVO['riskLevel']): string {
         </view>
 
         <template v-else>
+          <view v-if="hasCapsule && unreadCount > 0" class="warning-unread-bar">
+            <text class="warning-unread-text">当前有 {{ unreadCount }} 条未读预警</text>
+            <button
+              class="btn-reset nav-read-btn"
+              :disabled="markingAll"
+              @click="handleMarkAllRead"
+            >
+              全部已读
+            </button>
+          </view>
+
           <view v-for="group in groupedWarnings" :key="group.label" class="warning-group">
             <view class="warning-date-title">{{ group.label }}</view>
 
@@ -172,6 +186,8 @@ function getRiskClass(level: HealthWarningVO['riskLevel']): string {
   font-size: 13px;
   color: var(--primary);
   padding: 4px 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .warning-scroll {
@@ -181,6 +197,23 @@ function getRiskClass(level: HealthWarningVO['riskLevel']): string {
 
 .warning-inner {
   padding: 16px;
+}
+
+.warning-unread-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  background-color: #FFFFFF;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.025);
+}
+
+.warning-unread-text {
+  font-size: 13px;
+  color: var(--text-2);
 }
 
 .warning-empty-wrap {

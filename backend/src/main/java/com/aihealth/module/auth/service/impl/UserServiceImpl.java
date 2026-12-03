@@ -9,8 +9,10 @@ import com.aihealth.module.auth.entity.SysUser;
 import com.aihealth.module.auth.mapper.SysUserMapper;
 import com.aihealth.module.auth.service.UserService;
 import com.aihealth.module.auth.vo.LibraryTagSummaryVO;
+import com.aihealth.module.auth.vo.UserMemberSnapshotVO;
 import com.aihealth.module.auth.vo.UserProfileVO;
 import com.aihealth.module.library.service.HealthLibraryService;
+import java.time.LocalDateTime;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -119,6 +121,124 @@ public class UserServiceImpl implements UserService {
 
         // 4、返回更新后的最新个人资料
         return buildUserProfileVO(user);
+    }
+
+    /**
+     * 查询当前登录用户的可用积分余额
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @return 当前可用积分余额
+     * @author xiaoqi
+     * @date 2026-12-03
+     */
+    @Override
+    public int getPointsBalance(Long currentUserId) {
+        SysUser user = requireActiveUser(currentUserId);
+        return user.getPointsBalance() == null ? 0 : user.getPointsBalance();
+    }
+
+    /**
+     * 原子扣减当前登录用户的可用积分余额，并校验扣减结果防止超扣
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @param points        本次扣减积分数（必须大于 0）
+     * @return 扣减后的最新可用积分余额
+     * @author xiaoqi
+     * @date 2026-12-03
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int deductPointsBalance(Long currentUserId, int points) {
+        // 1、校验扣减积分数与当前账号状态
+        if (points <= 0) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "扣减积分必须为正整数");
+        }
+        requireActiveUser(currentUserId);
+
+        // 2、执行带余额下限检查的原子更新，防止并发超扣
+        int affected = sysUserMapper.deductPointsBalance(currentUserId, points);
+        if (affected == 0) {
+            throw new BusinessException(
+                    ErrorCode.BAD_REQUEST,
+                    "当前可用积分不足，开通连续包月订阅每月赠送 300 积分"
+            );
+        }
+
+        // 3、重新读取最新账户记录并返回最新积分结余
+        SysUser latestUser = requireActiveUser(currentUserId);
+        return latestUser.getPointsBalance() == null ? 0 : latestUser.getPointsBalance();
+    }
+
+    /**
+     * 原子增加当前登录用户的可用积分余额，并返回更新后的最新结余
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @param points        本次增加积分数（必须大于 0）
+     * @return 增加后的最新可用积分余额
+     * @author xiaoqi
+     * @date 2026-12-03
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int addPointsBalance(Long currentUserId, int points) {
+        // 1、校验增加积分数与当前账号有效性
+        if (points <= 0) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "发放积分必须为正整数");
+        }
+        requireActiveUser(currentUserId);
+
+        // 2、执行原子加分更新，防止并发累加丢失
+        int affected = sysUserMapper.addPointsBalance(currentUserId, points);
+        if (affected == 0) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "当前账号不可用，无法发放积分");
+        }
+
+        // 3、重新读取最新账户记录并返回最新积分结余
+        SysUser latestUser = requireActiveUser(currentUserId);
+        return latestUser.getPointsBalance() == null ? 0 : latestUser.getPointsBalance();
+    }
+
+    /**
+     * 查询当前登录用户的会员状态、到期时间与可用积分快照
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @return 脱敏后的会员与积分快照视图
+     * @author xiaoqi
+     * @date 2026-12-03
+     */
+    @Override
+    public UserMemberSnapshotVO getUserMemberSnapshot(Long currentUserId) {
+        SysUser user = requireActiveUser(currentUserId);
+        return new UserMemberSnapshotVO(
+                user.getId(),
+                user.getNickname() == null ? "" : user.getNickname(),
+                PhoneMaskUtil.mask(user.getPhone()),
+                user.getMemberStatus() == null ? "FREE" : user.getMemberStatus(),
+                user.getMemberExpireAt(),
+                user.getPointsBalance() == null ? 0 : user.getPointsBalance()
+        );
+    }
+
+    /**
+     * 更新当前登录用户的会员状态与到期时间
+     *
+     * @param currentUserId  当前登录用户 ID
+     * @param memberStatus   目标会员状态（FREE / VIP）
+     * @param memberExpireAt 会员到期时间（可为空）
+     * @author xiaoqi
+     * @date 2026-12-03
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateMemberStatus(Long currentUserId, String memberStatus, LocalDateTime memberExpireAt) {
+        // 1、确认当前账号存在且未禁用
+        SysUser user = requireActiveUser(currentUserId);
+
+        // 2、规范化会员状态编码并写回最新到期时间
+        String normalizedStatus = "VIP".equalsIgnoreCase(memberStatus) ? "VIP" : "FREE";
+        user.setMemberStatus(normalizedStatus);
+        user.setMemberExpireAt(memberExpireAt);
+        sysUserMapper.updateById(user);
     }
 
     /**

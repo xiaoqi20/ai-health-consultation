@@ -62,6 +62,33 @@ import type {
   SaveFamilyHistoryRequest,
   UpdateBasicInfoRequest,
 } from '@/types/profile'
+import type {
+  CreateExpertOrderRequest,
+  ExpertDetailVO,
+  ExpertFilterOptionsVO,
+  ExpertMessageVO,
+  ExpertOrderDetailVO,
+  ExpertOrderVO,
+  ExpertSortCode,
+  ExpertSummaryVO,
+  QueryExpertsParams,
+  SendExpertMessageRequest,
+  SendExpertMessageResultVO,
+} from '@/types/expert'
+import type { HospitalListVO, HospitalVO, QueryHospitalsParams } from '@/types/hospital'
+import type {
+  CreateSubscriptionOrderRequest,
+  PointsLedgerDirection,
+  PointsLedgerItemVO,
+  PointsSummaryVO,
+  QueryPointsLedgerParams,
+  RestoreSubscriptionResultVO,
+  SubscriptionOrderResultVO,
+  SubscriptionOverviewVO,
+  SubscriptionPayChannel,
+  SubscriptionPlanVO,
+  UserSubscriptionVO,
+} from '@/types/subscription'
 import type { LibraryTagSummary, UpdateUserProfileRequest, UserProfileVO } from '@/types/user'
 
 interface SmsRecord {
@@ -398,6 +425,198 @@ function nowFormatted(): string {
 function hasUrgentSymptom(question: string): boolean {
   const keywords = ['胸痛', '胸闷', '呼吸困难', '喘不上气', '昏迷', '意识模糊', '抽搐', '咯血', '大出血', '剧烈头痛']
   return keywords.some((kw) => question.includes(kw))
+}
+
+const mockExperts: ExpertDetailVO[] = [
+  {
+    id: 1,
+    name: '张志明',
+    initial: '张',
+    avatarUrl: '',
+    title: '主任医师',
+    department: '内科',
+    hospitalName: '北京协和医院',
+    province: '北京',
+    city: '北京',
+    rating: 4.95,
+    consultCount: 2860,
+    consultCountText: '2800+',
+    specialtyTags: ['高血压管理', '冠心病随访', '糖尿病慢病管理', '内分泌代谢'],
+    bio: '从事大内科与心血管慢病管理临床工作 15 年，擅长高血压分层评估、糖脂代谢异常综合干预及老年多病共存用药梳理。',
+    textConsultPoints: 10,
+    voiceEnabled: false,
+    videoEnabled: false,
+    status: 'ONLINE',
+    userPointsBalance: 0,
+    activeOrderId: null,
+    serviceRules: [],
+    voiceVideoNotice: '语音/视频咨询将在服务商、排班与计费规则确认后开放，当前请使用线上文字咨询。',
+  },
+  {
+    id: 2,
+    name: '陈思远',
+    initial: '陈',
+    avatarUrl: '',
+    title: '副主任医师',
+    department: '儿科',
+    hospitalName: '复旦大学附属华山医院',
+    province: '上海',
+    city: '上海',
+    rating: 4.98,
+    consultCount: 3120,
+    consultCountText: '3100+',
+    specialtyTags: ['儿童发热护理', '小儿呼吸道', '生长发育评估', '过敏防护'],
+    bio: '从事儿科门急诊临床工作 16 年，擅长儿童急性发热居家物理降温评估、呼吸道感染护理及过敏体质日常防护指导。',
+    textConsultPoints: 10,
+    voiceEnabled: false,
+    videoEnabled: false,
+    status: 'ONLINE',
+    userPointsBalance: 0,
+    activeOrderId: null,
+    serviceRules: [],
+    voiceVideoNotice: '语音/视频咨询将在服务商、排班与计费规则确认后开放，当前请使用线上文字咨询。',
+  },
+  {
+    id: 3,
+    name: '吴清扬',
+    initial: '吴',
+    avatarUrl: '',
+    title: '主任医师',
+    department: '中医科',
+    hospitalName: '浙江大学医学院附属第一医院',
+    province: '浙江',
+    city: '杭州',
+    rating: 4.96,
+    consultCount: 2560,
+    consultCountText: '2500+',
+    specialtyTags: ['失眠调理', '脾胃养护', '体质辨识', '慢病调理'],
+    bio: '从事中医内科临床 20 年，擅长亚健康疲劳、失眠多梦、脾胃虚弱的中医体质辨识与四季膳食作息调护建议。',
+    textConsultPoints: 10,
+    voiceEnabled: false,
+    videoEnabled: false,
+    status: 'ONLINE',
+    userPointsBalance: 0,
+    activeOrderId: null,
+    serviceRules: [],
+    voiceVideoNotice: '语音/视频咨询将在服务商、排班与计费规则确认后开放，当前请使用线上文字咨询。',
+  },
+]
+
+let mockExpertOrderSeq = 100
+let mockExpertMessageSeq = 500
+const mockExpertOrders: ExpertOrderVO[] = []
+const mockExpertMessagesMap = new Map<number, ExpertMessageVO[]>()
+
+interface MockHospitalSeed extends Omit<HospitalVO, 'distanceKm' | 'distanceText' | 'bookingAvailable' | 'bookingUrl' | 'bookingNotice'> {}
+
+const mockHospitals: MockHospitalSeed[] = [
+  {
+    id: 1,
+    name: '北京协和医院（东单院区）',
+    levelTag: '三级甲等',
+    province: '北京',
+    city: '北京',
+    address: '北京市东城区帅府园一号',
+    phone: '010-69156114',
+    businessHours: '门诊 08:00-17:00（急诊 24 小时）',
+    latitude: 39.91231,
+    longitude: 116.41602,
+  },
+  {
+    id: 2,
+    name: '首都医科大学附属北京同仁医院（崇文门院区）',
+    levelTag: '三级甲等',
+    province: '北京',
+    city: '北京',
+    address: '北京市东城区东交民巷1号',
+    phone: '010-58266699',
+    businessHours: '门诊 08:00-17:00（急诊 24 小时）',
+    latitude: 39.90328,
+    longitude: 116.41668,
+  },
+  {
+    id: 3,
+    name: '上海交通大学医学院附属瑞金医院',
+    levelTag: '三级甲等',
+    province: '上海',
+    city: '上海',
+    address: '上海市黄浦区瑞金二路197号',
+    phone: '021-64370045',
+    businessHours: '门诊 08:00-17:00（急诊 24 小时）',
+    latitude: 31.21164,
+    longitude: 121.46752,
+  },
+]
+
+function calcMockHaversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180
+  const dLat = toRad(lat2 - lat1)
+  const dLng = toRad(lng2 - lng1)
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2)
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+}
+
+let mockMemberExpireAt: string | null = null
+let mockSubscriptionSeq = 1
+const mockSubscriptionOrders: UserSubscriptionVO[] = []
+const mockSubRequestOrderMap = new Map<string, number>()
+let mockPointsLedgerSeq = 1
+const mockPointsLedgers: PointsLedgerItemVO[] = []
+
+const mockSubscriptionPlans: SubscriptionPlanVO[] = [
+  {
+    id: 1,
+    planCode: 'MONTHLY_VIP_300',
+    planName: '连续包月会员',
+    priceAmount: 19.9,
+    originPriceAmount: 39.9,
+    durationDays: 30,
+    monthlyPointsGrant: 300,
+    autoRenew: true,
+    benefits: [
+      'AI 智能问诊，不限次数健康咨询参考',
+      '个性化健康趋势建议与风险预警',
+      '每月赠送 300 积分，专业医生一对一文字咨询',
+      '智能病历健康资料云端归档管理',
+    ],
+    promoTag: '首月特惠',
+  },
+]
+
+function formatDateTime(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+}
+
+function resolveMockPayChannelLabel(channel: SubscriptionPayChannel): string {
+  if (channel === 'MOCK_WECHAT') return '微信支付'
+  if (channel === 'MOCK_ALIPAY') return '支付宝'
+  if (channel === 'MOCK_BANK') return '银行卡支付'
+  return '模拟支付'
+}
+
+function buildMockSubscriptionOverview(): SubscriptionOverviewVO {
+  const nowMs = Date.now()
+  const activeOrder =
+    mockSubscriptionOrders.find((item) => item.status === 'ACTIVE' && new Date(item.expireAt).getTime() > nowMs) ??
+    mockSubscriptionOrders.find((item) => item.payStatus === 'PAID' && new Date(item.expireAt).getTime() > nowMs) ??
+    null
+  const isVipActive = Boolean(mockMemberExpireAt && new Date(mockMemberExpireAt).getTime() > nowMs)
+  return {
+    memberStatus: isVipActive ? 'VIP' : 'FREE',
+    isVipActive,
+    memberExpireAt: isVipActive ? mockMemberExpireAt : null,
+    pointsBalance: mockProfile.pointsBalance,
+    accountDisplay: `${mockProfile.nickname} (${mockProfile.phoneMasked})`,
+    activeSubscription: activeOrder,
+    plans: mockSubscriptionPlans,
+    renewNotice: '连续包月到期自动续费，支持随时在本页取消连续订阅',
+    mockPayNotice: '当前处于本地演示环境，确认支付将生成模拟支付回执并实时同步 300 积分到账',
+    agreementSummary:
+      '开通即代表同意《会员服务协议》与《自动扣费协议》，虚拟会员及赠送积分一经发放不支持无故退款，可随时取消下期续费。',
+  }
 }
 
 function maskPhone(phone: string): string {
@@ -1354,6 +1573,465 @@ export async function handleMockRequest<T, D = Record<string, unknown>>(
       mockMedicationPlans.splice(idx, 1)
       return ok(null as unknown as T)
     }
+  }
+
+  if (method === 'GET' && url === '/api/app/experts/filters') {
+    const filterVO: ExpertFilterOptionsVO = {
+      cities: ['全国', '北京', '上海', '杭州'],
+      departments: ['全部科室', '内科', '外科', '妇产科', '儿科', '皮肤科', '眼科', '口腔科', '中医科'],
+      sorts: [
+        { code: 'COMPREHENSIVE', label: '综合排序' },
+        { code: 'CONSULT_COUNT', label: '问诊量' },
+        { code: 'RATING', label: '评分从高到低' },
+      ],
+    }
+    return ok(filterVO as unknown as T)
+  }
+
+  if (method === 'GET' && url === '/api/app/experts') {
+    const params = (data ?? {}) as unknown as QueryExpertsParams
+    const city = (params.city ?? '').trim()
+    const dept = (params.department ?? '').trim()
+    const sort = (params.sort ?? 'COMPREHENSIVE') as ExpertSortCode
+    const kw = (params.keyword ?? '').trim().toLowerCase()
+    const pageNum = Math.max(1, Number(params.page ?? 1))
+    const pageSize = Math.max(1, Number(params.pageSize ?? 10))
+
+    const filtered = mockExperts
+      .filter((item) => {
+        if (city && city !== '全国' && item.city !== city) return false
+        if (dept && dept !== '全部科室' && dept !== '科室' && item.department !== dept) return false
+        if (kw) {
+          const text = `${item.name}${item.title}${item.department}${item.hospitalName}${item.specialtyTags.join('')}`.toLowerCase()
+          if (!text.includes(kw)) return false
+        }
+        return true
+      })
+      .slice()
+      .sort((a, b) => {
+        if (sort === 'CONSULT_COUNT') return b.consultCount - a.consultCount
+        if (sort === 'RATING') return b.rating - a.rating
+        return b.rating * 100 + b.consultCount / 100 - (a.rating * 100 + a.consultCount / 100)
+      })
+
+    const start = (pageNum - 1) * pageSize
+    const page: PageResult<ExpertSummaryVO> = {
+      list: filtered.slice(start, start + pageSize),
+      total: filtered.length,
+      pageNum,
+      pageSize,
+    }
+    return ok(page as unknown as T)
+  }
+
+  if (method === 'GET' && url === '/api/app/experts/orders') {
+    const params = (data ?? {}) as unknown as { page?: number; pageSize?: number }
+    const pageNum = Math.max(1, Number(params.page ?? 1))
+    const pageSize = Math.max(1, Number(params.pageSize ?? 20))
+    const start = (pageNum - 1) * pageSize
+    const page: PageResult<ExpertOrderVO> = {
+      list: mockExpertOrders.slice(start, start + pageSize),
+      total: mockExpertOrders.length,
+      pageNum,
+      pageSize,
+    }
+    return ok(page as unknown as T)
+  }
+
+  const expertDetailMatch = url.match(/^\/api\/app\/experts\/(\d+)$/)
+  if (expertDetailMatch && method === 'GET') {
+    const expertId = Number(expertDetailMatch[1])
+    const found = mockExperts.find((item) => item.id === expertId)
+    if (!found) return fail(40000, '该专家暂不可用')
+    const active = mockExpertOrders.find((o) => o.expertId === expertId && o.status === 'ACTIVE')
+    const detail: ExpertDetailVO = {
+      ...found,
+      userPointsBalance: mockProfile.pointsBalance,
+      activeOrderId: active ? active.id : null,
+      serviceRules: [
+        `当前仅开放线上图文文字咨询，确认发起后将扣减 ${found.textConsultPoints} 积分/次。`,
+        '专家回复仅供健康科普与就医分诊参考，不构成临床确诊或电子处方。',
+        '对话开启后可随时继续追问或主动结束会话，历史记录支持随时回看。',
+      ],
+    }
+    return ok(detail as unknown as T)
+  }
+
+  const createExpertOrderMatch = url.match(/^\/api\/app\/experts\/(\d+)\/orders$/)
+  if (createExpertOrderMatch && method === 'POST') {
+    const expertId = Number(createExpertOrderMatch[1])
+    const body = (data ?? {}) as unknown as CreateExpertOrderRequest
+    if (!body.confirmConsume) {
+      return fail(40000, '请先确认本次咨询消耗积分与服务规则')
+    }
+    const found = mockExperts.find((item) => item.id === expertId)
+    if (!found) return fail(40000, '该专家暂不可用')
+    const existingActive = mockExpertOrders.find((o) => o.expertId === expertId && o.status === 'ACTIVE')
+    if (existingActive) {
+      return ok({ ...existingActive, userPointsBalance: mockProfile.pointsBalance } as unknown as T)
+    }
+    if (mockProfile.pointsBalance < found.textConsultPoints) {
+      return fail(40000, '当前可用积分不足，开通连续包月订阅每月赠送 300 积分')
+    }
+    mockProfile = { ...mockProfile, pointsBalance: mockProfile.pointsBalance - found.textConsultPoints }
+    const orderId = mockExpertOrderSeq++
+    const now = nowFormatted()
+    mockPointsLedgers.unshift({
+      id: mockPointsLedgerSeq++,
+      changeType: 'EXPERT_CONSUME',
+      changeTypeLabel: '专家咨询消耗',
+      pointsDelta: -found.textConsultPoints,
+      balanceAfter: mockProfile.pointsBalance,
+      bizType: 'EXPERT_CONSULT',
+      bizId: orderId,
+      remark: `发起${found.name}医生文字咨询`,
+      createdAt: now,
+    })
+    const created: ExpertOrderVO = {
+      id: orderId,
+      orderNo: `ECO${Date.now()}`,
+      expertId: found.id,
+      expertName: found.name,
+      expertInitial: found.initial,
+      expertAvatarUrl: found.avatarUrl,
+      expertTitle: found.title,
+      expertDepartment: found.department,
+      expertHospitalName: found.hospitalName,
+      consultType: 'TEXT',
+      pointsCost: found.textConsultPoints,
+      ledgerId: orderId + 1000,
+      status: 'ACTIVE',
+      statusLabel: '进行中',
+      startedAt: now,
+      endedAt: '',
+      userPointsBalance: mockProfile.pointsBalance,
+    }
+    mockExpertOrders.unshift(created)
+    mockExpertMessagesMap.set(orderId, [
+      {
+        id: mockExpertMessageSeq++,
+        orderId,
+        senderRole: 'SYSTEM',
+        msgType: 'TEXT',
+        content: `服务说明：本次线上文字咨询已确认扣除 ${found.textConsultPoints} 积分，专家建议仅供健康参考，不作为临床诊断或处方依据。`,
+        sendStatus: 'SENT',
+        createdAt: now,
+      },
+      {
+        id: mockExpertMessageSeq++,
+        orderId,
+        senderRole: 'EXPERT',
+        msgType: 'TEXT',
+        content: `您好！我是${found.department}的${found.name}医生。请尽量描述您的主要不适症状及持续时间，我将为您提供健康评估参考与就诊建议。`,
+        sendStatus: 'SENT',
+        createdAt: now,
+      },
+    ])
+    return ok(created as unknown as T)
+  }
+
+  const expertOrderDetailMatch = url.match(/^\/api\/app\/experts\/orders\/(\d+)$/)
+  if (expertOrderDetailMatch && method === 'GET') {
+    const orderId = Number(expertOrderDetailMatch[1])
+    const order = mockExpertOrders.find((o) => o.id === orderId)
+    if (!order) return fail(40000, '咨询会话不存在')
+    const expert = mockExperts.find((e) => e.id === order.expertId) ?? mockExperts[0]
+    const detail: ExpertOrderDetailVO = {
+      order: { ...order, userPointsBalance: mockProfile.pointsBalance },
+      expert,
+      messages: mockExpertMessagesMap.get(orderId) ?? [],
+      quickQuestions: ['感冒发烧怎么办？', '高血压饮食建议', '糖尿病注意事项', '失眠如何改善？'],
+      serviceNotice:
+        order.status === 'ACTIVE'
+          ? `本次文字咨询已消耗 ${order.pointsCost} 积分，回复仅供健康参考。`
+          : '本次咨询已结束，当前处于历史记录回看模式。',
+      userPointsBalance: mockProfile.pointsBalance,
+    }
+    return ok(detail as unknown as T)
+  }
+
+  const sendExpertMsgMatch = url.match(/^\/api\/app\/experts\/orders\/(\d+)\/messages$/)
+  if (sendExpertMsgMatch && method === 'POST') {
+    const orderId = Number(sendExpertMsgMatch[1])
+    const order = mockExpertOrders.find((o) => o.id === orderId)
+    if (!order) return fail(40000, '咨询会话不存在')
+    if (order.status !== 'ACTIVE') return fail(40000, '该咨询会话已结束，无法继续发送消息')
+    const body = (data ?? {}) as unknown as SendExpertMessageRequest
+    const content = (body.content ?? '').trim()
+    if (!content) return fail(40000, '咨询消息内容不能为空')
+    const now = nowFormatted()
+    const userMessage: ExpertMessageVO = {
+      id: mockExpertMessageSeq++,
+      orderId,
+      senderRole: 'USER',
+      msgType: 'TEXT',
+      content,
+      sendStatus: 'SENT',
+      createdAt: now,
+    }
+    const expertMessage: ExpertMessageVO = {
+      id: mockExpertMessageSeq++,
+      orderId,
+      senderRole: 'EXPERT',
+      msgType: 'TEXT',
+      content: hasUrgentSymptom(content)
+        ? '您描述的症状属于需要高度警惕的急症信号，请立即停止活动并尽快前往附近医院急诊或拨打 120。'
+        : `感谢您的描述，建议先留意症状变化并保留近期监测数据，必要时携带记录前往线下医院${order.expertDepartment}进一步面诊评估。以上建议仅供健康参考。`,
+      sendStatus: 'SENT',
+      createdAt: now,
+    }
+    const list = mockExpertMessagesMap.get(orderId) ?? []
+    list.push(userMessage, expertMessage)
+    mockExpertMessagesMap.set(orderId, list)
+    const result: SendExpertMessageResultVO = { userMessage, expertMessage }
+    return ok(result as unknown as T)
+  }
+
+  const endExpertOrderMatch = url.match(/^\/api\/app\/experts\/orders\/(\d+)\/end$/)
+  if (endExpertOrderMatch && method === 'POST') {
+    const orderId = Number(endExpertOrderMatch[1])
+    const order = mockExpertOrders.find((o) => o.id === orderId)
+    if (!order) return fail(40000, '咨询会话不存在')
+    if (order.status === 'ACTIVE') {
+      order.status = 'COMPLETED'
+      order.statusLabel = '已结束'
+      order.endedAt = nowFormatted()
+      const list = mockExpertMessagesMap.get(orderId) ?? []
+      list.push({
+        id: mockExpertMessageSeq++,
+        orderId,
+        senderRole: 'SYSTEM',
+        msgType: 'TEXT',
+        content: '您已结束本次在线文字咨询，对话记录已保存，可随时进入详情查看。',
+        sendStatus: 'SENT',
+        createdAt: order.endedAt,
+      })
+      mockExpertMessagesMap.set(orderId, list)
+    }
+    return ok({ ...order, userPointsBalance: mockProfile.pointsBalance } as unknown as T)
+  }
+
+  if (method === 'GET' && url === '/api/app/hospitals') {
+    const params = (data ?? {}) as unknown as QueryHospitalsParams
+    const hasLocation =
+      typeof params.latitude === 'number' &&
+      typeof params.longitude === 'number' &&
+      !(params.latitude === 0 && params.longitude === 0)
+    const city = (params.city ?? '').trim()
+    const kw = (params.keyword ?? '').trim().toLowerCase()
+    const pageNum = Math.max(1, Number(params.page ?? 1))
+    const pageSize = Math.max(1, Number(params.pageSize ?? 10))
+
+    const list: HospitalVO[] = mockHospitals
+      .filter((item) => {
+        if (city && city !== '全部' && item.city !== city) return false
+        if (kw && !`${item.name}${item.address}${item.city}`.toLowerCase().includes(kw)) return false
+        return true
+      })
+      .map((item) => {
+        let distanceKm: number | null = null
+        let distanceText = '距离暂不可用'
+        if (hasLocation) {
+          const raw = calcMockHaversineKm(params.latitude!, params.longitude!, item.latitude, item.longitude)
+          distanceKm = Math.round(raw * 10) / 10
+          distanceText = raw < 1 ? `${Math.max(10, Math.round(raw * 1000))}m` : `${distanceKm}KM`
+        }
+        return {
+          ...item,
+          distanceKm,
+          distanceText,
+          bookingAvailable: false,
+          bookingUrl: '',
+          bookingNotice: '第三方在线挂号服务暂未接入，请拨打医院官方电话或通过医院官方渠道预约挂号。',
+        }
+      })
+      .sort((a, b) => (hasLocation ? (a.distanceKm ?? 99999) - (b.distanceKm ?? 99999) : a.id - b.id))
+
+    const start = (pageNum - 1) * pageSize
+    const result: HospitalListVO = {
+      total: list.length,
+      pageNum,
+      pageSize,
+      distanceAvailable: hasLocation,
+      locationHint: hasLocation
+        ? '已根据当前位置按距离由近及远排序'
+        : '未获取有效定位，当前暂不计算距离；您可授权定位或按城市筛选医院',
+      availableCities: ['全部', '北京', '上海'],
+      list: list.slice(start, start + pageSize),
+    }
+    return ok(result as unknown as T)
+  }
+
+  // ==================== 订阅与 300 积分账本 Mock（Phase 3.1） ====================
+  if (method === 'GET' && url === '/api/app/subscription/overview') {
+    return ok(buildMockSubscriptionOverview() as unknown as T)
+  }
+
+  if (method === 'POST' && url === '/api/app/subscription/orders') {
+    const body = (data ?? {}) as unknown as CreateSubscriptionOrderRequest
+    if (!body.agreedTerms) {
+      return fail(40000, '请先阅读并同意会员服务协议与自动续费协议')
+    }
+    const reqId = (body.clientRequestId ?? '').trim()
+    if (!reqId) {
+      return fail(40000, '缺少防重提交请求标识')
+    }
+    const duplicated = mockSubscriptionOrders.find((item) => mockSubRequestOrderMap.get(reqId) === item.id)
+    if (duplicated) {
+      const dupResult: SubscriptionOrderResultVO = {
+        subscription: duplicated,
+        grantedPoints: 300,
+        pointsBalance: mockProfile.pointsBalance,
+        memberStatus: mockProfile.memberStatus,
+        memberExpireAt: duplicated.expireAt,
+        idempotentHit: true,
+      }
+      return ok(dupResult as unknown as T)
+    }
+
+    const now = new Date()
+    const currentLatest = mockSubscriptionOrders.find((item) => item.payStatus === 'PAID')
+    const baseTime =
+      currentLatest && new Date(currentLatest.expireAt).getTime() > now.getTime()
+        ? new Date(currentLatest.expireAt)
+        : now
+    const expireDate = new Date(baseTime.getTime() + 30 * 24 * 60 * 60 * 1000)
+    const startAt = formatDateTime(baseTime)
+    const expireAt = formatDateTime(expireDate)
+    const paidAt = formatDateTime(now)
+    const channel: SubscriptionPayChannel = body.payChannel || 'MOCK_WECHAT'
+    const newOrder: UserSubscriptionVO = {
+      id: mockSubscriptionSeq++,
+      subNo: `SUB${Date.now()}`,
+      planId: 1,
+      planCode: 'MONTHLY_VIP_300',
+      planName: '连续包月会员',
+      payAmount: 19.9,
+      payChannel: channel,
+      payChannelLabel: resolveMockPayChannelLabel(channel),
+      payStatus: 'PAID',
+      status: 'ACTIVE',
+      statusLabel: '生效中',
+      startAt,
+      expireAt,
+      paidAt,
+      createdAt: paidAt,
+    }
+    mockSubscriptionOrders.unshift(newOrder)
+    mockSubRequestOrderMap.set(reqId, newOrder.id)
+
+    mockProfile = {
+      ...mockProfile,
+      memberStatus: 'VIP',
+      pointsBalance: mockProfile.pointsBalance + 300,
+    }
+    mockMemberExpireAt = expireAt
+    mockPointsLedgers.unshift({
+      id: mockPointsLedgerSeq++,
+      changeType: 'SUB_GRANT',
+      changeTypeLabel: '订阅赠送',
+      pointsDelta: 300,
+      balanceAfter: mockProfile.pointsBalance,
+      bizType: 'SUBSCRIPTION',
+      bizId: newOrder.id,
+      remark: '开通连续包月会员赠送 300 积分',
+      createdAt: paidAt,
+    })
+
+    const createdResult: SubscriptionOrderResultVO = {
+      subscription: newOrder,
+      grantedPoints: 300,
+      pointsBalance: mockProfile.pointsBalance,
+      memberStatus: 'VIP',
+      memberExpireAt: expireAt,
+      idempotentHit: false,
+    }
+    return ok(createdResult as unknown as T)
+  }
+
+  if (method === 'GET' && url === '/api/app/subscription/orders') {
+    return ok([...mockSubscriptionOrders] as unknown as T)
+  }
+
+  if (method === 'POST' && url === '/api/app/subscription/cancel') {
+    const activeOrders = mockSubscriptionOrders.filter((item) => item.status === 'ACTIVE')
+    if (activeOrders.length === 0) {
+      return fail(40000, '当前没有生效中的连续订阅')
+    }
+    activeOrders.forEach((item) => {
+      item.status = 'CANCELLED'
+      item.statusLabel = '已取消自动续费'
+    })
+    return ok(buildMockSubscriptionOverview() as unknown as T)
+  }
+
+  if (method === 'POST' && url === '/api/app/subscription/restore') {
+    const latestValid = mockSubscriptionOrders.find(
+      (item) => item.payStatus === 'PAID' && new Date(item.expireAt).getTime() > Date.now(),
+    )
+    if (latestValid) {
+      mockProfile = { ...mockProfile, memberStatus: 'VIP' }
+      mockMemberExpireAt = latestValid.expireAt
+      const res: RestoreSubscriptionResultVO = {
+        restored: true,
+        message: '已为您核验并恢复有效会员状态，本次操作未产生任何扣费',
+        memberStatus: 'VIP',
+        memberExpireAt: latestValid.expireAt,
+        pointsBalance: mockProfile.pointsBalance,
+        activeSubscription: latestValid,
+      }
+      return ok(res as unknown as T)
+    }
+    mockProfile = { ...mockProfile, memberStatus: 'FREE' }
+    mockMemberExpireAt = null
+    const emptyRes: RestoreSubscriptionResultVO = {
+      restored: false,
+      message: '未查询到未过期的有效付费订阅记录，本次操作未产生任何扣费',
+      memberStatus: 'FREE',
+      memberExpireAt: null,
+      pointsBalance: mockProfile.pointsBalance,
+      activeSubscription: null,
+    }
+    return ok(emptyRes as unknown as T)
+  }
+
+  if (method === 'GET' && url === '/api/app/points/summary') {
+    const totalGranted = mockPointsLedgers
+      .filter((item) => item.pointsDelta > 0)
+      .reduce((sum, item) => sum + item.pointsDelta, 0)
+    const totalConsumed = mockPointsLedgers
+      .filter((item) => item.pointsDelta < 0)
+      .reduce((sum, item) => sum + Math.abs(item.pointsDelta), 0)
+    const summary: PointsSummaryVO = {
+      pointsBalance: mockProfile.pointsBalance,
+      totalGranted,
+      totalConsumed,
+      memberStatus: mockProfile.memberStatus,
+      memberExpireAt: mockMemberExpireAt,
+      monthlyGrantPoints: 300,
+      rulesNotice:
+        '开通连续包月订阅每月赠送 300 积分；专家文字咨询每次扣减 10 积分，重复提交不会重复扣分或重复发分。',
+    }
+    return ok(summary as unknown as T)
+  }
+
+  if (method === 'GET' && url === '/api/app/points/ledger') {
+    const params = (data ?? {}) as unknown as QueryPointsLedgerParams
+    const direction: PointsLedgerDirection = params.direction ?? 'ALL'
+    const pageNum = Math.max(1, Number(params.page ?? 1))
+    const pageSize = Math.max(1, Number(params.pageSize ?? 20))
+    const filtered = mockPointsLedgers.filter((item) => {
+      if (direction === 'GRANT') return item.pointsDelta > 0
+      if (direction === 'CONSUME') return item.pointsDelta < 0
+      return true
+    })
+    const start = (pageNum - 1) * pageSize
+    return ok({
+      list: filtered.slice(start, start + pageSize),
+      total: filtered.length,
+      pageNum,
+      pageSize,
+    } as unknown as T)
   }
 
   return fail(40400, `Mock 接口未定义：${method} ${url}`)

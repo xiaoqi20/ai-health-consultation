@@ -153,7 +153,7 @@ public class AppDeviceController {
     @PostMapping("/{id}/sync")
     public Result<DeviceSyncResultVO> syncDevice(
             @PathVariable Long id,
-            @RequestBody(required = false) SyncDeviceDTO dto
+            @Valid @RequestBody(required = false) SyncDeviceDTO dto
     ) {
         Long currentUserId = SecurityUserContext.getCurrentUserId();
         return Result.ok(deviceService.syncDevice(currentUserId, id, dto));

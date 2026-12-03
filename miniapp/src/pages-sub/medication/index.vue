@@ -12,12 +12,26 @@ import {
   ICON_MORE_VERTICAL,
   ICON_PLUS_WHITE,
 } from '@/utils/icons'
+import { getNavBarMetrics } from '@/utils/navBar'
 
 definePage({
   style: {
     navigationBarTitleText: '我的用药',
   },
 })
+
+const navMetrics = getNavBarMetrics()
+const popMenuStyle = computed(() =>
+  navMetrics.hasCapsule
+    ? {
+        top: `${navMetrics.totalHeight + 2}px`,
+        left: '44px',
+      }
+    : {
+        top: `${navMetrics.totalHeight + 2}px`,
+        right: '12px',
+      },
+)
 
 const loading = ref<boolean>(true)
 const loadError = ref<boolean>(false)
@@ -130,8 +144,19 @@ function formatPlanDateRange(plan: MedicationPlanVO): string {
 <template>
   <view class="page-shell med-list-page" @click="closeMenu">
     <AppNavBar title="我的用药" :show-back="true">
+      <template #left-extra>
+        <button
+          v-if="navMetrics.hasCapsule"
+          class="btn-reset nav-more-btn"
+          aria-label="更多操作"
+          @click.stop="toggleMenu"
+        >
+          <image class="nav-more-icon" :src="ICON_MORE_VERTICAL" mode="aspectFit" />
+        </button>
+      </template>
       <template #right>
         <button
+          v-if="!navMetrics.hasCapsule"
           class="btn-reset nav-more-btn"
           aria-label="更多操作"
           @click.stop="toggleMenu"
@@ -142,7 +167,7 @@ function formatPlanDateRange(plan: MedicationPlanVO): string {
     </AppNavBar>
 
     <!-- 右上角弹出菜单（对应原型 40） -->
-    <view v-if="menuVisible" class="med-pop-menu" @click.stop>
+    <view v-if="menuVisible" class="med-pop-menu" :style="popMenuStyle" @click.stop>
       <button class="btn-reset med-pop-item" @click="toggleEditMode">
         <image class="med-pop-icon" :src="ICON_EDIT_GRAY" mode="aspectFit" />
         <text>{{ isEditMode ? '完成编辑' : '编辑' }}</text>
@@ -271,8 +296,6 @@ function formatPlanDateRange(plan: MedicationPlanVO): string {
 
 .med-pop-menu {
   position: fixed;
-  top: calc(var(--status-bar-height, 20px) + 46px);
-  right: 12px;
   width: 126px;
   background-color: #FFFFFF;
   border-radius: 8px;

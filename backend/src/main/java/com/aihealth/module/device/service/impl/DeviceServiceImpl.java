@@ -6,6 +6,7 @@ import com.aihealth.common.util.DateTimeUtil;
 import com.aihealth.module.device.dto.BindDeviceDTO;
 import com.aihealth.module.device.dto.RenameDeviceDTO;
 import com.aihealth.module.device.dto.SyncDeviceDTO;
+import com.aihealth.module.device.dto.SyncMetricItemDTO;
 import com.aihealth.module.device.dto.UpdateDeviceConnectionDTO;
 import com.aihealth.module.device.entity.DeviceCatalog;
 import com.aihealth.module.device.entity.UserDevice;
@@ -60,11 +61,15 @@ public class DeviceServiceImpl implements DeviceService {
 
     /** 推荐页签默认优先展示的兼容设备型号清单 */
     private static final List<String> RECOMMENDED_MODELS = List.of(
+            "Xiaomi Smart Band 9 Pro",
             "Apple Watch SE",
             "欧姆龙 U32",
             "Apple Watch Series 8",
             "小米体重秤 2"
     );
+
+    /** 单次设备实测同步允许上报的最大指标条数 */
+    private static final int MAX_SYNC_METRIC_BATCH_SIZE = 20;
 
     /** “其他”分类页签对应的补充监测设备类别 */
     private static final Set<String> OTHER_CATEGORY_CODES = Set.of(
@@ -218,13 +223,14 @@ public class DeviceServiceImpl implements DeviceService {
                 ? DeviceConnectStatus.FAILED.name()
                 : DeviceConnectStatus.CONNECTED.name();
 
-        // 4、检查当前用户是否已绑定同型号设备，避免重复点击产生冗余记录
+        // 4、检查当前用户是否已绑定同型号设备，跨端重连时同步刷新平台设备识别码避免产生重复卡片
         UserDevice existing = findExistingSameCatalogDevice(currentUserId, catalog.getId());
-        boolean shouldReuseExisting = existing != null
-                && (requestedSn.isEmpty() || Objects.equals(existing.getDeviceSn(), requestedSn));
-        if (shouldReuseExisting) {
+        if (existing != null) {
             if (dto.aliasName() != null && !dto.aliasName().isBlank()) {
                 existing.setAliasName(aliasName);
+            }
+            if (!requestedSn.isEmpty()) {
+                existing.setDeviceSn(requestedSn);
             }
             existing.setConnectStatus(targetStatus);
             existing.setUpdatedAt(now);
@@ -303,6 +309,9 @@ public class DeviceServiceImpl implements DeviceService {
                         "蓝牙与健康数据授权已拒绝，无法重新连接"
                 );
             }
+            if (dto.deviceSn() != null && !dto.deviceSn().isBlank()) {
+                device.setDeviceSn(dto.deviceSn().trim());
+            }
             device.setConnectStatus(Boolean.TRUE.equals(dto.simulateFailure())
                     ? DeviceConnectStatus.FAILED.name()
                     : DeviceConnectStatus.CONNECTED.name());
@@ -316,11 +325,11 @@ public class DeviceServiceImpl implements DeviceService {
     }
 
     /**
-     * 从已连接的智能监测设备同步一次模拟测量数据并评估健康预警
+     * 从已连接的智能监测设备同步测量数据并评估健康预警（支持真实蓝牙实测上报与模拟演示两种模式）
      *
      * @param currentUserId 当前登录用户标识
      * @param deviceId      用户设备主键标识
-     * @param dto           同步可选配置参数
+     * @param dto           同步可选配置或实测上报明细参数
      * @return 同步结果与触发的预警列表视图
      * @author xiaoqi
      * @date 2026-12-02
@@ -334,47 +343,46 @@ public class DeviceServiceImpl implements DeviceService {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "设备当前未连接，请先连接后再同步数据");
         }
 
-        // 2、解析该设备支持采集的指标列表，筛选可写入预警评估主链路的健康指标
         DeviceCatalog catalog = deviceCatalogMapper.selectById(device.getCatalogId());
-        List<String> supportedCodes = catalog == null
-                ? List.of()
-                : parseSupportedMetrics(catalog.getSupportedMetricsJson());
-        List<HealthMetricType> syncableTypes = supportedCodes.stream()
-                .map(this::findSupportedHealthMetric)
-                .filter(Objects::nonNull)
-                .distinct()
-                .toList();
-
-        boolean simulateAbnormal = dto != null && Boolean.TRUE.equals(dto.simulateAbnormal());
         LocalDateTime now = LocalDateTime.now();
         String nowText = DateTimeUtil.formatDateTime(now);
 
         List<HealthMetricRecordVO> syncedMetrics = new ArrayList<>();
         List<HealthWarningVO> triggeredWarnings = new ArrayList<>();
 
-        // 3、逐项生成模拟实测值并通过健康数据服务完成入库与预警判定
-        for (HealthMetricType metricType : syncableTypes) {
-            CreateHealthMetricDTO metricDTO = buildSimulatedMetricDTO(metricType, simulateAbnormal, nowText);
-            CreateHealthMetricResultVO result = healthDataService.recordDeviceMetric(
+        // 2、判断本次同步属于真实设备上报还是模拟演示同步，分别写入指标并评估预警
+        boolean isRealSync = dto != null && dto.metrics() != null && !dto.metrics().isEmpty();
+        List<HealthMetricType> syncedTypes;
+        if (isRealSync) {
+            syncedTypes = syncRealMetricItems(
                     currentUserId,
                     device.getId(),
-                    metricDTO,
-                    MetricSourceType.SIMULATED
+                    dto,
+                    nowText,
+                    syncedMetrics,
+                    triggeredWarnings
             );
-            if (result.record() != null) {
-                syncedMetrics.add(result.record());
-            }
-            if (result.triggeredWarning() != null) {
-                triggeredWarnings.add(result.triggeredWarning());
-            }
+        } else {
+            boolean simulateAbnormal = dto != null && Boolean.TRUE.equals(dto.simulateAbnormal());
+            syncedTypes = syncSimulatedMetrics(
+                    currentUserId,
+                    device.getId(),
+                    catalog,
+                    simulateAbnormal,
+                    nowText,
+                    syncedMetrics,
+                    triggeredWarnings
+            );
         }
 
-        // 4、更新设备最近同步时间并组装中文同步摘要
+        // 3、更新设备最近同步时间并组装中文同步摘要
         device.setLastSyncAt(now);
         device.setUpdatedAt(now);
         userDeviceMapper.updateById(device);
 
-        String syncSummary = buildSyncSummary(syncableTypes, triggeredWarnings);
+        String syncSummary = isRealSync
+                ? buildRealSyncSummary(syncedTypes, syncedMetrics.size(), triggeredWarnings)
+                : buildSyncSummary(syncedTypes, triggeredWarnings);
         return DeviceSyncResultVO.builder()
                 .device(buildUserDeviceVO(device, catalog))
                 .syncedAt(nowText)
@@ -763,6 +771,180 @@ public class DeviceServiceImpl implements DeviceService {
                             measuredAtText
                     );
         };
+    }
+
+    /**
+     * 批量校验并写入真实蓝牙设备采集的实测健康指标
+     *
+     * @param currentUserId     当前登录用户标识
+     * @param deviceId          用户设备主键标识
+     * @param dto               包含实测明细的同步请求
+     * @param fallbackTimeText  默认采样时间文本
+     * @param syncedMetrics     已同步指标收集列表
+     * @param triggeredWarnings 已触发预警收集列表
+     * @return 本次实际同步的指标类型集合（去重保持顺序）
+     * @author xiaoqi
+     * @date 2026-12-02
+     */
+    private List<HealthMetricType> syncRealMetricItems(
+            Long currentUserId,
+            Long deviceId,
+            SyncDeviceDTO dto,
+            String fallbackTimeText,
+            List<HealthMetricRecordVO> syncedMetrics,
+            List<HealthWarningVO> triggeredWarnings
+    ) {
+        List<SyncMetricItemDTO> items = dto.metrics();
+        if (items.size() > MAX_SYNC_METRIC_BATCH_SIZE) {
+            throw new BusinessException(
+                    ErrorCode.BAD_REQUEST,
+                    "单次同步测量记录不能超过 " + MAX_SYNC_METRIC_BATCH_SIZE + " 条"
+            );
+        }
+
+        MetricSourceType sourceType = resolveDeviceSyncSourceType(dto.sourceType());
+        List<HealthMetricType> syncedTypes = new ArrayList<>();
+        for (SyncMetricItemDTO item : items) {
+            HealthMetricType metricType = HealthMetricType.fromCode(item.metricType());
+            if (!syncedTypes.contains(metricType)) {
+                syncedTypes.add(metricType);
+            }
+            String measuredAt = (item.measuredAt() == null || item.measuredAt().isBlank())
+                    ? fallbackTimeText
+                    : item.measuredAt().trim();
+            CreateHealthMetricDTO metricDTO = new CreateHealthMetricDTO(
+                    metricType.name(),
+                    item.valuePrimary(),
+                    item.valueSecondary(),
+                    measuredAt
+            );
+            recordAndCollect(currentUserId, deviceId, metricDTO, sourceType, syncedMetrics, triggeredWarnings);
+        }
+        return syncedTypes;
+    }
+
+    /**
+     * 按设备目录支持范围生成模拟测量数据并写入健康记录
+     *
+     * @param currentUserId     当前登录用户标识
+     * @param deviceId          用户设备主键标识
+     * @param catalog           兼容设备目录信息
+     * @param simulateAbnormal  是否模拟偏离正常范围的指标值
+     * @param measuredAtText    当前同步时间文本
+     * @param syncedMetrics     已同步指标收集列表
+     * @param triggeredWarnings 已触发预警收集列表
+     * @return 本次实际同步的指标类型集合
+     * @author xiaoqi
+     * @date 2026-12-02
+     */
+    private List<HealthMetricType> syncSimulatedMetrics(
+            Long currentUserId,
+            Long deviceId,
+            DeviceCatalog catalog,
+            boolean simulateAbnormal,
+            String measuredAtText,
+            List<HealthMetricRecordVO> syncedMetrics,
+            List<HealthWarningVO> triggeredWarnings
+    ) {
+        List<String> supportedCodes = catalog == null
+                ? List.of()
+                : parseSupportedMetrics(catalog.getSupportedMetricsJson());
+        List<HealthMetricType> syncableTypes = supportedCodes.stream()
+                .map(this::findSupportedHealthMetric)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+
+        for (HealthMetricType metricType : syncableTypes) {
+            CreateHealthMetricDTO metricDTO = buildSimulatedMetricDTO(metricType, simulateAbnormal, measuredAtText);
+            recordAndCollect(
+                    currentUserId,
+                    deviceId,
+                    metricDTO,
+                    MetricSourceType.SIMULATED,
+                    syncedMetrics,
+                    triggeredWarnings
+            );
+        }
+        return syncableTypes;
+    }
+
+    /**
+     * 调用健康数据服务写入单条设备记录，并收集落库结果与预警触发情况
+     *
+     * @param currentUserId     当前登录用户标识
+     * @param deviceId          用户设备主键标识
+     * @param metricDTO         单条健康指标参数
+     * @param sourceType        数据来源枚举
+     * @param syncedMetrics     已同步指标收集列表
+     * @param triggeredWarnings 已触发预警收集列表
+     * @author xiaoqi
+     * @date 2026-12-02
+     */
+    private void recordAndCollect(
+            Long currentUserId,
+            Long deviceId,
+            CreateHealthMetricDTO metricDTO,
+            MetricSourceType sourceType,
+            List<HealthMetricRecordVO> syncedMetrics,
+            List<HealthWarningVO> triggeredWarnings
+    ) {
+        CreateHealthMetricResultVO result = healthDataService.recordDeviceMetric(
+                currentUserId,
+                deviceId,
+                metricDTO,
+                sourceType
+        );
+        if (result.record() != null) {
+            syncedMetrics.add(result.record());
+        }
+        if (result.triggeredWarning() != null) {
+            triggeredWarnings.add(result.triggeredWarning());
+        }
+    }
+
+    /**
+     * 解析真实设备同步时的来源分类，未指定或未知编码时默认归类为设备同步
+     *
+     * @param sourceCode 来源编码文本
+     * @return 解析后的来源枚举
+     * @author xiaoqi
+     * @date 2026-12-02
+     */
+    private MetricSourceType resolveDeviceSyncSourceType(String sourceCode) {
+        if (sourceCode != null && !sourceCode.isBlank()) {
+            for (MetricSourceType type : MetricSourceType.values()) {
+                if (type.name().equalsIgnoreCase(sourceCode.trim())) {
+                    return type;
+                }
+            }
+        }
+        return MetricSourceType.DEVICE_SYNC;
+    }
+
+    /**
+     * 组装真实蓝牙设备同步完成后的中文摘要文案
+     *
+     * @param syncedTypes       本次同步的核心指标枚举列表
+     * @param recordCount       实际写入的记录条数
+     * @param triggeredWarnings 本次触发的健康预警列表
+     * @return 中文同步摘要文案
+     * @author xiaoqi
+     * @date 2026-12-02
+     */
+    private String buildRealSyncSummary(
+            List<HealthMetricType> syncedTypes,
+            int recordCount,
+            List<HealthWarningVO> triggeredWarnings
+    ) {
+        String labels = syncedTypes.stream()
+                .map(HealthMetricType::getLabel)
+                .collect(Collectors.joining("、"));
+        String base = "已同步蓝牙实测" + (labels.isEmpty() ? "健康数据" : labels) + "（共 " + recordCount + " 条）";
+        if (triggeredWarnings != null && !triggeredWarnings.isEmpty()) {
+            return base + "，并触发 " + triggeredWarnings.size() + " 条健康预警";
+        }
+        return base;
     }
 
     /**

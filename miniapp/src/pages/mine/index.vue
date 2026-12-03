@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 import { getHealthWarnings } from '@/api/health'
 import { getCurrentUser } from '@/api/user'
 import AppNavBar from '@/components/AppNavBar.vue'
+import SubscriptionModal from '@/components/SubscriptionModal.vue'
 import { useAppStore } from '@/store/app'
 import { useUserStore } from '@/store/user'
 import {
@@ -12,6 +13,7 @@ import {
   ICON_BOLT_WHITE_SM,
   ICON_NAV_SETTINGS,
 } from '@/utils/icons'
+import { getNavBarMetrics } from '@/utils/navBar'
 
 definePage({
   style: {
@@ -21,7 +23,8 @@ definePage({
 
 const userStore = useUserStore()
 const appStore = useAppStore()
-const showSubPreviewModal = ref<boolean>(false)
+const hasCapsule = getNavBarMetrics().hasCapsule
+const showSubModal = ref<boolean>(false)
 
 const profile = computed(() => userStore.userInfo)
 
@@ -83,6 +86,25 @@ function goLibrary(docType?: string): void {
   uni.navigateTo({ url: `/pages-sub/library/index${query}` })
 }
 
+function openSubscriptionModal(): void {
+  showSubModal.value = true
+}
+
+function handleSubPaid(): void {
+  if (!userStore.isLoggedIn) return
+  void getCurrentUser()
+    .then((res) => {
+      userStore.updateProfile(res)
+    })
+    .catch(() => {
+      // 弹窗内已同步 pointsBalance 与 memberStatus，此处静默兜底
+    })
+}
+
+function goPointsLedger(): void {
+  uni.navigateTo({ url: '/pages-sub/subscription/points' })
+}
+
 function showPhaseTip(featureName: string, phaseLabel: string): void {
   uni.showToast({
     title: `${featureName}将在 ${phaseLabel} 落地`,
@@ -97,10 +119,25 @@ function handleShare(): void {
 
 <template>
   <view class="page-shell mine-page">
-    <!-- 顶部导航栏：左返回、右设置齿轮 -->
+    <!-- 顶部导航栏：左返回，设置齿轮在小程序端放左侧避让胶囊、非小程序端放右侧 -->
     <AppNavBar :show-back="true" @back="goBack">
+      <template #left-extra>
+        <button
+          v-if="hasCapsule"
+          class="btn-reset nav-settings-btn"
+          aria-label="设置"
+          @click="goSettings"
+        >
+          <image class="nav-settings-img" :src="ICON_NAV_SETTINGS" mode="aspectFit" />
+        </button>
+      </template>
       <template #right>
-        <button class="btn-reset nav-settings-btn" aria-label="设置" @click="goSettings">
+        <button
+          v-if="!hasCapsule"
+          class="btn-reset nav-settings-btn"
+          aria-label="设置"
+          @click="goSettings"
+        >
           <image class="nav-settings-img" :src="ICON_NAV_SETTINGS" mode="aspectFit" />
         </button>
       </template>
@@ -117,7 +154,7 @@ function handleShare(): void {
           />
           <view class="mine-user-meta">
             <view class="mine-user-name">{{ profile?.nickname || '未设置昵称' }}</view>
-            <view class="mine-points-row">
+            <view class="mine-points-row" @click="goPointsLedger">
               <view class="mine-bolt-badge">
                 <image class="mine-bolt-sm" :src="ICON_BOLT_WHITE_SM" mode="aspectFit" />
               </view>
@@ -133,18 +170,20 @@ function handleShare(): void {
           </button>
         </view>
 
-        <!-- 紫蓝渐变订阅卡片 -->
-        <view class="mine-sub-banner" @click="showSubPreviewModal = true">
+        <!-- 紫蓝渐变订阅卡片（1:1 对齐 static/pages/mine.html） -->
+        <view class="mine-sub-banner" @click="openSubscriptionModal">
           <image class="mine-sub-bolt" :src="ICON_BOLT_WHITE_LG" mode="aspectFit" />
           <view class="mine-sub-text">
-            <view class="mine-sub-title">开通订阅</view>
-            <view class="mine-sub-desc">解锁全部高级功能 · 每月赠 300 积分</view>
+            <view class="mine-sub-title">
+              {{ profile?.memberStatus === 'VIP' ? '连续包月会员' : '开通订阅' }}
+            </view>
+            <view class="mine-sub-desc">解锁全部高级功能</view>
           </view>
           <button
             class="btn-reset mine-sub-btn"
-            @click.stop="showSubPreviewModal = true"
+            @click.stop="openSubscriptionModal"
           >
-            立即开通
+            {{ profile?.memberStatus === 'VIP' ? '立即续订' : '立即开通' }}
           </button>
         </view>
       </view>
@@ -216,26 +255,8 @@ function handleShare(): void {
       <view class="safe-bottom-spacer" />
     </scroll-view>
 
-    <!-- 开通订阅权益预览弹窗（完整订阅支付链路在 Phase 3 实现） -->
-    <view v-if="showSubPreviewModal" class="dialog-mask" @click="showSubPreviewModal = false">
-      <view class="dialog-box" @click.stop>
-        <view class="dialog-body sub-preview-body">
-          <view class="dialog-title">会员订阅权益预览</view>
-          <view class="sub-preview-list">
-            <view class="sub-preview-item">• AI 智能健康问答不限次数参考</view>
-            <view class="sub-preview-item">• 个性化健康趋势分析与预警</view>
-            <view class="sub-preview-item">• 每月赠送 300 积分（用于专家一对一咨询）</view>
-            <view class="sub-preview-item">• 智能病历资料库分析与管理</view>
-          </view>
-          <view class="sub-preview-note">完整开通订阅与积分账本将在 Phase 3 实现。</view>
-        </view>
-        <view class="dialog-actions">
-          <button class="dialog-btn primary" @click="showSubPreviewModal = false">
-            我知道了
-          </button>
-        </view>
-      </view>
-    </view>
+    <!-- 1:1 原型开通订阅 & 确认支付底部 Sheet -->
+    <SubscriptionModal v-model="showSubModal" @paid="handleSubPaid" />
   </view>
 </template>
 
@@ -485,29 +506,5 @@ function handleShare(): void {
   font-size: 13px;
   line-height: 18px;
   white-space: nowrap;
-}
-
-.sub-preview-body {
-  text-align: left;
-}
-
-.sub-preview-body .dialog-title {
-  text-align: center;
-  margin-bottom: 12px;
-}
-
-.sub-preview-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 13px;
-  color: var(--text-2);
-  line-height: 1.5;
-}
-
-.sub-preview-note {
-  margin-top: 12px;
-  font-size: 12px;
-  color: var(--text-3);
 }
 </style>

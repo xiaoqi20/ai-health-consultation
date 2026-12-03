@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onShow } from '@dcloudio/uni-app'
-import { computed, ref } from 'vue'
+import { onShow, onUnload } from '@dcloudio/uni-app'
+import { computed, ref, watch } from 'vue'
 import {
   deleteDevice,
   getUserDevices,
@@ -9,8 +9,23 @@ import {
   updateDeviceConnection,
 } from '@/api/device'
 import AppNavBar from '@/components/AppNavBar.vue'
+import HeartRateLiveChart from '@/components/HeartRateLiveChart.vue'
 import PageState from '@/components/PageState.vue'
 import type { DeviceConnectStatus, UserDeviceVO } from '@/types/device'
+import { isRealBleHeartRateDevice } from '@/types/device'
+import {
+  attachBoundBleDevice,
+  bleLiveState,
+  checkBleSupport,
+  clearLatestBleWarning,
+  connectH5RealBand,
+  connectWxRealBand,
+  disconnectBleSession,
+  startWxBandDiscovery,
+  stopWxBandDiscovery,
+  syncBleHeartRateNow,
+} from '@/utils/ble/bleHeartRateManager'
+import type { BleDiscoveredDevice, BleSupportCheckResult } from '@/utils/ble/types'
 import {
   checkBluetoothAccess,
   formatRelativeSyncTime,
@@ -64,8 +79,45 @@ const deleting = ref<boolean>(false)
 const triggeredWarningId = ref<number | null>(null)
 const triggeredWarningTitle = ref<string>('')
 
+// 实时蓝牙手环看板与小程序选设备弹窗状态
+const bleSupportInfo = ref<BleSupportCheckResult>(checkBleSupport())
+const connectingRealBand = ref<boolean>(false)
+const showWxScanModal = ref<boolean>(false)
+const wxScanning = ref<boolean>(false)
+const wxDiscoveredDevices = ref<BleDiscoveredDevice[]>([])
+const wxConnectingDeviceId = ref<string>('')
+
 const displayedDevices = computed(() => devices.value.slice(0, visibleCount.value))
 const hasMoreDevices = computed(() => visibleCount.value < devices.value.length)
+
+/** 当前用户已绑定的真实 BLE 心率手环（小米手环 9 Pro） */
+const realBandDevice = computed<UserDeviceVO | null>(
+  () => devices.value.find((dev) => isRealBleHeartRateDevice(dev.modelName)) ?? null,
+)
+
+/** 是否处于真实蓝牙实时心率监听状态 */
+const isRealBandLiveConnected = computed<boolean>(() => {
+  if (bleLiveState.phase !== 'connected') return false
+  if (!realBandDevice.value) return true
+  return bleLiveState.boundDeviceId === null || bleLiveState.boundDeviceId === realBandDevice.value.id
+})
+
+const liveHeartRateStatus = computed<{ label: string; cls: string }>(() => {
+  const bpm = bleLiveState.currentBpm
+  if (bpm === null) {
+    return {
+      label: bleLiveState.contactDetected ? '等待信号' : '未佩戴检测中',
+      cls: 'is-muted',
+    }
+  }
+  if (bpm < 50) {
+    return { label: '心率偏低', cls: 'is-warn' }
+  }
+  if (bpm > 120) {
+    return { label: '心率偏高', cls: 'is-danger' }
+  }
+  return { label: '心率平稳', cls: 'is-normal' }
+})
 
 function resolveDeviceIcon(category: string): string {
   switch (category) {
@@ -101,6 +153,17 @@ function resolveStatusLine(dev: UserDeviceVO): string {
   if (syncingId.value === dev.id) {
     return '正在同步最新数据...'
   }
+  if (isRealBleHeartRateDevice(dev.modelName)) {
+    if (isRealBandLiveConnected.value && bleLiveState.boundDeviceId === dev.id) {
+      const bpmText = bleLiveState.currentBpm !== null ? `实时 ${bleLiveState.currentBpm} bpm` : '实时通道已开启'
+      const syncText = dev.lastSyncAt ? formatRelativeSyncTime(dev.lastSyncAt) : '待同步'
+      return `${bpmText} · ${syncText}`
+    }
+    if (dev.connectStatus === 'CONNECTED') {
+      const syncText = dev.lastSyncAt ? formatRelativeSyncTime(dev.lastSyncAt) : '已绑定'
+      return `已绑定（实时通道待连接） · ${syncText}`
+    }
+  }
   if (dev.connectStatus === 'CONNECTING') {
     return '正在连接中，请保持设备靠近手机...'
   }
@@ -121,6 +184,9 @@ async function fetchDevices(showSkeleton = true): Promise<void> {
   loadError.value = false
   try {
     devices.value = await getUserDevices()
+    if (realBandDevice.value && bleLiveState.phase === 'connected') {
+      attachBoundBleDevice(realBandDevice.value.id, realBandDevice.value.aliasName)
+    }
   } catch {
     loadError.value = true
   } finally {
@@ -129,8 +195,33 @@ async function fetchDevices(showSkeleton = true): Promise<void> {
 }
 
 onShow(() => {
+  bleSupportInfo.value = checkBleSupport()
   void fetchDevices(devices.value.length === 0)
 })
+
+onUnload(() => {
+  stopWxBandDiscovery()
+})
+
+watch(
+  () => bleLiveState.lastSyncedDevice,
+  (updated) => {
+    if (updated) {
+      replaceDeviceInList(updated)
+    }
+  },
+)
+
+watch(
+  () => bleLiveState.latestWarning,
+  (warning) => {
+    if (warning) {
+      triggeredWarningId.value = warning.id
+      triggeredWarningTitle.value = `${warning.title}（${warning.triggerValue}）`
+      clearLatestBleWarning()
+    }
+  },
+)
 
 function handleLoadMore(): void {
   if (hasMoreDevices.value) {
@@ -173,6 +264,20 @@ async function handleSyncData(): Promise<void> {
   const dev = activeDevice.value
   if (!dev) return
   closeActionSheet()
+
+  if (isRealBleHeartRateDevice(dev.modelName)) {
+    if (!isRealBandLiveConnected.value) {
+      uni.showToast({ title: '请先点击上方“连接实时手环”建立蓝牙通道', icon: 'none' })
+      return
+    }
+    const ok = await syncBleHeartRateNow()
+    uni.showToast({
+      title: ok ? (bleLiveState.lastSyncSummary || '实时心率同步完成') : '暂无有效佩戴心率采样点',
+      icon: 'none',
+      duration: 2400,
+    })
+    return
+  }
 
   if (dev.connectStatus !== 'CONNECTED') {
     uni.showToast({ title: '设备尚未连接，请先在菜单中重新连接', icon: 'none' })
@@ -249,6 +354,9 @@ async function handleToggleConnection(): Promise<void> {
   if (dev.connectStatus === 'CONNECTED') {
     operatingId.value = dev.id
     try {
+      if (isRealBleHeartRateDevice(dev.modelName) && isRealBandLiveConnected.value) {
+        await disconnectBleSession(false)
+      }
       const updated = await updateDeviceConnection(dev.id, { action: 'DISCONNECT' })
       replaceDeviceInList(updated)
       uni.showToast({ title: `已断开 ${updated.aliasName}`, icon: 'none' })
@@ -260,8 +368,127 @@ async function handleToggleConnection(): Promise<void> {
     return
   }
 
+  if (isRealBleHeartRateDevice(dev.modelName)) {
+    await handleQuickConnectRealBand()
+    return
+  }
+
   pendingReconnectDevice.value = dev
   showPermissionDialog.value = true
+}
+
+/** 实时蓝牙看板：一键建立或恢复真实 BLE 心率通道 */
+async function handleQuickConnectRealBand(): Promise<void> {
+  const target = realBandDevice.value
+  if (!target || connectingRealBand.value) return
+
+  const support = checkBleSupport()
+  bleSupportInfo.value = support
+  if (!support.supported) {
+    uni.showToast({ title: support.reason, icon: 'none', duration: 2800 })
+    return
+  }
+
+  if (support.platform === 'H5') {
+    connectingRealBand.value = true
+    try {
+      // 必须同步触发 Web Bluetooth 选择弹窗
+      const info = await connectH5RealBand()
+      const updated = await updateDeviceConnection(target.id, {
+        action: 'CONNECT',
+        permissionGranted: true,
+        deviceSn: info.deviceSn,
+      })
+      attachBoundBleDevice(updated.id, updated.aliasName)
+      replaceDeviceInList(updated)
+      uni.showToast({ title: `已恢复实时心率连接`, icon: 'success' })
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '未能建立实时心率连接'
+      const cancelled = msg.includes('User cancelled') || msg.includes('cancelled')
+      uni.showToast({
+        title: cancelled ? '已取消选择手环' : msg,
+        icon: 'none',
+        duration: 2600,
+      })
+    } finally {
+      connectingRealBand.value = false
+    }
+    return
+  }
+
+  if (support.platform === 'MP_WEIXIN') {
+    const access = await checkBluetoothAccess()
+    if (!access.granted) {
+      if (access.needSetting) {
+        settingGuideMsg.value = access.message
+        showSettingGuide.value = true
+      } else {
+        uni.showToast({ title: access.message, icon: 'none' })
+      }
+      return
+    }
+    wxDiscoveredDevices.value = []
+    showWxScanModal.value = true
+    wxScanning.value = true
+    try {
+      await startWxBandDiscovery((dev) => {
+        const idx = wxDiscoveredDevices.value.findIndex((item) => item.deviceId === dev.deviceId)
+        if (idx >= 0) {
+          wxDiscoveredDevices.value[idx] = dev
+        } else {
+          wxDiscoveredDevices.value.push(dev)
+        }
+      })
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '启动蓝牙扫描失败'
+      uni.showToast({ title: msg, icon: 'none' })
+      wxScanning.value = false
+    }
+  }
+}
+
+function closeWxScanModal(): void {
+  stopWxBandDiscovery()
+  wxScanning.value = false
+  showWxScanModal.value = false
+}
+
+async function handleSelectWxDevice(dev: BleDiscoveredDevice): Promise<void> {
+  const target = realBandDevice.value
+  if (!target || wxConnectingDeviceId.value) return
+  wxConnectingDeviceId.value = dev.deviceId
+  try {
+    const info = await connectWxRealBand(dev.deviceId, dev.name)
+    const updated = await updateDeviceConnection(target.id, {
+      action: 'CONNECT',
+      permissionGranted: true,
+      deviceSn: info.deviceSn,
+    })
+    attachBoundBleDevice(updated.id, updated.aliasName)
+    replaceDeviceInList(updated)
+    closeWxScanModal()
+    uni.showToast({ title: `已恢复实时心率连接`, icon: 'success' })
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '连接手环失败'
+    uni.showToast({ title: msg, icon: 'none', duration: 2600 })
+  } finally {
+    wxConnectingDeviceId.value = ''
+  }
+}
+
+async function handleLiveManualSync(): Promise<void> {
+  if (!isRealBandLiveConnected.value || bleLiveState.syncing) return
+  const ok = await syncBleHeartRateNow()
+  uni.showToast({
+    title: ok ? (bleLiveState.lastSyncSummary || '已同步实时心率') : '暂无有效采样点，请佩戴手环后稍候',
+    icon: 'none',
+    duration: 2400,
+  })
+}
+
+async function handleLiveDisconnect(): Promise<void> {
+  await disconnectBleSession(true)
+  uni.showToast({ title: '已断开手环实时连接', icon: 'none' })
 }
 
 function handleRejectPermission(): void {
@@ -344,6 +571,9 @@ async function confirmDelete(): Promise<void> {
 
   deleting.value = true
   try {
+    if (isRealBleHeartRateDevice(dev.modelName) && isRealBandLiveConnected.value) {
+      await disconnectBleSession(false)
+    }
     await deleteDevice(dev.id, deleteHistoryChecked.value)
     devices.value = devices.value.filter((item) => item.id !== dev.id)
     showDeleteDialog.value = false
@@ -393,6 +623,78 @@ function goWarningDetail(): void {
       />
 
       <view v-else class="dev-list-wrap">
+        <!-- 小米手环 9 Pro 实时心率监测看板 -->
+        <view v-if="realBandDevice || isRealBandLiveConnected" class="live-hr-card">
+          <view class="live-hr-head">
+            <view class="live-hr-title-row">
+              <view class="live-hr-dot" :class="{ active: isRealBandLiveConnected }" />
+              <text class="live-hr-title">
+                {{ realBandDevice?.aliasName || bleLiveState.bleDeviceName || 'Xiaomi Smart Band 9 Pro' }}
+              </text>
+            </view>
+            <view class="live-hr-badges">
+              <text v-if="isRealBandLiveConnected && bleLiveState.batteryLevel !== null" class="live-badge">
+                电量 {{ bleLiveState.batteryLevel }}%
+              </text>
+              <text class="live-badge" :class="liveHeartRateStatus.cls">
+                {{ isRealBandLiveConnected ? liveHeartRateStatus.label : '通道未连接' }}
+              </text>
+            </view>
+          </view>
+
+          <view v-if="isRealBandLiveConnected" class="live-hr-body">
+            <view class="live-hr-value-row">
+              <view class="live-hr-main">
+                <text class="live-hr-number">
+                  {{ bleLiveState.currentBpm !== null ? bleLiveState.currentBpm : '--' }}
+                </text>
+                <text class="live-hr-unit">bpm</text>
+              </view>
+              <view class="live-hr-meta">
+                <view>佩戴状态：{{ bleLiveState.contactDetected ? '已佩戴贴合' : '检测到离腕/待贴合' }}</view>
+                <view>
+                  {{ bleLiveState.syncing ? '正在同步至健康档案...' : `自动同步：${bleLiveState.nextSyncSeconds}s 后` }}
+                </view>
+              </view>
+            </view>
+
+            <HeartRateLiveChart :points="bleLiveState.samples" :height-px="160" />
+
+            <view class="live-hr-actions">
+              <button
+                class="btn-reset live-action-btn primary"
+                :disabled="bleLiveState.syncing"
+                @click="handleLiveManualSync"
+              >
+                {{ bleLiveState.syncing ? '同步中...' : '立即同步' }}
+              </button>
+              <button class="btn-reset live-action-btn" @click="handleLiveDisconnect">
+                断开蓝牙
+              </button>
+            </view>
+            <view class="live-hr-disclaimer">
+              手环实时心率与预警提示仅供日常健康参考，不能替代执业医生临床诊断。
+            </view>
+          </view>
+
+          <view v-else class="live-hr-offline">
+            <view class="live-offline-tip">
+              {{
+                bleSupportInfo.supported
+                  ? '当前页面尚未建立实时蓝牙通道，点击下方按钮连接小米手环 9 Pro 即可查看每秒心率波形。'
+                  : bleSupportInfo.reason
+              }}
+            </view>
+            <button
+              class="btn-reset live-connect-btn"
+              :disabled="connectingRealBand || !bleSupportInfo.supported"
+              @click="handleQuickConnectRealBand"
+            >
+              {{ connectingRealBand ? '正在连接手环...' : '连接实时手环' }}
+            </button>
+          </view>
+        </view>
+
         <view
           v-for="dev in displayedDevices"
           :key="dev.id"
@@ -554,6 +856,40 @@ function goWarningDetail(): void {
         <view class="dialog-actions">
           <button class="dialog-btn" @click="triggeredWarningId = null">稍后查看</button>
           <button class="dialog-btn primary" @click="goWarningDetail">查看预警</button>
+        </view>
+      </view>
+    </view>
+
+    <!-- 微信小程序端扫描选择实时手环弹窗 -->
+    <view v-if="showWxScanModal" class="dialog-mask" @click="closeWxScanModal">
+      <view class="dialog-box" @click.stop>
+        <view class="dialog-body perm-dialog-body">
+          <view class="dialog-title">选择实时心率手环</view>
+          <view class="perm-desc">
+            {{ wxScanning ? '正在搜索附近心率广播（0x180D）设备...' : '点击需要连接的手环：' }}
+          </view>
+          <view v-if="wxDiscoveredDevices.length === 0" class="wx-scan-empty">
+            暂未搜索到心率广播设备，请确认小米手环已戴在手腕并开启心率广播。
+          </view>
+          <view v-else class="wx-scan-list">
+            <view
+              v-for="dev in wxDiscoveredDevices"
+              :key="dev.deviceId"
+              class="wx-scan-item"
+              @click="handleSelectWxDevice(dev)"
+            >
+              <view class="wx-scan-meta">
+                <view class="wx-scan-name">{{ dev.name }}</view>
+                <view class="wx-scan-id">{{ dev.deviceId }}</view>
+              </view>
+              <text class="wx-scan-action">
+                {{ wxConnectingDeviceId === dev.deviceId ? '连接中...' : '连接' }}
+              </text>
+            </view>
+          </view>
+        </view>
+        <view class="dialog-actions">
+          <button class="dialog-btn" @click="closeWxScanModal">取消</button>
         </view>
       </view>
     </view>
@@ -867,5 +1203,240 @@ function goWarningDetail(): void {
 .danger-text {
   color: #F53F3F;
   font-weight: 500;
+}
+
+.live-hr-card {
+  margin-bottom: 12px;
+  padding: 16px;
+  border-radius: 12px;
+  background-color: var(--bg-card);
+  box-shadow: 0 2px 10px rgba(22, 93, 255, 0.08);
+}
+
+.live-hr-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.live-hr-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.live-hr-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: #C9CDD4;
+
+  &.active {
+    background-color: #00B42A;
+    box-shadow: 0 0 0 4px rgba(0, 180, 42, 0.16);
+  }
+}
+
+.live-hr-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-hr-badges {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.live-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background-color: #F2F3F5;
+  color: var(--text-2);
+  font-size: 11px;
+
+  &.is-normal {
+    background-color: #E8FFEA;
+    color: #009A29;
+  }
+
+  &.is-warn {
+    background-color: #FFF7E8;
+    color: #D25F00;
+  }
+
+  &.is-danger {
+    background-color: #FFECE8;
+    color: #F53F3F;
+  }
+
+  &.is-muted {
+    background-color: #F2F3F5;
+    color: var(--text-3);
+  }
+}
+
+.live-hr-body {
+  margin-top: 12px;
+}
+
+.live-hr-value-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.live-hr-main {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.live-hr-number {
+  font-size: 38px;
+  line-height: 1;
+  font-weight: 700;
+  color: #F53F3F;
+  font-variant-numeric: tabular-nums;
+}
+
+.live-hr-unit {
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.live-hr-meta {
+  text-align: right;
+  font-size: 11px;
+  color: var(--text-3);
+  line-height: 1.5;
+}
+
+.live-hr-actions {
+  margin-top: 12px;
+  display: flex;
+  gap: 10px;
+}
+
+.live-action-btn {
+  flex: 1;
+  height: 36px;
+  border-radius: 8px;
+  background-color: #F2F3F5;
+  color: var(--text-2);
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  &.primary {
+    background-color: var(--primary);
+    color: #FFFFFF;
+  }
+}
+
+.live-hr-disclaimer {
+  margin-top: 10px;
+  font-size: 11px;
+  color: var(--text-3);
+  text-align: center;
+}
+
+.live-hr-offline {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.live-offline-tip {
+  font-size: 12px;
+  color: var(--text-2);
+  line-height: 1.55;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background-color: #F7F8FA;
+}
+
+.live-connect-btn {
+  width: 100%;
+  height: 38px;
+  border-radius: 999px;
+  background-color: var(--primary);
+  color: #FFFFFF;
+  font-size: 14px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  &[disabled] {
+    background-color: #C9CDD4;
+    color: #FFFFFF;
+  }
+}
+
+.wx-scan-empty {
+  margin-top: 10px;
+  padding: 14px 10px;
+  border-radius: 8px;
+  background-color: #F7F8FA;
+  font-size: 12px;
+  color: var(--text-3);
+  text-align: center;
+}
+
+.wx-scan-list {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wx-scan-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 8px;
+  background-color: #F7F8FA;
+}
+
+.wx-scan-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.wx-scan-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-1);
+}
+
+.wx-scan-id {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wx-scan-action {
+  flex: none;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--primary);
 }
 </style>

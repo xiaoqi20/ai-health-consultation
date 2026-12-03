@@ -15,12 +15,15 @@ import {
   ICON_PLUS_PRIMARY,
   ICON_SEARCH_GRAY,
 } from '@/utils/icons'
+import { getNavBarMetrics } from '@/utils/navBar'
 
 definePage({
   style: {
     navigationBarTitleText: '健康资料库',
   },
 })
+
+const hasCapsule = getNavBarMetrics().hasCapsule
 
 interface TabItem {
   label: string
@@ -281,10 +284,25 @@ async function handlePreviewFile(file: HealthFileVO): Promise<void> {
 
 <template>
   <view class="page-shell library-page" @click="showFilterDropdown = false">
-    <!-- 顶部导航栏：标题 + 右侧蓝色加号 -->
+    <!-- 顶部导航栏：标题居中 + 新增按钮（小程序端放左侧避让胶囊） -->
     <AppNavBar title="健康资料库" :show-back="true">
+      <template #left-extra>
+        <button
+          v-if="hasCapsule"
+          class="btn-reset nav-plus-btn"
+          aria-label="新增资料"
+          @click.stop="goCreate"
+        >
+          <image class="nav-plus-img" :src="ICON_PLUS_PRIMARY" mode="aspectFit" />
+        </button>
+      </template>
       <template #right>
-        <button class="btn-reset nav-plus-btn" aria-label="新增资料" @click.stop="goCreate">
+        <button
+          v-if="!hasCapsule"
+          class="btn-reset nav-plus-btn"
+          aria-label="新增资料"
+          @click.stop="goCreate"
+        >
           <image class="nav-plus-img" :src="ICON_PLUS_PRIMARY" mode="aspectFit" />
         </button>
       </template>

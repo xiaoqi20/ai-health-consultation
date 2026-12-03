@@ -47,11 +47,11 @@ miniapp/
 |---|---|
 | 入口与配置 | `src/main.ts`、`src/App.vue`、`pages.config.ts`、`manifest.config.ts`、`vite.config.ts`（勿手改 `src/pages.json`） |
 | 网络与拦截器 | `src/utils/http.ts`、`src/interceptors/{index,request,route}.ts` |
-| 状态与样式 | `src/store/{index,user,app}.ts`、`src/styles/{theme,common}.scss`、`src/utils/{icons,bluetooth}.ts` |
-| 通用组件 | `src/components/{AppNavBar,DisclaimerBar,PageState,ConsultSummaryCard,ConsultLibraryPicker,ConsultSessionDrawer,BpTrendChart}.vue` |
-| 接口与类型 | `src/api/{auth,user,profile,library,consult,health,medication,device}.ts`、`src/types/{common,auth,user,profile,library,consult,health,medication,device,ucharts.d}.ts` |
+| 状态与样式 | `src/store/{index,user,app}.ts`、`src/styles/{theme,common}.scss`、`src/utils/{icons,bluetooth,navBar}.ts`、`src/utils/ble/{types,heartRateParser,webBluetoothAdapter,wxBleAdapter,bleHeartRateManager}.ts` |
+| 通用组件 | `src/components/{AppNavBar,DisclaimerBar,PageState,ConsultSummaryCard,ConsultLibraryPicker,ConsultSessionDrawer,BpTrendChart,HeartRateLiveChart,SubscriptionModal}.vue` |
+| 接口与类型 | `src/api/{auth,user,profile,library,consult,health,medication,device,expert,hospital,subscription}.ts`、`src/types/{common,auth,user,profile,library,consult,health,medication,device,expert,hospital,subscription,ucharts.d}.ts` |
 | 主包页面 | `src/pages/{login,ai-chat,mine}/index.vue` |
-| 分包页面 | `src/pages-sub/profile/{index,basic,allergy,chronic,family}.vue`、`src/pages-sub/library/{index,create}.vue`、`src/pages-sub/warning/{index,detail,realtime,history}.vue`、`src/pages-sub/medication/{index,edit,reminder}.vue`、`src/pages-sub/devices/{index,add}.vue`、`src/pages-sub/settings/{index,about}.vue` |
+| 分包页面 | `src/pages-sub/profile/{index,basic,allergy,chronic,family}.vue`、`src/pages-sub/library/{index,create}.vue`、`src/pages-sub/warning/{index,detail,realtime,history}.vue`、`src/pages-sub/medication/{index,edit,reminder}.vue`、`src/pages-sub/devices/{index,add}.vue`、`src/pages-sub/experts/{index,detail,consult}.vue`、`src/pages-sub/hospitals/index.vue`、`src/pages-sub/subscription/{index,points}.vue`、`src/pages-sub/settings/{index,about}.vue` |
 
 ---
 

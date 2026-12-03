@@ -13,12 +13,15 @@ import {
   ICON_PHONE,
   ICON_WECHAT_WHITE,
 } from '@/utils/icons'
+import { getNavBarMetrics } from '@/utils/navBar'
 
 definePage({
   style: {
     navigationBarTitleText: '登录',
   },
 })
+
+const hasCapsule = getNavBarMetrics().hasCapsule
 
 type LoginViewState = '03' | '04' | '10'
 type ProtocolKey = 'cmcc' | 'user' | 'privacy' | 'children'
@@ -241,8 +244,13 @@ function confirmHelpSms(): void {
             <image class="nav-close-img" :src="ICON_NAV_CLOSE" mode="aspectFit" />
           </button>
         </template>
+        <template #left-extra>
+          <button v-if="hasCapsule" class="btn-reset auth-nav-register" @click="handleRegisterTip">
+            注册
+          </button>
+        </template>
         <template #right>
-          <button class="btn-reset auth-nav-register" @click="handleRegisterTip">
+          <button v-if="!hasCapsule" class="btn-reset auth-nav-register" @click="handleRegisterTip">
             注册
           </button>
         </template>
@@ -320,8 +328,13 @@ function confirmHelpSms(): void {
             <image class="nav-close-img" :src="ICON_NAV_CLOSE" mode="aspectFit" />
           </button>
         </template>
+        <template #left-extra>
+          <button v-if="hasCapsule" class="btn-reset auth-nav-register" @click="handleRegisterTip">
+            注册
+          </button>
+        </template>
         <template #right>
-          <button class="btn-reset auth-nav-register" @click="handleRegisterTip">
+          <button v-if="!hasCapsule" class="btn-reset auth-nav-register" @click="handleRegisterTip">
             注册
           </button>
         </template>
@@ -533,6 +546,8 @@ function confirmHelpSms(): void {
   font-weight: 400;
   color: var(--primary);
   padding: 4px 2px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .auth-body {

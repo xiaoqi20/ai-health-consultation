@@ -8,8 +8,18 @@ import type { DeviceCatalogTabKey, DeviceCatalogVO } from '@/types/device'
 import {
   DEVICE_CATALOG_TABS,
   DEVICE_METRIC_LABEL_MAP,
+  isRealBleHeartRateDevice,
   VERIFIED_COMPATIBILITY_LIST,
 } from '@/types/device'
+import {
+  attachBoundBleDevice,
+  checkBleSupport,
+  connectH5RealBand,
+  connectWxRealBand,
+  startWxBandDiscovery,
+  stopWxBandDiscovery,
+} from '@/utils/ble/bleHeartRateManager'
+import type { BleDiscoveredDevice, BleSupportCheckResult } from '@/utils/ble/types'
 import { checkBluetoothAccess, openSystemBluetoothSetting } from '@/utils/bluetooth'
 import {
   ICON_CLOSE_DARK,
@@ -47,8 +57,18 @@ const showPermissionModal = ref<boolean>(false)
 const showHelpModal = ref<boolean>(false)
 const showSettingGuide = ref<boolean>(false)
 const settingGuideMsg = ref<string>('')
+const bleSupportInfo = ref<BleSupportCheckResult>(checkBleSupport())
+
+// 微信小程序扫描发现的附近真实心率设备弹窗
+const showWxScanModal = ref<boolean>(false)
+const wxScanning = ref<boolean>(false)
+const wxDiscoveredDevices = ref<BleDiscoveredDevice[]>([])
+const wxConnectingDeviceId = ref<string>('')
 
 const hasKeyword = computed(() => keyword.value.trim().length > 0)
+const isPendingRealBand = computed(() =>
+  pendingCatalog.value ? isRealBleHeartRateDevice(pendingCatalog.value.modelName) : false,
+)
 
 function resolveDeviceIcon(category: string): string {
   switch (category) {
@@ -123,6 +143,7 @@ onLoad(() => {
 })
 
 onUnload(() => {
+  stopWxBandDiscovery()
   if (scanTimer) {
     clearTimeout(scanTimer)
     scanTimer = null
@@ -163,10 +184,11 @@ function handleTapConnect(item: DeviceCatalogVO): void {
   if (connectingCatalogId.value !== null) {
     return
   }
-  if (isConnectedItem(item)) {
+  if (isConnectedItem(item) && !isRealBleHeartRateDevice(item.modelName)) {
     uni.showToast({ title: `${item.modelName} 已在您的设备列表中连接`, icon: 'none' })
     return
   }
+  bleSupportInfo.value = checkBleSupport()
   pendingCatalog.value = item
   showPermissionModal.value = true
 }
@@ -180,9 +202,161 @@ function handleRejectPermission(): void {
   })
 }
 
+function syncBoundItemInList(
+  targetId: number,
+  bound: { id: number; connectStatus: DeviceCatalogVO['boundConnectStatus'] },
+): void {
+  const idx = catalogList.value.findIndex((item) => item.id === targetId)
+  if (idx >= 0) {
+    catalogList.value[idx] = {
+      ...catalogList.value[idx],
+      boundByCurrentUser: true,
+      boundDeviceId: bound.id,
+      boundConnectStatus: bound.connectStatus,
+    }
+  }
+}
+
+function closeWxScanModal(): void {
+  stopWxBandDiscovery()
+  wxScanning.value = false
+  showWxScanModal.value = false
+  connectingCatalogId.value = null
+  pendingCatalog.value = null
+}
+
+function addDiscoveredDevice(dev: BleDiscoveredDevice): void {
+  const idx = wxDiscoveredDevices.value.findIndex((item) => item.deviceId === dev.deviceId)
+  if (idx >= 0) {
+    wxDiscoveredDevices.value[idx] = dev
+  } else {
+    wxDiscoveredDevices.value.push(dev)
+  }
+}
+
+async function handleSelectWxDevice(dev: BleDiscoveredDevice): Promise<void> {
+  const target = pendingCatalog.value
+  if (!target || wxConnectingDeviceId.value) return
+  wxConnectingDeviceId.value = dev.deviceId
+  try {
+    const info = await connectWxRealBand(dev.deviceId, dev.name)
+    const bound = await bindDevice({
+      catalogId: target.id,
+      deviceSn: info.deviceSn,
+      aliasName: target.modelName,
+      permissionGranted: true,
+    })
+    attachBoundBleDevice(bound.id, bound.aliasName)
+    syncBoundItemInList(target.id, bound)
+    closeWxScanModal()
+    uni.showToast({ title: `已直连 ${bound.aliasName}`, icon: 'success' })
+    setTimeout(() => {
+      uni.navigateBack()
+    }, 550)
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '连接蓝牙手环失败，请确认手环处于开启心率广播状态'
+    uni.showToast({ title: msg, icon: 'none', duration: 2600 })
+  } finally {
+    wxConnectingDeviceId.value = ''
+  }
+}
+
+/** 仅当环境不支持真实蓝牙时，经用户主动确认后允许进入模拟模式体验 */
+async function handleSimulatedFallbackConnect(): Promise<void> {
+  const target = pendingCatalog.value
+  if (!target) return
+  showPermissionModal.value = false
+  connectingCatalogId.value = target.id
+  try {
+    const bound = await bindDevice({
+      catalogId: target.id,
+      permissionGranted: true,
+    })
+    syncBoundItemInList(target.id, bound)
+    uni.showToast({ title: `已开启模拟体验：${bound.aliasName}`, icon: 'success' })
+  } catch {
+    // 全局拦截器提示
+  } finally {
+    connectingCatalogId.value = null
+    pendingCatalog.value = null
+  }
+}
+
 async function handleAllowAndConnect(): Promise<void> {
   const target = pendingCatalog.value
   if (!target) return
+
+  // 1、小米手环 9 Pro：优先走真实 BLE 心率直连通道
+  if (isRealBleHeartRateDevice(target.modelName)) {
+    const support = checkBleSupport()
+    bleSupportInfo.value = support
+
+    if (support.platform === 'H5' && support.supported) {
+      showPermissionModal.value = false
+      connectingCatalogId.value = target.id
+      try {
+        // 必须同步触发 Web Bluetooth 选择弹窗，严禁在前面插入异步网络请求
+        const info = await connectH5RealBand()
+        const bound = await bindDevice({
+          catalogId: target.id,
+          deviceSn: info.deviceSn,
+          aliasName: target.modelName,
+          permissionGranted: true,
+        })
+        attachBoundBleDevice(bound.id, bound.aliasName)
+        syncBoundItemInList(target.id, bound)
+        uni.showToast({ title: `已实时连接 ${bound.aliasName}`, icon: 'success' })
+        setTimeout(() => {
+          uni.navigateBack()
+        }, 550)
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '蓝牙连接未建立'
+        const cancelled = msg.includes('User cancelled') || msg.includes('cancelled')
+        uni.showToast({
+          title: cancelled ? '已取消选择手环，设备未连接' : msg,
+          icon: 'none',
+          duration: 2800,
+        })
+      } finally {
+        connectingCatalogId.value = null
+        pendingCatalog.value = null
+      }
+      return
+    }
+
+    if (support.platform === 'MP_WEIXIN' && support.supported) {
+      showPermissionModal.value = false
+      connectingCatalogId.value = target.id
+      const access = await checkBluetoothAccess()
+      if (!access.granted) {
+        connectingCatalogId.value = null
+        pendingCatalog.value = null
+        if (access.needSetting) {
+          settingGuideMsg.value = access.message
+          showSettingGuide.value = true
+        } else {
+          uni.showToast({ title: access.message, icon: 'none' })
+        }
+        return
+      }
+      wxDiscoveredDevices.value = []
+      showWxScanModal.value = true
+      wxScanning.value = true
+      try {
+        await startWxBandDiscovery(addDiscoveredDevice)
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '启动蓝牙扫描失败'
+        uni.showToast({ title: msg, icon: 'none' })
+        wxScanning.value = false
+      }
+      return
+    }
+
+    uni.showToast({ title: support.reason, icon: 'none', duration: 2800 })
+    return
+  }
+
+  // 2、其他设备目录项：保留原有模拟绑定路径
   showPermissionModal.value = false
   connectingCatalogId.value = target.id
 
@@ -203,16 +377,7 @@ async function handleAllowAndConnect(): Promise<void> {
       permissionGranted: true,
     })
 
-    // 使用服务端真实返回的绑定与连接状态回填目录条目
-    const idx = catalogList.value.findIndex((item) => item.id === target.id)
-    if (idx >= 0) {
-      catalogList.value[idx] = {
-        ...catalogList.value[idx],
-        boundByCurrentUser: true,
-        boundDeviceId: bound.id,
-        boundConnectStatus: bound.connectStatus,
-      }
-    }
+    syncBoundItemInList(target.id, bound)
 
     if (bound.connectStatus === 'CONNECTED') {
       uni.showToast({ title: `已连接 ${bound.aliasName}`, icon: 'success' })
@@ -383,6 +548,13 @@ async function handleOpenSetting(): Promise<void> {
           <view class="perm-desc">
             连接「{{ pendingCatalog?.modelName }}」前需要开启系统蓝牙权限，以便搜索附近设备并授权同步测量数据至本人健康档案。
           </view>
+          <view
+            v-if="isPendingRealBand"
+            class="ble-env-tip"
+            :class="{ unsupported: !bleSupportInfo.supported }"
+          >
+            {{ bleSupportInfo.reason }}
+          </view>
           <view v-if="pendingCatalog?.connectGuide" class="perm-guide-box">
             <view class="perm-guide-title">配对步骤</view>
             <text class="perm-guide-text">{{ pendingCatalog.connectGuide }}</text>
@@ -390,7 +562,54 @@ async function handleOpenSetting(): Promise<void> {
         </view>
         <view class="dialog-actions">
           <button class="dialog-btn" @click="handleRejectPermission">拒绝授权</button>
-          <button class="dialog-btn primary" @click="handleAllowAndConnect">允许并连接</button>
+          <button
+            v-if="isPendingRealBand && !bleSupportInfo.supported"
+            class="dialog-btn primary"
+            @click="handleSimulatedFallbackConnect"
+          >
+            模拟体验
+          </button>
+          <button
+            v-else
+            class="dialog-btn primary"
+            @click="handleAllowAndConnect"
+          >
+            {{ isPendingRealBand ? '搜索并连接手环' : '允许并连接' }}
+          </button>
+        </view>
+      </view>
+    </view>
+
+    <!-- 微信小程序端附近心率广播设备选择弹窗 -->
+    <view v-if="showWxScanModal" class="dialog-mask" @click="closeWxScanModal">
+      <view class="dialog-box help-dialog-box" @click.stop>
+        <view class="dialog-body help-dialog-body">
+          <view class="dialog-title">选择小米手环设备</view>
+          <view class="perm-desc">
+            {{ wxScanning ? '正在扫描支持心率广播（0x180D）的蓝牙设备，请将手环靠近手机...' : '请从下方列表选择要连接的手环：' }}
+          </view>
+          <view v-if="wxDiscoveredDevices.length === 0" class="wx-scan-empty">
+            暂未发现心率广播设备，请确认手环已戴在手腕并开启「心率广播/分享心率」。
+          </view>
+          <view v-else class="wx-scan-list">
+            <view
+              v-for="dev in wxDiscoveredDevices"
+              :key="dev.deviceId"
+              class="wx-scan-item"
+              @click="handleSelectWxDevice(dev)"
+            >
+              <view class="wx-scan-meta">
+                <view class="wx-scan-name">{{ dev.name }}</view>
+                <view class="wx-scan-id">{{ dev.deviceId }}</view>
+              </view>
+              <text class="wx-scan-action">
+                {{ wxConnectingDeviceId === dev.deviceId ? '连接中...' : '连接' }}
+              </text>
+            </view>
+          </view>
+        </view>
+        <view class="dialog-actions">
+          <button class="dialog-btn" @click="closeWxScanModal">取消</button>
         </view>
       </view>
     </view>
@@ -836,5 +1055,75 @@ async function handleOpenSetting(): Promise<void> {
   font-size: 11px;
   color: var(--text-3);
   line-height: 1.4;
+}
+
+.ble-env-tip {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background-color: #EDF4FF;
+  color: #165DFF;
+  font-size: 12px;
+  line-height: 1.5;
+
+  &.unsupported {
+    background-color: #FFF7E8;
+    color: #D25F00;
+  }
+}
+
+.wx-scan-empty {
+  margin-top: 12px;
+  padding: 16px 10px;
+  border-radius: 8px;
+  background-color: #F7F8FA;
+  font-size: 12px;
+  color: var(--text-3);
+  text-align: center;
+  line-height: 1.5;
+}
+
+.wx-scan-list {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wx-scan-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 8px;
+  background-color: #F7F8FA;
+}
+
+.wx-scan-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.wx-scan-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-1);
+}
+
+.wx-scan-id {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wx-scan-action {
+  flex: none;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--primary);
 }
 </style>

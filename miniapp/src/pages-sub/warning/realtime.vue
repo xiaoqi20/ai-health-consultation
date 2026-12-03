@@ -15,12 +15,15 @@ import type {
 } from '@/types/health'
 import { HEALTH_METRIC_OPTIONS } from '@/types/health'
 import { ICON_HEART_PULSE, ICON_PLUS_PRIMARY, ICON_REFRESH_GRAY, ICON_TREND_GREEN } from '@/utils/icons'
+import { getNavBarMetrics } from '@/utils/navBar'
 
 definePage({
   style: {
     navigationBarTitleText: '实时健康数据',
   },
 })
+
+const hasCapsule = getNavBarMetrics().hasCapsule
 
 const appStore = useAppStore()
 const loading = ref<boolean>(true)
@@ -181,8 +184,23 @@ function goWarnings(): void {
 <template>
   <view class="page-shell realtime-page">
     <AppNavBar title="实时健康数据" :show-back="true">
+      <template #left-extra>
+        <button
+          v-if="hasCapsule"
+          class="btn-reset nav-add-btn"
+          aria-label="记录测量数据"
+          @click="openRecordModal()"
+        >
+          <image class="nav-add-img" :src="ICON_PLUS_PRIMARY" mode="aspectFit" />
+        </button>
+      </template>
       <template #right>
-        <button class="btn-reset nav-add-btn" aria-label="记录测量数据" @click="openRecordModal()">
+        <button
+          v-if="!hasCapsule"
+          class="btn-reset nav-add-btn"
+          aria-label="记录测量数据"
+          @click="openRecordModal()"
+        >
           <image class="nav-add-img" :src="ICON_PLUS_PRIMARY" mode="aspectFit" />
         </button>
       </template>

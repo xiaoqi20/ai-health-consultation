@@ -15,6 +15,7 @@ import com.aihealth.common.result.ErrorCode;
 import com.aihealth.module.device.dto.BindDeviceDTO;
 import com.aihealth.module.device.dto.RenameDeviceDTO;
 import com.aihealth.module.device.dto.SyncDeviceDTO;
+import com.aihealth.module.device.dto.SyncMetricItemDTO;
 import com.aihealth.module.device.dto.UpdateDeviceConnectionDTO;
 import com.aihealth.module.device.entity.DeviceCatalog;
 import com.aihealth.module.device.entity.UserDevice;
@@ -31,6 +32,7 @@ import com.aihealth.module.health.vo.HealthMetricRecordVO;
 import com.aihealth.module.health.vo.HealthWarningVO;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
@@ -289,5 +291,66 @@ class DeviceServiceImplTest {
 
         deviceService.deleteDevice(101L, 21L, true);
         verify(healthDataService).deleteDeviceMetrics(101L, 21L);
+    }
+
+    @Test
+    @DisplayName("真实蓝牙同步应以 DEVICE_SYNC 来源入库心率并透传预警，跨端重连应刷新 deviceSn")
+    void shouldSyncRealBleHeartRateAndRefreshCrossPlatformDeviceSn() {
+        DeviceCatalog band9Pro = DeviceCatalog.builder()
+                .id(10L)
+                .category("SMART_WATCH")
+                .brand("小米")
+                .modelName("Xiaomi Smart Band 9 Pro")
+                .supportedMetricsJson("[\"HEART_RATE\"]")
+                .status("ENABLED")
+                .build();
+        UserDevice existingBand = UserDevice.builder()
+                .id(61L)
+                .userId(101L)
+                .catalogId(10L)
+                .deviceSn("h5-base64-id-01")
+                .aliasName("Xiaomi Smart Band 9 Pro")
+                .connectStatus("DISCONNECTED")
+                .build();
+        when(deviceCatalogMapper.selectById(10L)).thenReturn(band9Pro);
+        when(userDeviceMapper.selectList(any())).thenReturn(List.of(existingBand));
+
+        // 1、模拟同一用户从 H5 切换到小程序再次绑定同型号：应复用记录并刷新识别码
+        UserDeviceVO rebound = deviceService.bindDevice(
+                101L,
+                new BindDeviceDTO(10L, null, "D0:AE:05:22:ED:0D", true, false)
+        );
+        assertThat(rebound.id()).isEqualTo(61L);
+        assertThat(rebound.deviceSn()).isEqualTo("D0:AE:05:22:ED:0D");
+        assertThat(rebound.connectStatus()).isEqualTo("CONNECTED");
+        verify(userDeviceMapper, never()).insert(any(UserDevice.class));
+
+        // 2、测试通过 updateConnection 重连时同步刷新识别码
+        when(userDeviceMapper.selectById(61L)).thenReturn(existingBand);
+        UserDeviceVO reconnected = deviceService.updateConnection(
+                101L,
+                61L,
+                new UpdateDeviceConnectionDTO("CONNECT", true, false, "wx-ios-uuid-999")
+        );
+        assertThat(reconnected.deviceSn()).isEqualTo("wx-ios-uuid-999");
+
+        // 3、测试真实蓝牙心率同步上报，以 DEVICE_SYNC 落库并透传预警
+        when(healthDataService.recordDeviceMetric(eq(101L), eq(61L), any(), eq(MetricSourceType.DEVICE_SYNC)))
+                .thenReturn(CreateHealthMetricResultVO.builder()
+                        .record(HealthMetricRecordVO.builder().id(991L).metricType("HEART_RATE").build())
+                        .triggeredWarning(HealthWarningVO.builder().id(801L).title("静息心率偏高关注").build())
+                        .build());
+
+        SyncDeviceDTO realSyncDto = new SyncDeviceDTO(
+                false,
+                List.of(new SyncMetricItemDTO("HEART_RATE", BigDecimal.valueOf(132), null, "2026-12-02 18:50:00")),
+                "DEVICE_SYNC"
+        );
+        DeviceSyncResultVO syncResult = deviceService.syncDevice(101L, 61L, realSyncDto);
+
+        assertThat(syncResult.syncedMetrics()).hasSize(1);
+        assertThat(syncResult.triggeredWarnings()).hasSize(1);
+        assertThat(syncResult.syncSummary()).contains("蓝牙实测心率").contains("1 条健康预警");
+        verify(healthDataService).recordDeviceMetric(eq(101L), eq(61L), any(), eq(MetricSourceType.DEVICE_SYNC));
     }
 }

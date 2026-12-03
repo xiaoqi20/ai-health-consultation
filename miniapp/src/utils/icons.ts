@@ -22,6 +22,11 @@ export const ICON_NAV_GRID = toSvgDataUri(
   `<svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="2.5" y="2.5" width="6" height="6" rx="1.2" stroke="#4E5969" stroke-width="1.7"/><rect x="11.5" y="2.5" width="6" height="6" rx="1.2" stroke="#4E5969" stroke-width="1.7"/><rect x="2.5" y="11.5" width="6" height="6" rx="1.2" stroke="#4E5969" stroke-width="1.7"/><rect x="11.5" y="11.5" width="6" height="6" rx="1.2" stroke="#4E5969" stroke-width="1.7"/></svg>`,
 )
 
+/** 导航栏：个人中心人像图标 */
+export const ICON_NAV_USER = toSvgDataUri(
+  `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="8" cy="5.2" r="2.7" stroke="#4E5969" stroke-width="1.5"/><path d="M2.8 13.4c.7-2.2 2.7-3.4 5.2-3.4s4.5 1.2 5.2 3.4" stroke="#4E5969" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+)
+
 /** 导航栏：设置齿轮 */
 export const ICON_NAV_SETTINGS = toSvgDataUri(
   `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z" stroke="#4E5969" stroke-width="1.8"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c0 .66.39 1.26 1 1.51H21a2 2 0 1 1 0 4h-.09c-.62 0-1.19.37-1.51 1Z" stroke="#4E5969" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
@@ -295,4 +300,69 @@ export const ICON_DEVICE_GLUCOSE = toSvgDataUri(
 /** 智能设备：指夹式血氧仪图标 */
 export const ICON_DEVICE_OXIMETER = toSvgDataUri(
   `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="5" y="6" width="14" height="12" rx="3" stroke="#4E5969" stroke-width="1.7"/><path d="M7.5 12h2.2l1.1-2.4 1.8 4.8 1.2-2.4h2.7" stroke="#165DFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+)
+
+/** 在线专家与医院：蓝色对勾图标 */
+export const ICON_CHECK_BLUE = toSvgDataUri(
+  `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M5 12.5l4.5 4.5L19 7.5" stroke="#165DFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+)
+
+/** 在线专家：金黄色五角星评分图标（#F7BA1E） */
+export const ICON_STAR_GOLD = toSvgDataUri(
+  `<svg width="15" height="15" viewBox="0 0 24 24" fill="#F7BA1E" xmlns="http://www.w3.org/2000/svg"><path d="M12 2.5l2.93 5.94 6.56.95-4.74 4.62 1.12 6.53L12 17.45l-5.87 3.09 1.12-6.53L2.51 9.39l6.56-.95L12 2.5z"/></svg>`,
+)
+
+/** 在线专家：蓝色实心电话语音咨询图标 */
+export const ICON_PHONE_BLUE = toSvgDataUri(
+  `<svg width="20" height="20" viewBox="0 0 24 24" fill="#165DFF" xmlns="http://www.w3.org/2000/svg"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24c1.12.37 2.33.57 3.57.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.61 21 3 13.39 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.24.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z"/></svg>`,
+)
+
+/** 在线专家：蓝色实心视频咨询图标 */
+export const ICON_VIDEO_BLUE = toSvgDataUri(
+  `<svg width="22" height="22" viewBox="0 0 24 24" fill="#165DFF" xmlns="http://www.w3.org/2000/svg"><path d="M17 10.5V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3.5l4 4v-11l-4 4z"/></svg>`,
+)
+
+/** 在线专家咨询：顶栏蓝色圆形菱形闪电积分徽章图标 */
+export const ICON_POINTS_CIRCLE_BLUE = toSvgDataUri(
+  `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="12" fill="#165DFF"/><rect x="6" y="6" width="12" height="12" rx="2.6" transform="rotate(45 12 12)" stroke="#FFFFFF" stroke-width="1.5"/><path d="M12.6 8.1L9.4 12.5h2.5l-.5 3.4 3.2-4.4h-2.5l.5-3.4z" stroke="#FFFFFF" stroke-width="1.3" stroke-linejoin="round"/></svg>`,
+)
+
+/** 附近医院：灰色定位钉图标 */
+export const ICON_PIN_GRAY = toSvgDataUri(
+  `<svg width="16" height="16" viewBox="0 0 24 24" fill="#4E5969" xmlns="http://www.w3.org/2000/svg"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>`,
+)
+
+/** 附近医院：白底蓝十字去挂号图标 */
+export const ICON_CROSS_BADGE_WHITE = toSvgDataUri(
+  `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="3" y="3" width="18" height="18" rx="3.5" fill="#FFFFFF"/><path d="M12 7.5v9M7.5 12h9" stroke="#165DFF" stroke-width="2.4" stroke-linecap="round"/></svg>`,
+)
+
+/** 附近医院：白色导航纸飞机图标 */
+export const ICON_NAV_PLANE_WHITE = toSvgDataUri(
+  `<svg width="17" height="17" viewBox="0 0 24 24" fill="#FFFFFF" xmlns="http://www.w3.org/2000/svg"><path d="M21.5 3.5L3 10.6c-.9.35-.86 1.63.06 1.92l7.15 2.27 2.27 7.15c.29.92 1.57.96 1.92.06L21.5 3.5z"/></svg>`,
+)
+
+/** 订阅页：权益列表深色对勾图标 */
+export const ICON_CHECK_DARK = toSvgDataUri(
+  `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3 8.2 6.5 11.5 13 4.8" stroke="#4E5969" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+)
+
+/** 订阅页：支付宝白色标识图标 */
+export const ICON_ALIPAY_WHITE = toSvgDataUri(
+  `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M5 7h14M12 4.5V10M7.2 10h9.6c-.9 4.1-3.3 7.1-7.4 8.7-2.2.8-4.1.1-4.6-1.3-.5-1.5.5-3.2 2.6-3.7 2.8-.6 6.6.8 11.6 3.5" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+)
+
+/** 订阅页：银行卡蓝色图标 */
+export const ICON_BANK_BLUE = toSvgDataUri(
+  `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="3" y="5.5" width="18" height="13" rx="2.5" stroke="#165DFF" stroke-width="1.9"/><path d="M3 10h18M7 14.5h4" stroke="#165DFF" stroke-width="1.9" stroke-linecap="round"/></svg>`,
+)
+
+/** 订阅页：商品订单蓝底白十字徽标 */
+export const ICON_MEDICAL_BADGE_BLUE = toSvgDataUri(
+  `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="2" y="2" width="20" height="20" rx="5" fill="#165DFF"/><path d="M12 7v10M7 12h10" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"/></svg>`,
+)
+
+/** 订阅页：右上角半透明大闪电装饰水印（对齐 static/pages/mine.html） */
+export const ICON_BOLT_WATERMARK = toSvgDataUri(
+  `<svg width="136" height="148" viewBox="0 0 136 148" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M84 8 22 86h46l-10 54 62-78H74L84 8Z" stroke="rgba(255,255,255,0.88)" stroke-width="13" stroke-linejoin="round"/></svg>`,
 )

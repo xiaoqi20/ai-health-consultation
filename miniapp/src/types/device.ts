@@ -30,6 +30,17 @@ export type DeviceConnectStatus =
 /** 设备连接状态切换动作编码 */
 export type DeviceConnectionAction = 'CONNECT' | 'DISCONNECT'
 
+/** 指标数据来源编码 */
+export type MetricSourceTypeCode = 'DEVICE_SYNC' | 'MANUAL' | 'SIMULATED'
+
+/** 真实蓝牙设备单条实测指标上报明细 */
+export interface SyncMetricItemRequest {
+  metricType: string
+  valuePrimary: number
+  valueSecondary?: number
+  measuredAt?: string
+}
+
 /** 兼容智能监测设备目录条目视图 */
 export interface DeviceCatalogVO {
   id: number
@@ -95,11 +106,14 @@ export interface UpdateDeviceConnectionRequest {
   action: DeviceConnectionAction
   permissionGranted?: boolean
   simulateFailure?: boolean
+  deviceSn?: string
 }
 
-/** 触发已连接设备模拟同步请求参数 */
+/** 触发已连接设备同步请求参数（支持模拟或真实蓝牙实测明细上报） */
 export interface SyncDeviceRequest {
   simulateAbnormal?: boolean
+  metrics?: SyncMetricItemRequest[]
+  sourceType?: MetricSourceTypeCode
 }
 
 /** 添加设备页分类页签配置（严格对应原型 47/48 五个页签） */
@@ -130,6 +144,11 @@ export const VERIFIED_COMPATIBILITY_LIST: ReadonlyArray<{
   platforms: string
 }> = [
   {
+    categoryLabel: '智能手环（真实 BLE）',
+    models: '小米手环 9 Pro（Xiaomi Smart Band 9 Pro）',
+    platforms: '标准 0x180D 心率广播 · Chrome/Edge H5 (localhost/HTTPS) 与微信小程序真机',
+  },
+  {
     categoryLabel: '智能手表',
     models: 'Apple Watch Series 8 / SE、HUAWEI WATCH GT 4',
     platforms: 'iOS 15+ / Android 10+ / 微信基础库 2.25+',
@@ -150,3 +169,13 @@ export const VERIFIED_COMPATIBILITY_LIST: ReadonlyArray<{
     platforms: '需开启蓝牙权限并在设备亮屏配对态连接',
   },
 ]
+
+/** 判断设备型号是否支持标准 BLE 心率广播真实直连 */
+export function isRealBleHeartRateDevice(modelName: string): boolean {
+  const normalized = (modelName || '').trim().toLowerCase()
+  return (
+    normalized.includes('xiaomi smart band 9 pro')
+    || normalized.includes('小米手环 9 pro')
+    || normalized.includes('小米手环9pro')
+  )
+}

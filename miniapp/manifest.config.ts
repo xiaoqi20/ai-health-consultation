@@ -17,6 +17,12 @@ export default defineManifestConfig({
       minified: true,
     },
     usingComponents: true,
+    permission: {
+      'scope.userLocation': {
+        desc: '用于查询附近医院距离及搜索附近的蓝牙健康监测设备',
+      },
+    },
+    requiredPrivateInfos: ['getLocation'],
   },
   h5: {
     title: 'AI健康问诊',

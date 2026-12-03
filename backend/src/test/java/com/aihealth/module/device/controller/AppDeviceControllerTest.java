@@ -162,6 +162,41 @@ class AppDeviceControllerTest {
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.syncSummary").value("已同步 2 项模拟指标（血压、心率）"));
 
+        // 测试真实蓝牙设备上报指标体结构与字段校验
+        mockMvc.perform(post("/api/app/devices/31/sync")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "sourceType": "DEVICE_SYNC",
+                                  "metrics": [
+                                    {
+                                      "metricType": "HEART_RATE",
+                                      "valuePrimary": 76,
+                                      "measuredAt": "2026-12-02 18:52:00"
+                                    }
+                                  ]
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0));
+
+        mockMvc.perform(post("/api/app/devices/31/sync")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "metrics": [
+                                    {
+                                      "metricType": "HEART_RATE",
+                                      "valuePrimary": 0
+                                    }
+                                  ]
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(40000));
+
         mockMvc.perform(delete("/api/app/devices/31")
                         .param("deleteHistoryData", "true")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken))

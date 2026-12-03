@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed } from 'vue'
 import { ICON_NAV_BACK } from '@/utils/icons'
+import { getNavBarMetrics } from '@/utils/navBar'
 
 interface Props {
   title?: string
@@ -19,16 +20,19 @@ const emit = defineEmits<{
   back: []
 }>()
 
-const statusBarHeight = ref<number>(0)
+// 同步读取状态栏与胶囊避让尺寸，避免首帧闪烁跳动
+const navMetrics = getNavBarMetrics()
 
-onMounted(() => {
-  try {
-    const info = uni.getSystemInfoSync()
-    statusBarHeight.value = info.statusBarHeight ?? 0
-  } catch {
-    statusBarHeight.value = 0
-  }
-})
+const navBarStyle = computed(() => ({
+  height: `${navMetrics.navBarHeight}px`,
+  paddingRight: `${navMetrics.paddingRight}px`,
+}))
+
+const navTitleStyle = computed(() =>
+  navMetrics.hasCapsule
+    ? { maxWidth: `calc(100% - ${navMetrics.paddingRight * 2}px)` }
+    : {},
+)
 
 const bgClass = computed(() => {
   if (props.variant === 'sky') return 'is-sky'
@@ -50,8 +54,8 @@ function handleBack(): void {
 <template>
   <view class="app-nav-wrap" :class="bgClass">
     <!-- 顶部状态栏安全区占位 -->
-    <view v-if="statusBarHeight > 0" :style="{ height: `${statusBarHeight}px` }" />
-    <view class="app-nav-bar">
+    <view v-if="navMetrics.statusBarHeight > 0" :style="{ height: `${navMetrics.statusBarHeight}px` }" />
+    <view class="app-nav-bar" :style="navBarStyle">
       <view class="nav-left">
         <slot name="left">
           <button
@@ -63,8 +67,9 @@ function handleBack(): void {
             <image class="nav-back-img" :src="ICON_NAV_BACK" mode="aspectFit" />
           </button>
         </slot>
+        <slot name="left-extra" />
       </view>
-      <text v-if="title" class="nav-title">{{ title }}</text>
+      <text v-if="title" class="nav-title" :style="navTitleStyle">{{ title }}</text>
       <view class="nav-right">
         <slot name="right" />
       </view>
@@ -93,9 +98,10 @@ function handleBack(): void {
 }
 
 .app-nav-bar {
+  width: 100%;
+  box-sizing: border-box;
   position: relative;
-  height: 44px;
-  padding: 0 16px;
+  padding-left: 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -103,19 +109,23 @@ function handleBack(): void {
 
 .nav-left,
 .nav-right {
-  min-width: 48px;
   display: flex;
   align-items: center;
   z-index: 2;
 }
 
 .nav-left {
+  flex: none;
+  min-width: 0;
   justify-content: flex-start;
+  gap: 8px;
 }
 
 .nav-right {
+  flex: none;
+  min-width: 0;
   justify-content: flex-end;
-  gap: 12px;
+  gap: 10px;
 }
 
 .nav-title {

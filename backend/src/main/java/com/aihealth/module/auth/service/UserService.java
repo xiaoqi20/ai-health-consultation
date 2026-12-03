@@ -2,7 +2,9 @@ package com.aihealth.module.auth.service;
 
 import com.aihealth.module.auth.dto.UpdateUserProfileDTO;
 import com.aihealth.module.auth.entity.SysUser;
+import com.aihealth.module.auth.vo.UserMemberSnapshotVO;
 import com.aihealth.module.auth.vo.UserProfileVO;
+import java.time.LocalDateTime;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
@@ -54,4 +56,57 @@ public interface UserService {
      * @date 2026-11-30
      */
     UserProfileVO buildUserProfileVO(SysUser user);
+
+    /**
+     * 查询当前登录用户的可用积分余额
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @return 当前可用积分余额
+     * @author xiaoqi
+     * @date 2026-12-03
+     */
+    int getPointsBalance(Long currentUserId);
+
+    /**
+     * 原子扣减当前登录用户的可用积分余额并返回扣减后的最新余额
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @param points        本次扣减积分数（必须大于 0）
+     * @return 扣减后的最新可用积分余额
+     * @author xiaoqi
+     * @date 2026-12-03
+     */
+    int deductPointsBalance(Long currentUserId, int points);
+
+    /**
+     * 原子增加当前登录用户的可用积分余额并返回增加后的最新余额
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @param points        本次增加积分数（必须大于 0）
+     * @return 增加后的最新可用积分余额
+     * @author xiaoqi
+     * @date 2026-12-03
+     */
+    int addPointsBalance(Long currentUserId, int points);
+
+    /**
+     * 查询当前登录用户的会员状态、到期时间与可用积分快照
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @return 会员与积分快照视图
+     * @author xiaoqi
+     * @date 2026-12-03
+     */
+    UserMemberSnapshotVO getUserMemberSnapshot(Long currentUserId);
+
+    /**
+     * 更新当前登录用户的会员状态与到期时间
+     *
+     * @param currentUserId  当前登录用户 ID
+     * @param memberStatus   目标会员状态（FREE / VIP）
+     * @param memberExpireAt 会员到期时间（可为空）
+     * @author xiaoqi
+     * @date 2026-12-03
+     */
+    void updateMemberStatus(Long currentUserId, String memberStatus, LocalDateTime memberExpireAt);
 }
