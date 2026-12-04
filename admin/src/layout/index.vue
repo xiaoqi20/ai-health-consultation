@@ -1,212 +1,196 @@
-<!-- 管理端主框架：左侧静态医疗菜单 + 顶部信息栏 + 内容区 -->
+<script setup lang="ts">
+/**
+ * 管理端主框架：协调侧边栏菜单、顶部控制栏、多页签栏与呼吸感内容画布
+ */
+import { ref, shallowRef, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import SideMenu from './components/SideMenu.vue';
+import HeaderBar from './components/HeaderBar.vue';
+import MultiTabBar, { type TabItem } from './components/MultiTabBar.vue';
+import { HOME_PAGE_PATH } from '/@/constants/common-const';
+import LocalStorageKeyConst from '/@/constants/local-storage-key-const';
+import { findMenuEntryByPath } from '/@/router/menu';
+import { localRead, localSave } from '/@/utils/local-util';
+
+const route = useRoute();
+const router = useRouter();
+
+/**
+ * 读取持久化的侧边栏主题偏好
+ */
+function readInitialTheme(): 'light' | 'dark' {
+  return localRead(LocalStorageKeyConst.SIDEBAR_THEME) === 'dark' ? 'dark' : 'light';
+}
+
+/** 左侧菜单是否折叠 */
+const collapsed = shallowRef(false);
+/** 侧边栏主题（默认清透浅色智医风） */
+const sidebarTheme = shallowRef<'light' | 'dark'>(readInitialTheme());
+/** 用于局部刷新当前页面组件的递增标识 */
+const viewRefreshKey = shallowRef(0);
+
+/** 多页签集合（默认常驻工作台首页） */
+const openedTabs = ref<TabItem[]>([
+  {
+    path: HOME_PAGE_PATH,
+    title: '工作台',
+    closable: false,
+  },
+]);
+
+/**
+ * 将当前路由登记到多页签列表
+ *
+ * @param path 当前路由路径
+ */
+function ensureTabExists(path: string): void {
+  if (!path.startsWith('/')) {
+    return;
+  }
+  const exists = openedTabs.value.some((tab) => tab.path === path);
+  if (exists) {
+    return;
+  }
+  const matched = findMenuEntryByPath(path);
+  const title = matched?.title ?? (route.meta.title ? String(route.meta.title) : '页面');
+  openedTabs.value.push({
+    path,
+    title,
+    closable: path !== HOME_PAGE_PATH,
+  });
+}
+
+watch(
+  () => route.path,
+  (path) => ensureTabExists(path),
+  { immediate: true }
+);
+
+/**
+ * 切换侧边栏明暗主题并持久化
+ */
+function handleToggleTheme(): void {
+  sidebarTheme.value = sidebarTheme.value === 'light' ? 'dark' : 'light';
+  localSave(LocalStorageKeyConst.SIDEBAR_THEME, sidebarTheme.value);
+}
+
+/**
+ * 点击页签跳转页面
+ *
+ * @param path 目标路径
+ */
+function handleSelectTab(path: string): void {
+  if (path !== route.path) {
+    void router.push(path);
+  }
+}
+
+/**
+ * 关闭指定页签并在必要时切回相邻页签
+ *
+ * @param targetPath 待关闭页签路径
+ */
+function handleCloseTab(targetPath: string): void {
+  const index = openedTabs.value.findIndex((tab) => tab.path === targetPath);
+  if (index === -1 || !openedTabs.value[index].closable) {
+    return;
+  }
+  openedTabs.value.splice(index, 1);
+  if (route.path === targetPath) {
+    const fallbackTab = openedTabs.value[index - 1] ?? openedTabs.value[0];
+    void router.push(fallbackTab?.path ?? HOME_PAGE_PATH);
+  }
+}
+
+/**
+ * 关闭除首页与当前页之外的其他页签
+ */
+function handleCloseOtherTabs(): void {
+  openedTabs.value = openedTabs.value.filter(
+    (tab) => !tab.closable || tab.path === route.path
+  );
+}
+
+/**
+ * 关闭全部可关闭页签并回到工作台
+ */
+function handleCloseAllTabs(): void {
+  openedTabs.value = openedTabs.value.filter((tab) => !tab.closable);
+  if (route.path !== HOME_PAGE_PATH) {
+    void router.push(HOME_PAGE_PATH);
+  }
+}
+
+/**
+ * 重新挂载当前路由内容组件
+ */
+function handleRefreshCurrent(): void {
+  viewRefreshKey.value += 1;
+}
+</script>
+
 <template>
-  <a-layout class="admin-layout">
-    <a-layout-sider v-model:collapsed="collapsed" :trigger="null" collapsible :width="232" theme="dark">
-      <div class="logo">
-        <img :src="logoUrl" class="logo-img" alt="AI 健康问诊管理后台" />
-        <span v-show="!collapsed" class="logo-text">AI 健康问诊管理后台</span>
-      </div>
-      <a-menu
-        v-model:selected-keys="selectedKeys"
-        v-model:open-keys="openKeys"
-        theme="dark"
-        mode="inline"
-        @click="handleMenuClick"
-      >
-        <template v-for="menu in menuConfig" :key="menu.path ?? menu.title">
-          <a-sub-menu v-if="menu.children" :key="menu.path ?? menu.title">
-            <template #icon>
-              <component :is="menu.icon" />
-            </template>
-            <template #title>{{ menu.title }}</template>
-            <a-menu-item v-for="child in menu.children" :key="child.path ?? child.title">
-              {{ child.title }}
-            </a-menu-item>
-          </a-sub-menu>
-          <a-menu-item v-else :key="menu.path ?? menu.title">
-            <template #icon>
-              <component :is="menu.icon" />
-            </template>
-            <span>{{ menu.title }}</span>
-          </a-menu-item>
-        </template>
-      </a-menu>
-    </a-layout-sider>
+  <a-layout class="med-admin-layout">
+    <SideMenu :collapsed="collapsed" :sidebar-theme="sidebarTheme" />
 
-    <a-layout>
-      <a-layout-header class="header">
-        <a-button type="text" class="collapse-btn" @click="collapsed = !collapsed">
-          <MenuUnfoldOutlined v-if="collapsed" />
-          <MenuFoldOutlined v-else />
-        </a-button>
-        <a-breadcrumb class="breadcrumb">
-          <a-breadcrumb-item>管理后台</a-breadcrumb-item>
-          <a-breadcrumb-item>{{ currentTitle }}</a-breadcrumb-item>
-        </a-breadcrumb>
-        <div class="header-right">
-          <a-tag color="blue">{{ userStore.roleLabel }}</a-tag>
-          <a-dropdown>
-            <a class="admin-entry" @click.prevent>
-              <UserOutlined />
-              <span>{{ userStore.admin?.realName ?? '管理员' }}</span>
-            </a>
-            <template #overlay>
-              <a-menu @click="handleUserMenu">
-                <a-menu-item key="logout">退出登录</a-menu-item>
-              </a-menu>
-            </template>
-          </a-dropdown>
-        </div>
-      </a-layout-header>
+    <a-layout class="med-main-column">
+      <HeaderBar
+        :collapsed="collapsed"
+        :sidebar-theme="sidebarTheme"
+        @toggle-collapse="collapsed = !collapsed"
+        @toggle-theme="handleToggleTheme"
+        @refresh-page="handleRefreshCurrent"
+      />
 
-      <a-layout-content class="content">
-        <router-view />
+      <MultiTabBar
+        :tabs="openedTabs"
+        :active-path="route.path"
+        @select="handleSelectTab"
+        @close="handleCloseTab"
+        @close-others="handleCloseOtherTabs"
+        @close-all="handleCloseAllTabs"
+        @refresh-current="handleRefreshCurrent"
+      />
+
+      <a-layout-content class="med-content-canvas">
+        <router-view v-slot="{ Component }">
+          <transition name="page-fade" mode="out-in">
+            <component :is="Component" :key="`${route.fullPath}-${viewRefreshKey}`" />
+          </transition>
+        </router-view>
       </a-layout-content>
     </a-layout>
   </a-layout>
 </template>
 
-<script setup lang="ts">
-import { computed, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
-import { MenuFoldOutlined, MenuUnfoldOutlined, UserOutlined } from '@ant-design/icons-vue';
-import { message } from 'ant-design-vue';
-import logoUrl from '/@/assets/images/logo/logo.png';
-import { menuConfig } from '/@/router/menu';
-import { useUserStore } from '/@/store/modules/system/user';
-import { loginApi } from '/@/api/system/login-api';
-import { PAGE_PATH_LOGIN } from '/@/constants/common-const';
-
-const route = useRoute();
-const router = useRouter();
-const userStore = useUserStore();
-
-/** 左侧菜单是否折叠 */
-const collapsed = ref(false);
-/** 当前选中菜单项 */
-const selectedKeys = ref<string[]>([]);
-/** 当前展开的父级菜单 */
-const openKeys = ref<string[]>([]);
-/** 顶部面包屑展示的当前页面名 */
-const currentTitle = computed(() => route.meta.title ?? '工作台');
-
-/**
- * 根据当前路由同步菜单选中项与展开项
- *
- * @param path 当前路由路径
- */
-function syncMenuState(path: string): void {
-  selectedKeys.value = [path];
-  const parent = menuConfig.find((menu) => menu.children?.some((child) => child.path === path));
-  if (parent) {
-    const parentKey = parent.path ?? parent.title;
-    if (!openKeys.value.includes(parentKey)) {
-      openKeys.value = [...openKeys.value, parentKey];
-    }
-  }
-}
-
-watch(
-  () => route.path,
-  (path) => syncMenuState(path),
-  { immediate: true }
-);
-
-/**
- * 点击菜单跳转页面
- *
- * @param info 菜单点击事件
- */
-function handleMenuClick(info: { key: string | number }): void {
-  const key = String(info.key);
-  if (key.startsWith('/') && key !== route.path) {
-    void router.push(key);
-  }
-}
-
-/**
- * 顶部管理员下拉菜单操作：退出登录
- *
- * @param info 菜单点击事件
- */
-async function handleUserMenu(info: { key: string | number }): Promise<void> {
-  if (String(info.key) !== 'logout') {
-    return;
-  }
-  try {
-    await loginApi.logout();
-  } catch {
-    // 后端退出接口异常也要清理本地登录态，避免停留在失效页面
-  }
-  userStore.logout();
-  message.success('已退出登录');
-  await router.replace(PAGE_PATH_LOGIN);
-}
-</script>
-
 <style scoped lang="less">
-.admin-layout {
+.med-admin-layout {
   min-height: 100vh;
+  background: var(--med-bg-canvas);
 }
 
-.logo {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 56px;
-  padding: 0 16px;
-  overflow: hidden;
+.med-main-column {
+  min-width: 0;
+  background: var(--med-bg-canvas);
 }
 
-.logo-img {
-  width: 32px;
-  height: 32px;
-  flex-shrink: 0;
+.med-content-canvas {
+  padding: 20px;
+  min-height: calc(100vh - 102px);
 }
 
-.logo-text {
-  color: #fff;
-  font-size: 15px;
-  font-weight: 600;
-  white-space: nowrap;
+.page-fade-enter-active,
+.page-fade-leave-active {
+  transition: opacity 0.16s ease, transform 0.16s ease;
 }
 
-.header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  height: 56px;
-  padding: 0 16px;
-  background: #fff;
-  box-shadow: 0 1px 4px rgba(0, 21, 41, 0.08);
+.page-fade-enter-from {
+  opacity: 0;
+  transform: translateY(4px);
 }
 
-.collapse-btn {
-  font-size: 16px;
-}
-
-.breadcrumb {
-  flex: 1;
-}
-
-.header-right {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.admin-entry {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: rgba(0, 0, 0, 0.75);
-}
-
-.content {
-  margin: 16px;
-  padding: 16px;
-  background: #fff;
-  border-radius: 6px;
-  min-height: calc(100vh - 88px);
+.page-fade-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
 }
 </style>

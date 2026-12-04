@@ -1,19 +1,129 @@
-/*
- * SmartAdmin 独有的样式
- *
- * @Author:    1024创新实验室-主任：卓大
- * @Date:      2022-09-12 14:43:01
- * @Wechat:    zhuda1024
- * @Email:     lab1024@163.com
- * @Copyright  1024创新实验室 （ https://1024lab.net ），Since 2012
+/**
+ * 医疗后台业务页面统一布局样式与辅助工具类
  */
 
-/**********************************  宽度 **********************************/
+/* 标准业务页面容器 */
+.medical-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* 顶部模块介绍卡 */
+.medical-page-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 18px 22px;
+  background: #ffffff;
+  border: 1px solid var(--med-border);
+  border-radius: 14px;
+  box-shadow: var(--med-shadow-sm);
+}
+
+.medical-page-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.medical-page-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: #165dff;
+  color: #fff;
+  font-size: 20px;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(22, 93, 255, 0.2);
+}
+
+.medical-page-title {
+  margin: 0 0 4px;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--med-text-1);
+}
+
+.medical-page-subtitle {
+  margin: 0;
+  font-size: 13px;
+  color: var(--med-text-3);
+}
+
+/* 筛选搜索卡片 */
+.medical-filter-card {
+  border-radius: 14px;
+
+  .ant-card-body {
+    padding: 16px 20px;
+  }
+}
+
+/* 表格主卡片 */
+.medical-table-card {
+  border-radius: 14px;
+
+  .ant-card-body {
+    padding: 18px 20px 20px;
+  }
+}
+
+/* 工具栏排版 */
+.smart-table-btn-block {
+  margin-bottom: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.smart-table-operate-block {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.smart-table-setting-block {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.smart-query-table-page {
+  margin-top: 16px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.smart-table-operate {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+
+  .ant-btn {
+    padding: 0 4px !important;
+    height: auto;
+  }
+
+  .ant-divider-vertical {
+    margin-inline: 4px;
+  }
+}
+
+/* 常用间距助手 */
 .smart-width-100 {
   width: 100%;
 }
 
-/**********************************  左间距 **********************************/
 .smart-margin-left5 {
   margin-left: 5px;
 }
@@ -22,88 +132,41 @@
   margin-left: 10px;
 }
 
-.smart-margin-left15 {
-  margin-left: 15px;
-}
-
-.smart-margin-left20 {
-  margin-left: 20px;
-}
-
-/**********************************  右间距 **********************************/
-.smart-margin-right5 {
-  margin-right: 5px;
-}
-
 .smart-margin-right10 {
   margin-right: 10px;
-}
-
-.smart-margin-right15 {
-  margin-right: 15px;
-}
-
-.smart-margin-right20 {
-  margin-right: 20px;
-}
-
-/******************************** 上间距 ********************************/
-.smart-margin-top5 {
-  margin-top: 5px;
 }
 
 .smart-margin-top10 {
   margin-top: 10px;
 }
 
-/******************************** 下间距 ********************************/
-.smart-margin-bottom5 {
-  margin-bottom: 5px;
-}
-
 .smart-margin-bottom10 {
   margin-bottom: 10px;
 }
-/******************************** 查询表格样式 ********************************/
 
-.smart-table-operate {
-  .ant-btn {
-    padding: 0 3px !important;
-    height: auto;
-  }
-}
-
-.smart-table-column-operate {
-  float: right;
-}
-
-.smart-query-form-row:not(:first-child) {
-  margin-top: 8px;
-}
-
-.smart-query-form-row .smart-query-form-item {
-  margin-right: 8px;
-  margin-top: 5px;
-  margin-bottom: 5px;
-}
-
-.smart-query-table-page {
-  margin-top: 10px;
+/* 通用查询表单自适应换行间距 */
+.medical-filter-form {
   display: flex;
-  justify-content: flex-end;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+
+  .ant-form-item {
+    margin-bottom: 0;
+    margin-inline-end: 0;
+  }
 }
 
-.smart-table-btn-block {
-  margin-bottom: 15px;
-  display: flex;
-  flex-direction: row;
-  justify-content: space-between;
-  .smart-table-operate-block {
-    .ant-btn {
-      margin-right: 12px;
-    }
-  }
-  .smart-table-setting-block {
-    float: right;
-  }
+/* 表格复合单元格主副标题 */
+.medical-cell-title {
+  font-weight: 600;
+  color: var(--med-text-1);
+  line-height: 1.45;
+}
+
+.medical-cell-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--med-text-3);
+  line-height: 1.4;
 }

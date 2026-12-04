@@ -2,6 +2,8 @@ package com.aihealth.module.auth.controller;
 
 import com.aihealth.common.result.Result;
 import com.aihealth.module.auth.dto.AdminLoginDTO;
+import com.aihealth.module.auth.dto.ChangeAdminPasswordDTO;
+import com.aihealth.module.auth.dto.UpdateAdminProfileDTO;
 import com.aihealth.module.auth.service.AdminAuthService;
 import com.aihealth.module.auth.vo.AdminLoginVO;
 import com.aihealth.module.auth.vo.AdminProfileVO;
@@ -12,6 +14,7 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -73,5 +76,38 @@ public class AdminAuthController {
     @GetMapping("/me")
     public Result<AdminProfileVO> me() {
         return Result.ok(adminAuthService.getCurrentAdmin());
+    }
+
+    /**
+     * 修改当前登录管理员的基础资料
+     *
+     * @param dto 资料修改入参
+     * @return 更新后的管理员信息
+     * @author xiaoqi
+     * @date 2026-12-04
+     */
+    @Operation(summary = "修改个人资料", description = "需携带有效 Bearer JWT；仅允许修改当前登录管理员自己的姓名")
+    @PutMapping("/profile")
+    public Result<AdminProfileVO> updateProfile(@Valid @RequestBody UpdateAdminProfileDTO dto) {
+        return Result.ok(adminAuthService.updateProfile(dto));
+    }
+
+    /**
+     * 修改当前登录管理员的登录密码
+     *
+     * @param dto     原密码与新密码入参
+     * @param request HTTP 请求对象（用来拉黑当前令牌）
+     * @return 空成功响应
+     * @author xiaoqi
+     * @date 2026-12-04
+     */
+    @Operation(summary = "修改本人登录密码", description = "需携带有效 Bearer JWT；校验原密码后更新 BCrypt 密码并失效当前令牌")
+    @PutMapping("/password")
+    public Result<Void> changePassword(
+            @Valid @RequestBody ChangeAdminPasswordDTO dto,
+            HttpServletRequest request
+    ) {
+        adminAuthService.changePassword(dto, request.getHeader(HttpHeaders.AUTHORIZATION));
+        return Result.ok();
     }
 }

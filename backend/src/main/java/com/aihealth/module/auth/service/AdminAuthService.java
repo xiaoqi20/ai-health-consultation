@@ -1,6 +1,8 @@
 package com.aihealth.module.auth.service;
 
 import com.aihealth.module.auth.dto.AdminLoginDTO;
+import com.aihealth.module.auth.dto.ChangeAdminPasswordDTO;
+import com.aihealth.module.auth.dto.UpdateAdminProfileDTO;
 import com.aihealth.module.auth.vo.AdminLoginVO;
 import com.aihealth.module.auth.vo.AdminProfileVO;
 
@@ -39,4 +41,24 @@ public interface AdminAuthService {
      * @date 2026-12-04
      */
     AdminProfileVO getCurrentAdmin();
+
+    /**
+     * 修改当前登录管理员的基础资料（仅允许修改本人姓名）
+     *
+     * @param dto 资料修改入参
+     * @return 更新后的管理员基础信息
+     * @author xiaoqi
+     * @date 2026-12-04
+     */
+    AdminProfileVO updateProfile(UpdateAdminProfileDTO dto);
+
+    /**
+     * 修改当前登录管理员的登录密码，并作废当前会话令牌
+     *
+     * @param dto                 原密码与新密码入参
+     * @param authorizationHeader 请求头里的 Authorization 原文
+     * @author xiaoqi
+     * @date 2026-12-04
+     */
+    void changePassword(ChangeAdminPasswordDTO dto, String authorizationHeader);
 }

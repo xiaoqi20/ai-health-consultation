@@ -4,6 +4,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -164,6 +165,43 @@ class AdminAuthAndDashboardControllerTest {
 
         mockMvc.perform(get("/api/admin/dashboard/overview")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(40300));
+    }
+
+    @Test
+    @DisplayName("管理员修改本人资料应返回 code=0 与最新姓名")
+    void shouldUpdateAdminProfile() throws Exception {
+        String adminToken = jwtTokenProvider.generateAdminToken(1L, "admin", "SUPER_ADMIN");
+        when(adminAuthService.updateProfile(any())).thenReturn(new AdminProfileVO(
+                1L, "admin", "运营主管", "SUPER_ADMIN", "ACTIVE", null));
+
+        mockMvc.perform(put("/api/admin/auth/profile")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"realName\":\"运营主管\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.realName").value("运营主管"));
+    }
+
+    @Test
+    @DisplayName("管理员修改本人密码应返回 code=0，患者端 Token 应被拒绝")
+    void shouldChangePasswordWithAdminTokenOnly() throws Exception {
+        String adminToken = jwtTokenProvider.generateAdminToken(1L, "admin", "SUPER_ADMIN");
+        String userToken = jwtTokenProvider.generateToken(101L, "138****8000", "ROLE_USER");
+
+        mockMvc.perform(put("/api/admin/auth/password")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"oldPassword\":\"Admin@123456\",\"newPassword\":\"NewAdmin@2026\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0));
+
+        mockMvc.perform(put("/api/admin/auth/password")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"oldPassword\":\"Admin@123456\",\"newPassword\":\"NewAdmin@2026\"}"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(40300));
     }

@@ -54,6 +54,7 @@ export default defineConfig({
         manualChunks: {
           vue: ['vue', 'vue-router', 'pinia'],
           antd: ['ant-design-vue', '@ant-design/icons-vue'],
+          echarts: ['echarts'],
         },
       },
     },

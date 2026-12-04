@@ -1,7 +1,7 @@
 /**
  * 管理员认证接口（/api/admin/auth/**）
  */
-import { getRequest, postRequest } from '/@/lib/axios';
+import { getRequest, postRequest, putRequest } from '/@/lib/axios';
 
 /**
  * 管理员基础信息
@@ -43,6 +43,24 @@ export interface AdminLoginResult {
   admin: AdminProfile;
 }
 
+/**
+ * 修改当前管理员资料入参
+ */
+export interface UpdateAdminProfileParams {
+  /** 管理员真实姓名 */
+  realName: string;
+}
+
+/**
+ * 修改当前管理员密码入参
+ */
+export interface ChangeAdminPasswordParams {
+  /** 原登录密码 */
+  oldPassword: string;
+  /** 新登录密码 */
+  newPassword: string;
+}
+
 export const loginApi = {
   /**
    * 管理员账号密码登录
@@ -68,5 +86,24 @@ export const loginApi = {
    */
   getCurrentAdmin(): Promise<AdminProfile> {
     return getRequest<AdminProfile>('/admin/auth/me');
+  },
+
+  /**
+   * 修改当前登录管理员姓名
+   *
+   * @param params 资料修改入参
+   * @returns 更新后的管理员信息
+   */
+  updateProfile(params: UpdateAdminProfileParams): Promise<AdminProfile> {
+    return putRequest<AdminProfile>('/admin/auth/profile', params);
+  },
+
+  /**
+   * 修改当前登录管理员登录密码
+   *
+   * @param params 原密码与新密码
+   */
+  changePassword(params: ChangeAdminPasswordParams): Promise<null> {
+    return putRequest<null>('/admin/auth/password', params);
   },
 };

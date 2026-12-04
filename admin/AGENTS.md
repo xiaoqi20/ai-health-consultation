@@ -46,10 +46,10 @@ admin/
 | 请求与协议 | `src/lib/axios.ts` |
 | 路由与静态菜单 | `src/router/index.ts`、`src/router/routes.ts`、`src/router/menu.ts` |
 | 登录态 | `src/store/modules/system/user.ts` |
-| 登录与工作台 | `src/views/system/login/index.vue`、`src/views/system/home/index.vue` |
+| 登录与工作台 | `src/views/system/login/index.vue`、`src/views/system/home/index.vue`、`src/views/system/account/{index,password}.vue` |
 | 系统接口 | `src/api/system/{login-api,dashboard-api}.ts` |
-| 通用组件 | `src/components/support/{file-upload,table-operator,placeholder-page}/index.vue` |
-| 布局 | `src/layout/index.vue` |
+| 通用组件 | `src/components/support/{brand-logo,echart-box,file-upload,table-operator,placeholder-page}/index.vue` |
+| 布局 | `src/layout/index.vue`、`src/layout/components/{SideMenu,HeaderBar,MultiTabBar}.vue` |
 | 业务占位页 | `src/views/business/{knowledge,warning-rule,daily-tip,expert,hospital,feedback}/index.vue`、`src/views/system/admin-user/index.vue` |
 
 - 后续修改单个医疗业务模块时，直接定位 `src/api/business/<domain>-api.ts`、`src/views/business/<domain>/` 与 `src/constants/business/` 对应文件，不扫描 `node_modules/`、`dist/` 或无关系统菜单代码。

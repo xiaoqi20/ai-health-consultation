@@ -75,7 +75,7 @@
 | 统一响应与异常 | `common/result/{Result,ErrorCode,PageVO}.java`、`common/exception/{BusinessException,GlobalExceptionHandler}.java` |
 | 安全与鉴权 | `security/{SecurityConfig,JwtTokenProvider,JwtAuthenticationFilter,SecurityUserContext,TokenBlacklistStore}.java` |
 | 文件与工具 | `module/library/service/LocalFileStorageService.java`、`common/oss/AliyunOssService.java`、`common/util/{PhoneMaskUtil,BeanCopyUtil,DateTimeUtil}.java` |
-| 业务域 `auth` | `module/auth/controller/{AppAuthController,AppUserController,AdminAuthController}.java`（含 `service/{AuthService,UserService,AdminAuthService}`、`entity/{SysUser,SysAdmin}`、`mapper/`、`dto/AdminLoginDTO.java`、`vo/{LoginVO,AdminLoginVO,AdminProfileVO}.java` 等） |
+| 业务域 `auth` | `module/auth/controller/{AppAuthController,AppUserController,AdminAuthController}.java`（含 `service/{AuthService,UserService,AdminAuthService}`、`entity/{SysUser,SysAdmin}`、`mapper/`、`dto/{AdminLoginDTO,UpdateAdminProfileDTO,ChangeAdminPasswordDTO}.java`、`vo/{LoginVO,AdminLoginVO,AdminProfileVO}.java` 等） |
 | 业务域 `profile` | `module/profile/controller/AppHealthProfileController.java`（含对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `library` | `module/library/controller/AppHealthLibraryController.java`（含对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `consult` | `module/consult/controller/AppConsultController.java`（含 `client/AiConsultGatewayClient.java` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |

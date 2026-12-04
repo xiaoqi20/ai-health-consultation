@@ -10,6 +10,8 @@ import static org.mockito.Mockito.when;
 import com.aihealth.common.exception.BusinessException;
 import com.aihealth.config.AppProperties;
 import com.aihealth.module.auth.dto.AdminLoginDTO;
+import com.aihealth.module.auth.dto.ChangeAdminPasswordDTO;
+import com.aihealth.module.auth.dto.UpdateAdminProfileDTO;
 import com.aihealth.module.auth.entity.SysAdmin;
 import com.aihealth.module.auth.mapper.SysAdminMapper;
 import com.aihealth.module.auth.service.impl.AdminAuthServiceImpl;
@@ -51,6 +53,7 @@ class AdminAuthServiceImplTest {
     private SysAdminMapper sysAdminMapper;
 
     private JwtTokenProvider jwtTokenProvider;
+    private TokenBlacklistStore tokenBlacklistStore;
     private AdminAuthServiceImpl adminAuthService;
 
     @BeforeEach
@@ -59,11 +62,12 @@ class AdminAuthServiceImplTest {
         properties.getJwt().setSecret("ai-health-unit-test-jwt-secret-key-at-least-32-bytes");
         properties.getJwt().setExpireSeconds(3600L);
         jwtTokenProvider = new JwtTokenProvider(properties);
+        tokenBlacklistStore = new TokenBlacklistStore();
         adminAuthService = new AdminAuthServiceImpl(
                 sysAdminMapper,
                 new BCryptPasswordEncoder(),
                 jwtTokenProvider,
-                new TokenBlacklistStore()
+                tokenBlacklistStore
         );
     }
 
@@ -149,6 +153,72 @@ class AdminAuthServiceImplTest {
 
         assertThatThrownBy(() -> adminAuthService.getCurrentAdmin())
                 .isInstanceOfSatisfying(BusinessException.class, ex -> assertThat(ex.getCode()).isEqualTo(40100));
+    }
+
+    @Test
+    @DisplayName("修改本人资料应按安全上下文中的管理员 ID 更新姓名并返回最新信息")
+    void shouldUpdateOwnProfile() {
+        mockAdminLogin(1L);
+        SysAdmin admin = buildAdmin("SUPER_ADMIN", "ACTIVE");
+        when(sysAdminMapper.selectById(1L)).thenReturn(admin);
+
+        AdminProfileVO updated = adminAuthService.updateProfile(new UpdateAdminProfileDTO("  系统运营主管  "));
+
+        assertThat(updated.realName()).isEqualTo("系统运营主管");
+        verify(sysAdminMapper).updateById(admin);
+    }
+
+    @Test
+    @DisplayName("原密码正确时应使用 BCrypt 更新密码哈希并拉黑当前令牌")
+    void shouldChangePasswordAndRevokeCurrentToken() {
+        mockAdminLogin(1L);
+        SysAdmin admin = buildAdmin("SUPER_ADMIN", "ACTIVE");
+        when(sysAdminMapper.selectById(1L)).thenReturn(admin);
+        String token = jwtTokenProvider.generateAdminToken(1L, "admin", "SUPER_ADMIN");
+
+        adminAuthService.changePassword(
+                new ChangeAdminPasswordDTO(DEFAULT_PASSWORD, "NewAdmin@2026"),
+                "Bearer " + token
+        );
+
+        assertThat(admin.getPasswordHash()).isNotEqualTo(DEFAULT_PASSWORD_HASH);
+        assertThat(new BCryptPasswordEncoder().matches("NewAdmin@2026", admin.getPasswordHash())).isTrue();
+        assertThat(tokenBlacklistStore.isRevoked(token)).isTrue();
+        verify(sysAdminMapper).updateById(admin);
+    }
+
+    @Test
+    @DisplayName("修改密码时若原密码不正确应拒绝且不更新数据库")
+    void shouldRejectChangePasswordWithWrongOldPassword() {
+        mockAdminLogin(1L);
+        SysAdmin admin = buildAdmin("SUPER_ADMIN", "ACTIVE");
+        when(sysAdminMapper.selectById(1L)).thenReturn(admin);
+
+        assertThatThrownBy(() -> adminAuthService.changePassword(
+                new ChangeAdminPasswordDTO("WrongPass123", "NewAdmin@2026"),
+                ""
+        ))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("原密码不正确");
+
+        verify(sysAdminMapper, never()).updateById(any(SysAdmin.class));
+    }
+
+    @Test
+    @DisplayName("修改密码时若新密码与原密码相同应拒绝")
+    void shouldRejectSameNewPassword() {
+        mockAdminLogin(1L);
+        SysAdmin admin = buildAdmin("SUPER_ADMIN", "ACTIVE");
+        when(sysAdminMapper.selectById(1L)).thenReturn(admin);
+
+        assertThatThrownBy(() -> adminAuthService.changePassword(
+                new ChangeAdminPasswordDTO(DEFAULT_PASSWORD, DEFAULT_PASSWORD),
+                ""
+        ))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("新密码不能与原密码相同");
+
+        verify(sysAdminMapper, never()).updateById(any(SysAdmin.class));
     }
 
     /**

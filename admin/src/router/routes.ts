@@ -69,6 +69,18 @@ export const routes: RouteRecordRaw[] = [
         component: () => import('/@/views/system/admin-user/index.vue'),
         meta: { title: '管理员账号' },
       },
+      {
+        path: '/account',
+        name: 'AccountCenter',
+        component: () => import('/@/views/system/account/index.vue'),
+        meta: { title: '个人中心' },
+      },
+      {
+        path: '/account/password',
+        name: 'AccountPassword',
+        component: () => import('/@/views/system/account/password.vue'),
+        meta: { title: '修改密码' },
+      },
     ],
   },
   {

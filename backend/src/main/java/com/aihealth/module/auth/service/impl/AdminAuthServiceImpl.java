@@ -3,6 +3,8 @@ package com.aihealth.module.auth.service.impl;
 import com.aihealth.common.exception.BusinessException;
 import com.aihealth.common.result.ErrorCode;
 import com.aihealth.module.auth.dto.AdminLoginDTO;
+import com.aihealth.module.auth.dto.ChangeAdminPasswordDTO;
+import com.aihealth.module.auth.dto.UpdateAdminProfileDTO;
 import com.aihealth.module.auth.entity.SysAdmin;
 import com.aihealth.module.auth.mapper.SysAdminMapper;
 import com.aihealth.module.auth.service.AdminAuthService;
@@ -107,18 +109,74 @@ public class AdminAuthServiceImpl implements AdminAuthService {
      */
     @Override
     public AdminProfileVO getCurrentAdmin() {
-        // 1、从安全上下文拿当前管理员 ID，绝不信任前端传入
+        SysAdmin admin = requireActiveCurrentAdmin();
+        return toProfileVO(admin);
+    }
+
+    /**
+     * 更新当前登录管理员的真实姓名
+     *
+     * @param dto 资料修改入参
+     * @return 更新后的管理员基础信息
+     * @author xiaoqi
+     * @date 2026-12-04
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AdminProfileVO updateProfile(UpdateAdminProfileDTO dto) {
+        // 1、校验并取出当前登录管理员实体（不信任前端传参 ID）
+        SysAdmin admin = requireActiveCurrentAdmin();
+        // 2、更新真实姓名并持久化
+        admin.setRealName(dto.realName().trim());
+        sysAdminMapper.updateById(admin);
+        return toProfileVO(admin);
+    }
+
+    /**
+     * 校验原密码并修改当前管理员登录密码，成功后拉黑当前令牌强制重新登录
+     *
+     * @param dto                 改密入参
+     * @param authorizationHeader 请求头里的 Authorization 原文
+     * @author xiaoqi
+     * @date 2026-12-04
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void changePassword(ChangeAdminPasswordDTO dto, String authorizationHeader) {
+        // 1、校验并取出当前登录管理员实体
+        SysAdmin admin = requireActiveCurrentAdmin();
+        // 2、核验原密码是否一致
+        if (!passwordEncoder.matches(dto.oldPassword(), admin.getPasswordHash())) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "原密码不正确");
+        }
+        // 3、禁止新旧密码完全一致，避免无效改密
+        if (dto.newPassword().equals(dto.oldPassword())) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "新密码不能与原密码相同");
+        }
+        // 4、使用 BCrypt 重新哈希密码并落库
+        admin.setPasswordHash(passwordEncoder.encode(dto.newPassword()));
+        sysAdminMapper.updateById(admin);
+        // 5、作废当前会话令牌，防止旧令牌继续访问
+        logout(authorizationHeader);
+    }
+
+    /**
+     * 从安全上下文获取当前管理员并核验账号存在且处于启用状态
+     *
+     * @return 当前有效的管理员实体
+     * @author xiaoqi
+     * @date 2026-12-04
+     */
+    private SysAdmin requireActiveCurrentAdmin() {
         Long adminId = SecurityUserContext.getCurrentUserId();
-        // 2、按 ID 查询管理员账号，查不到说明账号已被删除
         SysAdmin admin = sysAdminMapper.selectById(adminId);
         if (admin == null) {
             throw new BusinessException(ErrorCode.UNAUTHORIZED);
         }
-        // 3、账号在登录后被禁用时，不再允许获取管理员信息
         if (STATUS_DISABLED.equalsIgnoreCase(admin.getStatus())) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "该管理员账号已被禁用，请联系超级管理员");
         }
-        return toProfileVO(admin);
+        return admin;
     }
 
     /**
