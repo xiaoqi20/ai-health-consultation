@@ -1,50 +1,15 @@
-/*
- * @Description:
- * @Author: zhuoda
- * @Date: 2021-08-11 18:12:07
- * @LastEditTime: 2021-08-12 15:11:54
- * @LastEditors: zhuoda
- */
 /**
+ * 通用分页返回结构
  *
- * @export
- * @interface PageResultModel
+ * @param T 列表项类型
  */
 export interface PageResultModel<T> {
-  /**
-   * 是否为空
-   * @type {boolean}
-   * @memberof PageResultModel
-   */
-  emptyFlag?: boolean;
-  /**
-   * 结果集
-   * @type {Array<T>}
-   * @memberof PageResultModel
-   */
-  list: Array<T>;
-  /**
-   * 当前页
-   * @type {number}
-   * @memberof PageResultModel
-   */
-  pageNum?: number;
-  /**
-   * 每页的数量
-   * @type {number}
-   * @memberof PageResultModel
-   */
-  pageSize?: number;
-  /**
-   * 总页数
-   * @type {number}
-   * @memberof PageResultModel
-   */
-  pages?: number;
-  /**
-   * 总记录数
-   * @type {number}
-   * @memberof PageResultModel
-   */
+  /** 当前页数据列表 */
+  list: T[];
+  /** 总条数 */
   total: number;
+  /** 当前页码 */
+  pageNum: number;
+  /** 每页条数 */
+  pageSize: number;
 }

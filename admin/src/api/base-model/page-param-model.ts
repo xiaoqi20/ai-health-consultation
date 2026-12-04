@@ -1,35 +1,9 @@
-/*
- * @Description: 分页查询你参数
- * @Author: zhuoda
- * @Date: 2021-08-12
- * @LastEditTime: 2021-08-14
- * @LastEditors: zhuoda
- */
-import { SortItemModel } from './sort-item-model';
-
 /**
- *
- * @export
- * @interface PageResultDto
+ * 通用分页查询参数
  */
 export interface PageParamModel {
-  /**
-   * 页码(不能为空)
-   * @type {number}
-   * @memberof ClueUserQueryForm
-   */
+  /** 当前页码（从 1 开始） */
   pageNum: number;
-  /**
-   * 每页数量(不能为空)
-   * @type {number}
-   * @memberof ClueUserQueryForm
-   */
+  /** 每页条数 */
   pageSize: number;
-
-  /**
-   * 排序字段集合
-   * @type {Array<SortItemDto>}
-   * @memberof ClueUserQueryForm
-   */
-  sortItemList?: Array<SortItemModel>;
 }

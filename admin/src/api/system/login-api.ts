@@ -1,54 +1,72 @@
-/*
- *  登录
- *
- * @Author:    1024创新实验室-主任：卓大
- * @Date:      2022-09-03 21:59:58
- * @Wechat:    zhuda1024
- * @Email:     lab1024@163.com
- * @Copyright  1024创新实验室 （ https://1024lab.net ），Since 2012
+/**
+ * 管理员认证接口（/api/admin/auth/**）
  */
 import { getRequest, postRequest } from '/@/lib/axios';
 
+/**
+ * 管理员基础信息
+ */
+export interface AdminProfile {
+  /** 管理员主键 ID */
+  adminId: number;
+  /** 登录账号 */
+  username: string;
+  /** 管理员姓名 */
+  realName: string;
+  /** 角色编码：SUPER_ADMIN / CONTENT_ADMIN */
+  roleCode: string;
+  /** 账号状态：ACTIVE 正常 / DISABLED 禁用 */
+  status: string;
+  /** 最近一次登录时间 */
+  lastLoginAt: string | null;
+}
+
+/**
+ * 管理员登录入参
+ */
+export interface AdminLoginParams {
+  /** 登录账号 */
+  username: string;
+  /** 登录密码（由后端 BCrypt 校验） */
+  password: string;
+}
+
+/**
+ * 管理员登录返回结果
+ */
+export interface AdminLoginResult {
+  /** JWT 令牌 */
+  token: string;
+  /** 令牌有效秒数 */
+  expiresIn: number;
+  /** 当前管理员信息 */
+  admin: AdminProfile;
+}
+
 export const loginApi = {
   /**
-   * 登录 @author 卓大
+   * 管理员账号密码登录
+   *
+   * @param params 账号与密码
+   * @returns 令牌与管理员信息
    */
-  login: (param) => {
-    return postRequest('/login', param);
+  login(params: AdminLoginParams): Promise<AdminLoginResult> {
+    return postRequest<AdminLoginResult>('/admin/auth/login', params);
   },
 
   /**
-   * 退出登录 @author 卓大
+   * 退出登录（后端把当前令牌加入黑名单）
    */
-  logout: () => {
-    return getRequest('/login/logout');
+  logout(): Promise<null> {
+    return postRequest<null>('/admin/auth/logout');
   },
 
   /**
-   * 获取验证码 @author 卓大
+   * 获取当前登录管理员信息
+   *
+   * @returns 当前管理员信息
    */
-  getCaptcha: () => {
-    return getRequest('/login/getCaptcha');
-  },
-
-  /**
-   * 获取登录信息 @author 卓大
-   */
-  getLoginInfo: () => {
-    return getRequest('/login/getLoginInfo');
-  },
-
-  /**
-   * 获取邮箱登录验证码 @author 卓大
-   */
-  sendLoginEmailCode: (loginName) => {
-    return getRequest(`/login/sendEmailCode/${loginName}`);
-  },
-
-  /**
-   * 获取双因子登录标识 @author 卓大
-   */
-  getTwoFactorLoginFlag: () => {
-    return getRequest('/login/getTwoFactorLoginFlag');
+  getCurrentAdmin(): Promise<AdminProfile> {
+    return getRequest<AdminProfile>('/admin/auth/me');
   },
 };

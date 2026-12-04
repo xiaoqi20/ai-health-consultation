@@ -1,18 +1,12 @@
-/*
- * @Description:
- * @Author: zhuoda
- * @Date: 2021-08-03
- * @LastEditTime: 2021-08-26
- * @LastEditors: zhuoda
- */
-/**
- * 不同环境下的配置信息
- */
+/// <reference types="vite/client" />
+
 interface ImportMetaEnv {
-  // 后端接口地址
-  VITE_APP_API_URL: string;
-  // 项目标题
-  VITE_APP_PROJECT_TITLE: string;
-  // 项目环境：dev, sit, pre, prod
-  VITE_APP_PROFILE: string;
+  /** 管理端接口基础路径，本地为 /api，由 Vite 代理转发到 Java 后端 */
+  readonly VITE_APP_API_URL: string;
+  /** 浏览器页签标题 */
+  readonly VITE_APP_TITLE: string;
+}
+
+interface ImportMeta {
+  readonly env: ImportMetaEnv;
 }

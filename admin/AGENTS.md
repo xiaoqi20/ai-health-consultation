@@ -38,17 +38,19 @@ admin/
 
 ### 现有核心入口速查索引（按需定位，免全局扫描）
 
-> 当前 `admin/` 已完成 Phase 5.1 工程瘦身：保留上游 `layout/`、通用组件、`system/{login,home,40X}` 及登录/首页 API，删除 OA/ERP、`views/support`、组织/账号/角色/菜单/岗位等 166 个演示业务文件；本轮**未新增**任何业务页面。登录/工作台协议适配、国密与图形验证码移除、静态医疗菜单待后续阶段落地。
+> 当前 `admin/` 已完成 Phase 5.1 前端改造：前端静态医疗路由菜单 + 管理员账号密码登录 + 工作台运营概览；请求统一适配 `Authorization: Bearer <token>` 与 `{ code, msg, data }`，已移除国密加解密、图形验证码与动态菜单依赖。5.2~5.4 的医疗业务页将在 `src/views/business/` 下逐步替换占位页。
 
 | 类别 | 精确路径（相对于 `admin/`） |
 |---|---|
 | 工程配置 | `package.json`、`vite.config.ts`、`tsconfig.json`、`.env.development` |
-| 请求与协议 | `src/lib/axios.ts`、`src/lib/encrypt.ts`（国密待移除） |
-| 路由与登录态 | `src/router/index.ts`、`src/router/routers.ts`、`src/router/system/{login,home}.ts`、`src/store/modules/system/user.ts` |
-| 登录与工作台 | `src/views/system/login/login.vue`、`src/views/system/home/index.vue` |
-| 系统接口 | `src/api/system/{login-api,home-api}.ts` |
-| 通用组件 | `src/components/framework/**`、`src/components/support/{file-upload,file-preview,table-header-cell,table-operator,dict-*}**` |
-| 布局 | `src/layout/index.vue` 及 `src/layout/components/**` |
+| 请求与协议 | `src/lib/axios.ts` |
+| 路由与静态菜单 | `src/router/index.ts`、`src/router/routes.ts`、`src/router/menu.ts` |
+| 登录态 | `src/store/modules/system/user.ts` |
+| 登录与工作台 | `src/views/system/login/index.vue`、`src/views/system/home/index.vue` |
+| 系统接口 | `src/api/system/{login-api,dashboard-api}.ts` |
+| 通用组件 | `src/components/support/{file-upload,table-operator,placeholder-page}/index.vue` |
+| 布局 | `src/layout/index.vue` |
+| 业务占位页 | `src/views/business/{knowledge,warning-rule,daily-tip,expert,hospital,feedback}/index.vue`、`src/views/system/admin-user/index.vue` |
 
 - 后续修改单个医疗业务模块时，直接定位 `src/api/business/<domain>-api.ts`、`src/views/business/<domain>/` 与 `src/constants/business/` 对应文件，不扫描 `node_modules/`、`dist/` 或无关系统菜单代码。
 
@@ -91,4 +93,4 @@ admin/
 ## 6. 验证命令
 
 - 改动管理端代码后，执行 `pnpm --dir admin build`（含 `vue-tsc` 类型检查与 Vite 打包）确认零报错。
-- 当前精简版沿用上游 `package.json` 脚本，尚未补 `build`/`vue-tsc` 脚本，临时以 `pnpm --dir admin build:prod`（仅 Vite 构建）验证；补齐类型检查脚本后恢复 `pnpm --dir admin build`。
+- 当前 `package.json` 已补充 `build` 脚本（`vue-tsc --noEmit && vite build`），可同时完成类型检查与打包；`build:prod` 仅做 Vite 打包，可用于快速验证产物。

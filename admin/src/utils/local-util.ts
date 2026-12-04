@@ -1,25 +1,32 @@
-/*
+/**
  * localStorage 相关操作
- *
- * @Author:    1024创新实验室-主任：卓大
- * @Date:      2022-09-06 20:58:49
- * @Wechat:    zhuda1024
- * @Email:     lab1024@163.com
- * @Copyright  1024创新实验室 （ https://1024lab.net ），Since 2012
  */
 
-export const localSave = (key, value) => {
+/**
+ * 写入本地存储
+ *
+ * @param key 存储键
+ * @param value 存储值
+ */
+export function localSave(key: string, value: string): void {
   localStorage.setItem(key, value);
-};
+}
 
-export const localRead = (key) => {
+/**
+ * 读取本地存储
+ *
+ * @param key 存储键
+ * @returns 存储值，不存在时返回空字符串
+ */
+export function localRead(key: string): string {
   return localStorage.getItem(key) || '';
-};
+}
 
-export const localClear = () => {
-  localStorage.clear();
-};
-
-export const localRemove = (key) => {
+/**
+ * 删除本地存储中的指定键
+ *
+ * @param key 存储键
+ */
+export function localRemove(key: string): void {
   localStorage.removeItem(key);
-};
+}

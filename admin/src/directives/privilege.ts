@@ -1,29 +1,13 @@
-/*
- * 权限
+/**
+ * v-privilege 按钮权限指令
  *
- * @Author:    1024创新实验室-主任：卓大
- * @Date:      2022-09-06 20:00:40
- * @Wechat:    zhuda1024
- * @Email:     lab1024@163.com
- * @Copyright  1024创新实验室 （ https://1024lab.net ），Since 2012
+ * 本项目采用“前端静态医疗菜单 + 后端 ROLE_ADMIN 统一鉴权”，
+ * 不再使用细粒度按钮权限码，因此指令默认放行，避免增删改按钮被隐藏。
  */
+import type { Directive } from 'vue';
 
-import { useUserStore } from '/@/store/modules/system/user';
-import _ from 'lodash';
-
-export function privilegeDirective(el: { parentNode: { removeChild: (arg0: any) => void } }, binding: DirectiveBinding<any>) {
-  // 超级管理员
-  if (useUserStore().administratorFlag) {
-    return true;
-  }
-  // 获取功能点权限
-  let userPointsList = useUserStore().getPointList;
-  if (!userPointsList) {
-    return false;
-  }
-  // 如果没有权限，删除节点
-  if (!_.some(userPointsList, ['webPerms', binding.value])) {
-    el.parentNode.removeChild(el);
-  }
-  return true;
-}
+export const privilegeDirective: Directive<HTMLElement> = {
+  mounted() {
+    // 默认放行：不隐藏、不删除任何节点
+  },
+};
