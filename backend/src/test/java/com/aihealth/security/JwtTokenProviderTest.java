@@ -43,6 +43,18 @@ class JwtTokenProviderTest {
     }
 
     @Test
+    @DisplayName("管理端令牌应携带细分角色编码，患者端令牌不应携带")
+    void shouldExposeRoleCodeOnlyForAdminToken() {
+        String adminToken = jwtTokenProvider.generateAdminToken(1L, "admin", "CONTENT_ADMIN");
+        assertThat(jwtTokenProvider.getRoleCode(adminToken)).contains("CONTENT_ADMIN");
+        assertThat(jwtTokenProvider.parseToken(adminToken)).isPresent();
+        assertThat(jwtTokenProvider.parseToken(adminToken).get().role()).isEqualTo("ROLE_ADMIN");
+
+        String userToken = jwtTokenProvider.generateToken(101L, "138****8000", "ROLE_USER");
+        assertThat(jwtTokenProvider.getRoleCode(userToken)).isEmpty();
+    }
+
+    @Test
     @DisplayName("篡改或非法的 JWT 字符串应返回空结果")
     void shouldRejectTamperedOrMalformedToken() {
         String token = jwtTokenProvider.generateToken(101L, "138****8000", "ROLE_USER");

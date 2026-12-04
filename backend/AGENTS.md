@@ -33,6 +33,7 @@
       │   │   ├── security/                     # SecurityConfig(Lambda DSL)、JwtTokenProvider、JwtFilter、当前用户工具
       │   │   └── module/                       # 按业务域分包（禁止跨模块直调对方 Mapper）
       │   │       ├── auth/                     # 登录、模拟短信验证码、管理端登录（P0）
+      │   │       ├── dashboard/                # 管理端工作台汇总统计（Phase 5）
       │   │       ├── profile/                  # 健康档案：基本信息、过敏史、慢病史、家族病史（P0）
       │   │       ├── library/                  # 健康资料库与附件鉴权上传/下载（P0）
       │   │       ├── consult/                  # AI 问诊会话持久化 + RestClient 代理调用 ai-service（P0）
@@ -65,6 +66,8 @@
 ### 现有核心入口速查索引（按需定位，免全局扫描）
 
 > 修改单业务域接口时，只定位并读取目标 `module/<domain>/` 下相关类及必要公共基类，不扫描其他业务域与 `target/` 目录；新增业务域或核心基础设施后同步补充此表。
+>
+> 管理端默认管理员由 `V8__seed_default_admins.sql` 初始化（`SUPER_ADMIN` / `CONTENT_ADMIN`），本地联调账号密码见 [docs/dev/04-开发日志与决策记录.md](../docs/dev/04-开发日志与决策记录.md)，正式部署前必须重置默认密码。
 
 | 类别 | 精确路径（相对于 `backend/`，Java 类位于 `src/main/java/com/aihealth/`） |
 |---|---|
@@ -72,7 +75,7 @@
 | 统一响应与异常 | `common/result/{Result,ErrorCode,PageVO}.java`、`common/exception/{BusinessException,GlobalExceptionHandler}.java` |
 | 安全与鉴权 | `security/{SecurityConfig,JwtTokenProvider,JwtAuthenticationFilter,SecurityUserContext,TokenBlacklistStore}.java` |
 | 文件与工具 | `module/library/service/LocalFileStorageService.java`、`common/oss/AliyunOssService.java`、`common/util/{PhoneMaskUtil,BeanCopyUtil,DateTimeUtil}.java` |
-| 业务域 `auth` | `module/auth/controller/{AppAuthController,AppUserController}.java`（含对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
+| 业务域 `auth` | `module/auth/controller/{AppAuthController,AppUserController,AdminAuthController}.java`（含 `service/{AuthService,UserService,AdminAuthService}`、`entity/{SysUser,SysAdmin}`、`mapper/`、`dto/AdminLoginDTO.java`、`vo/{LoginVO,AdminLoginVO,AdminProfileVO}.java` 等） |
 | 业务域 `profile` | `module/profile/controller/AppHealthProfileController.java`（含对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `library` | `module/library/controller/AppHealthLibraryController.java`（含对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `consult` | `module/consult/controller/AppConsultController.java`（含 `client/AiConsultGatewayClient.java` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
@@ -81,7 +84,8 @@
 | 业务域 `device` | `module/device/controller/AppDeviceController.java`（含 `enums/` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `expert` | `module/expert/controller/{AppExpertController,AppHospitalController}.java`（含 `enums/` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `subscription` | `module/subscription/controller/{AppSubscriptionController,AppPointsController}.java`（含对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
-| Flyway 迁移脚本 | `src/main/resources/db/migration/{V1__init_p0,V2__init_p1,V3__init_p2,V4__seed_health_warning_rules,V5__seed_device_catalog,V6__seed_xiaomi_band_9_pro,V7__seed_experts_and_hospitals}.sql` |
+| 业务域 `dashboard` | `module/dashboard/controller/AdminDashboardController.java`、`service/{DashboardService,impl/DashboardServiceImpl}.java`、`mapper/DashboardStatMapper.java`、`vo/DashboardOverviewVO.java` |
+| Flyway 迁移脚本 | `src/main/resources/db/migration/{V1__init_p0,V2__init_p1,V3__init_p2,V4__seed_health_warning_rules,V5__seed_device_catalog,V6__seed_xiaomi_band_9_pro,V7__seed_experts_and_hospitals,V8__seed_default_admins}.sql` |
 
 ---
 

@@ -36,9 +36,21 @@ admin/
         └── business/              # 医疗健康管理页（每域含 index.vue + components/*-form-modal.vue）
 ```
 
-### 上下文按需阅读提示
-- 当前目录尚未初始化精简后的 SmartAdmin 脚手架，待落地后在此维护“现有核心入口速查索引”。
-- 后续修改单个管理模块时，直接定位 `src/api/business/<domain>-api.ts`、`src/views/business/<domain>/` 与 `src/constants/business/` 对应文件，不扫描 `node_modules/`、`dist/` 或无关系统菜单代码。
+### 现有核心入口速查索引（按需定位，免全局扫描）
+
+> 当前 `admin/` 已完成 Phase 5.1 工程瘦身：保留上游 `layout/`、通用组件、`system/{login,home,40X}` 及登录/首页 API，删除 OA/ERP、`views/support`、组织/账号/角色/菜单/岗位等 166 个演示业务文件；本轮**未新增**任何业务页面。登录/工作台协议适配、国密与图形验证码移除、静态医疗菜单待后续阶段落地。
+
+| 类别 | 精确路径（相对于 `admin/`） |
+|---|---|
+| 工程配置 | `package.json`、`vite.config.ts`、`tsconfig.json`、`.env.development` |
+| 请求与协议 | `src/lib/axios.ts`、`src/lib/encrypt.ts`（国密待移除） |
+| 路由与登录态 | `src/router/index.ts`、`src/router/routers.ts`、`src/router/system/{login,home}.ts`、`src/store/modules/system/user.ts` |
+| 登录与工作台 | `src/views/system/login/login.vue`、`src/views/system/home/index.vue` |
+| 系统接口 | `src/api/system/{login-api,home-api}.ts` |
+| 通用组件 | `src/components/framework/**`、`src/components/support/{file-upload,file-preview,table-header-cell,table-operator,dict-*}**` |
+| 布局 | `src/layout/index.vue` 及 `src/layout/components/**` |
+
+- 后续修改单个医疗业务模块时，直接定位 `src/api/business/<domain>-api.ts`、`src/views/business/<domain>/` 与 `src/constants/business/` 对应文件，不扫描 `node_modules/`、`dist/` 或无关系统菜单代码。
 
 ---
 
@@ -79,3 +91,4 @@ admin/
 ## 6. 验证命令
 
 - 改动管理端代码后，执行 `pnpm --dir admin build`（含 `vue-tsc` 类型检查与 Vite 打包）确认零报错。
+- 当前精简版沿用上游 `package.json` 脚本，尚未补 `build`/`vue-tsc` 脚本，临时以 `pnpm --dir admin build:prod`（仅 Vite 构建）验证；补齐类型检查脚本后恢复 `pnpm --dir admin build`。

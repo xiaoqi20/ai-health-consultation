@@ -24,6 +24,8 @@ public class JwtTokenProvider {
 
     private static final String CLAIM_UID = "uid";
     private static final String CLAIM_ROLE = "role";
+    private static final String CLAIM_ROLE_CODE = "roleCode";
+    private static final String ROLE_ADMIN = "ROLE_ADMIN";
 
     private final AppProperties appProperties;
     private final SecretKey secretKey;
@@ -55,19 +57,51 @@ public class JwtTokenProvider {
      * @date 2026-11-30
      */
     public String generateToken(Long userId, String subject, String role) {
+        return buildToken(userId, subject, role, null);
+    }
+
+    /**
+     * 给登录成功的管理员生成令牌，除统一角色 ROLE_ADMIN 外再携带具体角色编码
+     *
+     * @param adminId  管理员主键 ID
+     * @param username 管理员登录账号
+     * @param roleCode 管理员角色编码（SUPER_ADMIN 或 CONTENT_ADMIN）
+     * @return 生成好的 JWT 字符串
+     * @author xiaoqi
+     * @date 2026-12-04
+     */
+    public String generateAdminToken(Long adminId, String username, String roleCode) {
+        return buildToken(adminId, username, ROLE_ADMIN, roleCode);
+    }
+
+    /**
+     * 统一组装并签名 JWT，患者端不带角色编码，管理端额外写入角色编码声明
+     *
+     * @param userId   用户或管理员主键 ID
+     * @param subject  账号展示标识
+     * @param role     统一角色（ROLE_USER 或 ROLE_ADMIN）
+     * @param roleCode 细分角色编码（患者端为 null）
+     * @return 生成好的 JWT 字符串
+     * @author xiaoqi
+     * @date 2026-12-04
+     */
+    private String buildToken(Long userId, String subject, String role, String roleCode) {
         // 1、算好当前时间和过期时间
         Instant now = Instant.now();
         Instant expireAt = now.plusSeconds(appProperties.getJwt().getExpireSeconds());
         // 2、把用户 ID、角色和展示账号装进令牌里
-        // 3、用配置好的密钥进行 HS256 签名并输出字符串
-        return Jwts.builder()
+        var builder = Jwts.builder()
                 .setSubject(subject)
                 .claim(CLAIM_UID, userId)
                 .claim(CLAIM_ROLE, role)
                 .setIssuedAt(Date.from(now))
-                .setExpiration(Date.from(expireAt))
-                .signWith(secretKey, SignatureAlgorithm.HS256)
-                .compact();
+                .setExpiration(Date.from(expireAt));
+        // 3、管理端令牌额外携带细分角色编码，方便后续超级管理员权限判断
+        if (roleCode != null && !roleCode.isBlank()) {
+            builder.claim(CLAIM_ROLE_CODE, roleCode);
+        }
+        // 4、用配置好的密钥进行 HS256 签名并输出字符串
+        return builder.signWith(secretKey, SignatureAlgorithm.HS256).compact();
     }
 
     /**
@@ -79,29 +113,39 @@ public class JwtTokenProvider {
      * @date 2026-11-30
      */
     public Optional<LoginUser> parseToken(String token) {
-        if (token == null || token.isBlank()) {
+        // 1、验签并解析令牌里的字段（过期或被篡改会解析失败）
+        Optional<Claims> parsedClaims = parseClaims(token);
+        if (parsedClaims.isEmpty()) {
             return Optional.empty();
         }
-        try {
-            // 1、验签并解析令牌里的字段（过期或被篡改会进 catch）
-            Claims claims = Jwts.parserBuilder()
-                    .setSigningKey(secretKey)
-                    .build()
-                    .parseClaimsJws(token)
-                    .getBody();
-            // 2、取出用户 ID、角色和账号标识
-            Object uidObj = claims.get(CLAIM_UID);
-            String role = claims.get(CLAIM_ROLE, String.class);
-            String subject = claims.getSubject();
-            if (uidObj == null || role == null || role.isBlank()) {
-                return Optional.empty();
-            }
-            // 3、封装成统一的 LoginUser 返回
-            Long userId = uidObj instanceof Number num ? num.longValue() : Long.valueOf(uidObj.toString());
-            return Optional.of(new LoginUser(userId, subject == null ? "" : subject, role));
-        } catch (JwtException | IllegalArgumentException ex) {
+        Claims claims = parsedClaims.get();
+        // 2、取出用户 ID、角色和账号标识
+        Object uidObj = claims.get(CLAIM_UID);
+        String role = claims.get(CLAIM_ROLE, String.class);
+        String subject = claims.getSubject();
+        if (uidObj == null || role == null || role.isBlank()) {
             return Optional.empty();
         }
+        // 3、封装成统一的 LoginUser 返回
+        Long userId = uidObj instanceof Number num ? num.longValue() : Long.valueOf(uidObj.toString());
+        return Optional.of(new LoginUser(userId, subject == null ? "" : subject, role));
+    }
+
+    /**
+     * 读取管理端令牌里的细分角色编码（患者端令牌没有这个声明，返回空）
+     *
+     * @param token JWT 字符串
+     * @return 角色编码（SUPER_ADMIN / CONTENT_ADMIN），无声明或无效令牌返回空
+     * @author xiaoqi
+     * @date 2026-12-04
+     */
+    public Optional<String> getRoleCode(String token) {
+        Optional<Claims> parsedClaims = parseClaims(token);
+        if (parsedClaims.isEmpty()) {
+            return Optional.empty();
+        }
+        String roleCode = parsedClaims.get().get(CLAIM_ROLE_CODE, String.class);
+        return roleCode == null || roleCode.isBlank() ? Optional.empty() : Optional.of(roleCode);
     }
 
     /**
@@ -113,19 +157,32 @@ public class JwtTokenProvider {
      * @date 2026-11-30
      */
     public Optional<Instant> getExpiration(String token) {
+        // 1、解析令牌拿到过期时间字段
+        return parseClaims(token)
+                .map(Claims::getExpiration)
+                .map(Date::toInstant);
+    }
+
+    /**
+     * 统一验签并解析 JWT 声明，非法或过期令牌返回空，避免各调用方重复写解析代码
+     *
+     * @param token JWT 字符串
+     * @return 解析成功返回声明集合，失败或过期返回空
+     * @author xiaoqi
+     * @date 2026-12-04
+     */
+    private Optional<Claims> parseClaims(String token) {
         if (token == null || token.isBlank()) {
             return Optional.empty();
         }
         try {
-            // 1、解析令牌拿到过期时间字段
+            // 1、验签并解析令牌里的字段（过期或被篡改会进 catch）
             Claims claims = Jwts.parserBuilder()
                     .setSigningKey(secretKey)
                     .build()
                     .parseClaimsJws(token)
                     .getBody();
-            // 2、转成 Instant 返回
-            Date exp = claims.getExpiration();
-            return exp == null ? Optional.empty() : Optional.of(exp.toInstant());
+            return Optional.of(claims);
         } catch (JwtException | IllegalArgumentException ex) {
             return Optional.empty();
         }
