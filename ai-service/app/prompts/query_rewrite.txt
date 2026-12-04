@@ -1,0 +1,5 @@
+# TODO(Phase 4.3): 补全多轮对话与档案上下文 Query 改写提示词模板
+# 约束要求：
+# 1. 仅根据本次会话脱敏健康档案、关联资料标题与最近对话摘要提取医学检索词。
+# 2. 不得虚构未提供的检查数值或身份信息。
+# 3. 保留模板变量占位：{history_summary}、{profile_summary}、{library_docs}、{question}
