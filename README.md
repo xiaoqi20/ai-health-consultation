@@ -1,7 +1,7 @@
 # AI 健康问诊
 
 [![Maven：106 项单元测试](https://img.shields.io/badge/Maven-106%20%E9%A1%B9%E5%8D%95%E5%85%83%E6%B5%8B%E8%AF%95-53647d)](backend/src/test/)
-[![原型：57 页移动端设计](https://img.shields.io/badge/%E5%8E%9F%E5%9E%8B-57%20%E9%A1%B5%E7%A7%BB%E5%8A%A8%E7%AB%AF%E8%AE%BE%E8%AE%A1-2e8b57)](#页面预览)
+[![预览：6 张页面截图](https://img.shields.io/badge/%E9%A2%84%E8%A7%88-6%20%E5%BC%A0%E9%A1%B5%E9%9D%A2%E6%88%AA%E5%9B%BE-2e8b57)](#页面预览)
 [![Java 17](https://img.shields.io/badge/Java-17-3776ab?logo=openjdk&logoColor=white)](backend/pom.xml)
 [![Spring Boot 4.0.8](https://img.shields.io/badge/Spring%20Boot-4.0.8-6db33f?logo=springboot&logoColor=white)](backend/pom.xml)
 [![Vue 3.5.46](https://img.shields.io/badge/Vue-3.5.46-238b67?logo=vuedotjs&logoColor=white)](miniapp/pnpm-lock.yaml)
@@ -14,7 +14,7 @@ AI 健康问诊是一款面向个人及慢病关注用户的智能健康档案�
 
 ## 页面预览
 
-以下预览取自移动端 UI 设计原图（57 页设计稿），界面中的患者信息、健康指标与评估数值均为示意数据。真实运行时 AI 输出仅供健康参考，不能替代专业医师面诊、诊断或处方。点击图片可查看原图。
+以下截图展示移动端核心业务页面。患者信息、健康指标与评估数值均来自演示数据，真实运行时 AI 输出仅供健康参考，不能替代专业医师面诊、诊断或处方。点击图片可查看原图。
 
 | AI 健康问一问 | 症状分析 | 健康预警详情 |
 | :---: | :---: | :---: |
@@ -22,7 +22,7 @@ AI 健康问诊是一款面向个人及慢病关注用户的智能健康档案�
 | **健康档案** | **我的用药** | **在线专家** |
 | <a href="prototype/22_健康档案.png"><img src="prototype/22_健康档案.png" width="205" alt="健康档案总览页，展示基本信息、过敏史、慢性病史与家族病史" /></a> | <a href="prototype/40_我的用药.png"><img src="prototype/40_我的用药.png" width="205" alt="我的用药页，展示用药计划列表、新建入口与提醒设置菜单" /></a> | <a href="prototype/49_在线专家.png"><img src="prototype/49_在线专家.png" width="205" alt="在线专家页，展示地区、科室、综合排序筛选与专家咨询列表" /></a> |
 
-下载仓库后，可直接用浏览器打开 [1:1 交互原型](static/index.html) 和 [设计稿画廊](prototype/index.html)。
+下载仓库后，可直接用浏览器打开 [交互原型](static/index.html) 和 [设计稿画廊](prototype/index.html)。
 
 ## 核心功能
 
@@ -88,7 +88,7 @@ $env:VITE_USE_MOCK="true"; pnpm dev:mp-weixin
 | [ai-service/](ai-service/) | AI 问诊与医疗 RAG 微服务规划规范（Python 3.13 + FastAPI + LangGraph + Milvus，待实现） |
 | [admin/](admin/) | 基于 SmartAdmin 的 Web 管理端规划规范（Vue 3 + Ant Design Vue 4，待实现） |
 | [docs/](docs/) | PRD、技术栈决策、接口契约草案与阶段开发日志 |
-| [static/](static/) | 55 页核心原型 1:1 静态 HTML/CSS/JS 交互还原 |
-| [prototype/](prototype/) | 57 页原始移动端设计稿与页面总览画廊 |
+| [static/](static/) | 静态交互原型与功能模块清单 |
+| [prototype/](prototype/) | 原始设计稿与页面画廊 |
 
 前端验证命令为 `pnpm --dir miniapp type-check`、`pnpm --dir miniapp build:h5` 和 `pnpm --dir miniapp build:mp-weixin`；后端验证命令为 `mvn -f backend/pom.xml test`。详见 [仓库开发指南](AGENTS.md) 与 [后端开发规范](backend/AGENTS.md)。
