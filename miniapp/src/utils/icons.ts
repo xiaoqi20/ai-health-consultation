@@ -371,3 +371,23 @@ export const ICON_BOLT_WATERMARK = toSvgDataUri(
 export const ICON_CLOSE_WHITE_SM = toSvgDataUri(
   `<svg width="10" height="10" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M2.5 2.5 9.5 9.5M9.5 2.5l-7 7" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/></svg>`,
 )
+
+/** 我的积分：品牌蓝线性闪电图标 */
+export const ICON_BOLT_BLUE_SM = toSvgDataUri(
+  `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M9 1.6 3.5 8.8h4.2l-.9 5.6 5.7-7.2H8.3L9 1.6Z" stroke="#165DFF" stroke-width="1.5" stroke-linejoin="round"/></svg>`,
+)
+
+/** 我的积分：柔和灰信息圆圈图标 */
+export const ICON_INFO_GRAY_SM = toSvgDataUri(
+  `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="8" cy="8" r="6.2" stroke="#94A3B8" stroke-width="1.4"/><path d="M8 7.3v3.5" stroke="#94A3B8" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="5.1" r="0.8" fill="#94A3B8"/></svg>`,
+)
+
+/** 我的积分：积分获取沉稳翡翠绿加号图标 */
+export const ICON_LEDGER_IN_GREEN = toSvgDataUri(
+  `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M8 3.5v9M3.5 8h9" stroke="#0D9458" stroke-width="1.7" stroke-linecap="round"/></svg>`,
+)
+
+/** 我的积分：积分消耗沉稳深灰减号图标 */
+export const ICON_LEDGER_OUT_SLATE = toSvgDataUri(
+  `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3.5 8h9" stroke="#475569" stroke-width="1.7" stroke-linecap="round"/></svg>`,
+)

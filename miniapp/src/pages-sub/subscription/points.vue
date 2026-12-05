@@ -1,4 +1,8 @@
 <script setup lang="ts">
+/**
+ * 我的积分账本页：采用纯色极简医疗健康资产设计（零渐变、微边框、清晰数字层级），
+ * 展示当前可用积分、累计收支与流水明细
+ */
 import { onShow } from '@dcloudio/uni-app'
 import { computed, ref } from 'vue'
 import { getPointsLedger, getPointsSummary } from '@/api/subscription'
@@ -6,7 +10,12 @@ import AppNavBar from '@/components/AppNavBar.vue'
 import PageState from '@/components/PageState.vue'
 import { useUserStore } from '@/store/user'
 import type { PointsLedgerDirection, PointsLedgerItemVO, PointsSummaryVO } from '@/types/subscription'
-import { ICON_BOLT_WHITE_LG } from '@/utils/icons'
+import {
+  ICON_BOLT_BLUE_SM,
+  ICON_INFO_GRAY_SM,
+  ICON_LEDGER_IN_GREEN,
+  ICON_LEDGER_OUT_SLATE,
+} from '@/utils/icons'
 
 definePage({
   style: {
@@ -41,13 +50,27 @@ const direction = ref<PointsLedgerDirection>('ALL')
 
 const hasMore = computed<boolean>(() => ledgers.value.length < total.value)
 
-/** 格式化日期时间展示 */
+/**
+ * 格式化日期时间展示
+ */
 function formatTime(raw: string | null | undefined): string {
   if (!raw) return '--'
   return raw.replace('T', ' ').slice(0, 16)
 }
 
-/** 初次加载或刷新积分汇总与首页流水 */
+/**
+ * 格式化积分数字为千分位文本（兼容 H5 与微信小程序双端）
+ */
+function formatPoints(val: number): string {
+  if (!Number.isFinite(val)) return '0'
+  return Math.trunc(val)
+    .toString()
+    .replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+}
+
+/**
+ * 初次加载或刷新积分汇总与首页流水
+ */
 async function loadData(): Promise<void> {
   loading.value = true
   errorMsg.value = ''
@@ -71,7 +94,9 @@ async function loadData(): Promise<void> {
   }
 }
 
-/** 切换流水筛选方向 */
+/**
+ * 切换流水筛选方向
+ */
 async function switchDirection(nextDir: PointsLedgerDirection): Promise<void> {
   if (direction.value === nextDir || loading.value) return
   direction.value = nextDir
@@ -90,7 +115,9 @@ async function switchDirection(nextDir: PointsLedgerDirection): Promise<void> {
   }
 }
 
-/** 加载下一页流水 */
+/**
+ * 加载下一页流水
+ */
 async function loadMore(): Promise<void> {
   if (!hasMore.value || loadingMore.value) return
   loadingMore.value = true
@@ -142,53 +169,62 @@ function goSubscription(): void {
     />
 
     <scroll-view v-else-if="summary" scroll-y class="points-scroll">
-      <!-- 顶部可用积分概览卡片（对齐原型 55 + 300 积分口径） -->
+      <!-- 顶部纯白极简可用积分资产卡 -->
       <view class="points-hero-card">
         <view class="points-hero-top">
-          <view class="points-balance-left">
-            <view class="points-diamond-badge">
-              <image class="points-diamond-bolt" :src="ICON_BOLT_WHITE_LG" mode="aspectFit" />
-            </view>
-            <view>
-              <view class="points-label-row">
-                <text class="points-label">当前可用积分</text>
-                <text class="points-member-tag">
-                  {{ summary.memberStatus === 'VIP' ? '连续包月 VIP' : '普通用户' }}
-                </text>
+          <view class="points-hero-main">
+            <view class="points-label-row">
+              <view class="points-icon-badge">
+                <image class="points-icon-bolt" :src="ICON_BOLT_BLUE_SM" mode="aspectFit" />
               </view>
-              <view class="points-balance-val">{{ summary.pointsBalance }}</view>
+              <text class="points-label">当前可用积分</text>
+              <text
+                class="points-member-tag"
+                :class="{ 'is-vip': summary.memberStatus === 'VIP' }"
+              >
+                {{ summary.memberStatus === 'VIP' ? '连续包月 VIP' : '普通用户' }}
+              </text>
             </view>
+            <view class="points-balance-val">{{ formatPoints(summary.pointsBalance) }}</view>
           </view>
-          <button class="btn-reset points-sub-btn" @click="goSubscription">
+
+          <button
+            class="btn-reset points-sub-btn"
+            :class="summary.memberStatus === 'VIP' ? 'is-soft' : 'is-solid'"
+            @click="goSubscription"
+          >
             {{ summary.memberStatus === 'VIP' ? '续订/管理' : '升级领 300 积分' }}
           </button>
         </view>
 
+        <!-- 三列数据统计浅雾灰舱 -->
         <view class="points-stat-row">
           <view class="points-stat-cell">
-            <text class="points-stat-num">+{{ summary.totalGranted }}</text>
+            <text class="points-stat-num is-gain">+{{ formatPoints(summary.totalGranted) }}</text>
             <text class="points-stat-label">累计获取</text>
           </view>
           <view class="points-stat-divider" />
           <view class="points-stat-cell">
-            <text class="points-stat-num">-{{ summary.totalConsumed }}</text>
+            <text class="points-stat-num is-spend">-{{ formatPoints(summary.totalConsumed) }}</text>
             <text class="points-stat-label">累计消耗</text>
           </view>
           <view class="points-stat-divider" />
           <view class="points-stat-cell">
-            <text class="points-stat-num">{{ summary.monthlyGrantPoints }}</text>
+            <text class="points-stat-num is-grant">{{ formatPoints(summary.monthlyGrantPoints) }}</text>
             <text class="points-stat-label">月度订阅赠送</text>
           </view>
         </view>
       </view>
 
-      <!-- 规则提示条 -->
+      <!-- 克制白灰细框规则提示条 -->
       <view class="points-rule-tip">
-        {{ summary.rulesNotice }}
+        <image class="points-rule-icon" :src="ICON_INFO_GRAY_SM" mode="aspectFit" />
+        <text class="points-rule-text">{{ summary.rulesNotice }}</text>
       </view>
 
       <!-- 流水明细列表卡片 -->
       <view class="ledger-card">
+        <!-- iOS 风格分段筛选条 -->
         <view class="ledger-tabs">
           <button
             v-for="tab in DIRECTION_TABS"
@@ -213,21 +249,35 @@ function goSubscription(): void {
 
         <view v-else class="ledger-list">
           <view v-for="item in ledgers" :key="item.id" class="ledger-item">
-            <view class="ledger-item-main">
-              <view class="ledger-item-title-row">
-                <text class="ledger-item-type">{{ item.changeTypeLabel }}</text>
-                <text class="ledger-item-time">{{ formatTime(item.createdAt) }}</text>
-              </view>
-              <view v-if="item.remark" class="ledger-item-remark">{{ item.remark }}</view>
+            <view
+              class="ledger-item-badge"
+              :class="item.pointsDelta >= 0 ? 'is-plus' : 'is-minus'"
+            >
+              <image
+                class="ledger-item-badge-icon"
+                :src="item.pointsDelta >= 0 ? ICON_LEDGER_IN_GREEN : ICON_LEDGER_OUT_SLATE"
+                mode="aspectFit"
+              />
             </view>
+
+            <view class="ledger-item-main">
+              <view class="ledger-item-type">{{ item.changeTypeLabel }}</view>
+              <view v-if="item.remark" class="ledger-item-remark">{{ item.remark }}</view>
+              <view class="ledger-item-time">{{ formatTime(item.createdAt) }}</view>
+            </view>
+
             <view class="ledger-item-right">
               <text
                 class="ledger-item-delta"
                 :class="item.pointsDelta >= 0 ? 'plus' : 'minus'"
               >
-                {{ item.pointsDelta >= 0 ? `+${item.pointsDelta}` : item.pointsDelta }}
+                {{
+                  item.pointsDelta >= 0
+                    ? `+${formatPoints(item.pointsDelta)}`
+                    : `-${formatPoints(Math.abs(item.pointsDelta))}`
+                }}
               </text>
-              <text class="ledger-item-balance">结余 {{ item.balanceAfter }}</text>
+              <text class="ledger-item-balance">结余 {{ formatPoints(item.balanceAfter) }}</text>
             </view>
           </view>
 
@@ -253,92 +303,115 @@ function goSubscription(): void {
 <style lang="scss" scoped>
 .points-page {
   height: 100vh;
-  background: var(--bg-page);
+  background-color: #f6f7f9;
 }
 
 .points-scroll {
   flex: 1;
   min-height: 0;
-  padding: 12px 14px 20px;
+  padding: 14px 16px 24px;
 }
 
+/* 顶部纯白极简资产卡（零渐变，1px 微边框定界） */
 .points-hero-card {
-  padding: 18px 16px 14px;
+  padding: 20px 18px 16px;
   border-radius: 16px;
-  background: linear-gradient(125deg, #165dff 0%, #572cff 65%, #722ed1 100%);
-  color: #ffffff;
-  box-shadow: 0 4px 16px rgba(22, 93, 255, 0.16);
+  background-color: #ffffff;
+  border: 1px solid #eaedf2;
 }
 
 .points-hero-top {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
-}
-
-.points-balance-left {
-  display: flex;
-  align-items: center;
   gap: 12px;
 }
 
-.points-diamond-badge {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.22);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.points-diamond-bolt {
-  width: 24px;
-  height: 24px;
+.points-hero-main {
+  flex: 1;
+  min-width: 0;
 }
 
 .points-label-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
+}
+
+.points-icon-badge {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background-color: #eef4ff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.points-icon-bolt {
+  width: 13px;
+  height: 13px;
 }
 
 .points-label {
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.9);
+  font-weight: 500;
+  color: #64748b;
 }
 
 .points-member-tag {
-  padding: 1px 7px;
+  padding: 2px 8px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.24);
+  background-color: #f2f4f7;
   font-size: 11px;
-  color: #ffffff;
+  font-weight: 500;
+  color: #64748b;
+  line-height: 16px;
+
+  &.is-vip {
+    background-color: #eef4ff;
+    color: #165dff;
+  }
 }
 
 .points-balance-val {
-  margin-top: 2px;
-  font-size: 30px;
+  margin-top: 8px;
+  font-size: 36px;
   font-weight: 700;
-  line-height: 36px;
+  line-height: 42px;
+  letter-spacing: -0.8px;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
 }
 
 .points-sub-btn {
-  padding: 7px 12px;
+  margin-top: 2px;
+  padding: 7px 14px;
   border-radius: 999px;
-  background: #ffffff;
-  color: #462ce0;
   font-size: 12px;
   font-weight: 600;
+  line-height: 16px;
   flex-shrink: 0;
+
+  &.is-soft {
+    background-color: #eef4ff;
+    color: #165dff;
+  }
+
+  &.is-solid {
+    background-color: #165dff;
+    color: #ffffff;
+  }
 }
 
+/* 下部三列指标浅雾灰舱 */
 .points-stat-row {
-  margin-top: 16px;
-  padding-top: 12px;
-  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  margin-top: 18px;
+  padding: 12px 4px;
+  border-radius: 12px;
+  background-color: #f7f9fc;
   display: flex;
   align-items: center;
 }
@@ -348,69 +421,106 @@ function goSubscription(): void {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
 }
 
 .points-stat-num {
   font-size: 16px;
   font-weight: 600;
+  line-height: 22px;
+  font-variant-numeric: tabular-nums;
+
+  &.is-gain {
+    color: #0d9458;
+  }
+
+  &.is-spend {
+    color: #334155;
+  }
+
+  &.is-grant {
+    color: #165dff;
+  }
 }
 
 .points-stat-label {
-  font-size: 11px;
-  color: rgba(255, 255, 255, 0.86);
+  font-size: 11.5px;
+  color: #64748b;
 }
 
 .points-stat-divider {
   width: 1px;
   height: 24px;
-  background: rgba(255, 255, 255, 0.24);
+  background-color: #e5e9f0;
 }
 
+/* 规则说明细框条 */
 .points-rule-tip {
-  margin-top: 10px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: #e8f3ff;
-  color: #1d4ed8;
+  margin-top: 12px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background-color: #ffffff;
+  border: 1px solid #eaedf2;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.points-rule-icon {
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.points-rule-text {
+  flex: 1;
   font-size: 12px;
   line-height: 18px;
+  color: #64748b;
 }
 
+/* 流水明细白色容器 */
 .ledger-card {
   margin-top: 12px;
-  padding: 14px;
-  border-radius: 14px;
-  background: #ffffff;
+  padding: 16px;
+  border-radius: 16px;
+  background-color: #ffffff;
+  border: 1px solid #eaedf2;
 }
 
+/* iOS 风格 Segmented Control 分段切换轨道 */
 .ledger-tabs {
   display: flex;
-  gap: 8px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--divider-color);
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background-color: #f2f4f7;
 }
 
 .ledger-tab {
   flex: 1;
   height: 32px;
-  border-radius: 999px;
-  background: #f2f3f5;
-  color: var(--text-2);
+  border-radius: 8px;
+  background-color: transparent;
+  color: #64748b;
   font-size: 13px;
+  font-weight: 500;
   display: flex;
   align-items: center;
   justify-content: center;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .ledger-tab.active {
-  background: var(--primary-light);
-  color: var(--primary);
+  background-color: #ffffff;
+  color: #0f172a;
   font-weight: 600;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
 }
 
 .ledger-empty {
-  padding: 28px 12px 18px;
+  padding: 32px 12px 20px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -420,38 +530,66 @@ function goSubscription(): void {
 .ledger-empty-title {
   font-size: 15px;
   font-weight: 600;
-  color: var(--text-1);
+  color: #0f172a;
 }
 
 .ledger-empty-desc {
   margin-top: 6px;
   font-size: 13px;
-  color: var(--text-3);
+  color: #64748b;
   line-height: 19px;
 }
 
 .ledger-empty-cta {
-  margin-top: 14px;
-  padding: 8px 18px;
+  margin-top: 16px;
+  padding: 9px 18px;
   border-radius: 999px;
-  background: var(--primary);
+  background-color: #165dff;
   color: #ffffff;
   font-size: 13px;
   font-weight: 500;
 }
 
 .ledger-list {
+  margin-top: 6px;
   display: flex;
   flex-direction: column;
 }
 
 .ledger-item {
-  padding: 12px 0;
-  border-bottom: 1px solid var(--divider-color);
+  padding: 14px 0;
+  border-bottom: 1px solid #f1f3f6;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+
+  &:last-of-type {
+    border-bottom: none;
+  }
+}
+
+.ledger-item-badge {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  margin-top: 1px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  justify-content: center;
+  flex-shrink: 0;
+
+  &.is-plus {
+    background-color: #ecfdf3;
+  }
+
+  &.is-minus {
+    background-color: #f2f4f7;
+  }
+}
+
+.ledger-item-badge-icon {
+  width: 14px;
+  height: 14px;
 }
 
 .ledger-item-main {
@@ -459,28 +597,25 @@ function goSubscription(): void {
   min-width: 0;
 }
 
-.ledger-item-title-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
 .ledger-item-type {
-  font-size: 14px;
+  font-size: 14.5px;
   font-weight: 600;
-  color: var(--text-1);
-}
-
-.ledger-item-time {
-  font-size: 11px;
-  color: var(--text-3);
+  color: #0f172a;
+  line-height: 20px;
 }
 
 .ledger-item-remark {
+  margin-top: 3px;
+  font-size: 12.5px;
+  color: #64748b;
+  line-height: 18px;
+}
+
+.ledger-item-time {
   margin-top: 4px;
-  font-size: 12px;
-  color: var(--text-2);
-  line-height: 17px;
+  font-size: 11.5px;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
 }
 
 .ledger-item-right {
@@ -489,29 +624,33 @@ function goSubscription(): void {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 2px;
+  gap: 3px;
 }
 
 .ledger-item-delta {
-  font-size: 16px;
+  font-size: 16.5px;
   font-weight: 700;
+  line-height: 22px;
+  font-variant-numeric: tabular-nums;
 }
 
 .ledger-item-delta.plus {
-  color: #00b42a;
+  color: #0d9458;
 }
 
 .ledger-item-delta.minus {
-  color: #f53f3f;
+  color: #1e293b;
 }
 
 .ledger-item-balance {
-  font-size: 11px;
-  color: var(--text-3);
+  font-size: 11.5px;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
 }
 
 .ledger-footer {
-  padding-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #f1f3f6;
   text-align: center;
 }
 
@@ -519,13 +658,14 @@ function goSubscription(): void {
   display: inline-flex;
   padding: 6px 16px;
   border-radius: 999px;
-  background: var(--primary-light);
-  color: var(--primary);
+  background-color: #eef4ff;
+  color: #165dff;
   font-size: 13px;
+  font-weight: 500;
 }
 
 .ledger-end-text {
   font-size: 12px;
-  color: var(--text-3);
+  color: #94a3b8;
 }
 </style>
