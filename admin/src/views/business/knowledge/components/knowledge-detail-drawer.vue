@@ -15,9 +15,12 @@ const props = withDefaults(
     open: boolean;
     /** 当前查看的知识库文档 */
     doc?: RagKnowledgeDoc | null;
+    /** 当前文档是否正在执行向量入库 */
+    reindexing?: boolean;
   }>(),
   {
     doc: null,
+    reindexing: false,
   }
 );
 
@@ -46,6 +49,18 @@ const reviewMeta = computed(() => {
   return KNOWLEDGE_REVIEW_STATUS_META[props.doc.reviewStatus];
 });
 
+/** 是否禁用入库按钮 */
+const reindexDisabled = computed(() => {
+  if (!props.doc) {
+    return true;
+  }
+  return (
+    props.reindexing ||
+    props.doc.indexStatus === 'INDEXING' ||
+    props.doc.reviewStatus === 'ARCHIVED'
+  );
+});
+
 /**
  * 关闭详情抽屉
  */
@@ -67,6 +82,14 @@ function handleClose(): void {
         type="error"
         show-icon
         :message="props.doc.errorMsg"
+        class="detail-error-alert"
+      />
+
+      <a-alert
+        v-else-if="props.doc.reviewStatus === 'ARCHIVED'"
+        type="warning"
+        show-icon
+        message="该文档已归档，不参与新召回；如需重新入库请先编辑调整审校状态。"
         class="detail-error-alert"
       />
 
@@ -114,7 +137,8 @@ function handleClose(): void {
       <a-space v-if="props.doc" class="drawer-footer-actions">
         <a-button @click="handleClose">关闭</a-button>
         <a-button
-          :disabled="props.doc.indexStatus === 'INDEXING'"
+          :loading="props.reindexing"
+          :disabled="reindexDisabled"
           @click="emit('reindex', props.doc)"
         >
           {{ props.doc.indexStatus === 'INDEXED' ? '重建向量索引' : '立即向量入库' }}

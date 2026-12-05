@@ -79,6 +79,7 @@
 | 业务域 `profile` | `module/profile/controller/AppHealthProfileController.java`（含对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `library` | `module/library/controller/AppHealthLibraryController.java`（含对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `consult` | `module/consult/controller/AppConsultController.java`（含 `client/AiConsultGatewayClient.java` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
+| 业务域 `knowledge` | `module/knowledge/controller/AdminKnowledgeDocController.java`（含 `client/AiKnowledgeGatewayClient.java`、`service/{KnowledgeDocService,KnowledgeFileStorageService}`、`mapper/`、`entity/`、`enums/`、`dto/`、`vo/`） |
 | 业务域 `health` | `module/health/controller/AppHealthController.java`（含 `enums/` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `medication` | `module/medication/controller/AppMedicationController.java`（含 `enums/`、`MedicationReminderScheduler.java` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `device` | `module/device/controller/AppDeviceController.java`（含 `enums/` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |

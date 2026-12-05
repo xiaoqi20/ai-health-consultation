@@ -1,10 +1,9 @@
 <script setup lang="ts">
 /**
- * RAG 医学知识库管理页：文档筛选、上传审校与向量索引状态管理
+ * RAG 医学知识库管理页：文档分页筛选、上传审校与向量索引联动管理
  */
-import { computed, reactive, ref, shallowRef } from 'vue';
-import dayjs from 'dayjs';
-import { message, type TableColumnsType } from 'ant-design-vue';
+import { computed, onMounted, reactive, ref, shallowRef } from 'vue';
+import { message, type TableColumnsType, type TablePaginationConfig } from 'ant-design-vue';
 import {
   ExclamationCircleOutlined,
   PlusOutlined,
@@ -12,7 +11,6 @@ import {
   SearchOutlined,
 } from '@ant-design/icons-vue';
 import TableOperator from '/@/components/support/table-operator/index.vue';
-import { useStaticTable } from '/@/composables/useStaticTable';
 import {
   KNOWLEDGE_CATEGORY_OPTIONS,
   KNOWLEDGE_INDEX_STATUS_META,
@@ -23,117 +21,39 @@ import {
   type KnowledgeIndexStatus,
   type KnowledgeReviewStatus,
 } from '/@/constants/business/knowledge-const';
-import type {
-  CreateKnowledgeDocForm,
-  RagKnowledgeDoc,
-  UpdateKnowledgeDocForm,
-} from '/@/api/business/knowledge-api';
+import { knowledgeApi, type RagKnowledgeDoc } from '/@/api/business/knowledge-api';
+import { dashboardApi } from '/@/api/system/dashboard-api';
 import KnowledgeDetailDrawer from './components/knowledge-detail-drawer.vue';
 import KnowledgeFormModal from './components/knowledge-form-modal.vue';
 
-/** 静态预览初始数据集 */
-const INITIAL_DOCS: RagKnowledgeDoc[] = [
-  {
-    id: 101,
-    title: '成人高血压居家监测与生活方式管理指南',
-    category: '慢病',
-    source: '国家基层高血压防治管理指南',
-    version: 'v1.2',
-    fileName: 'hypertension-home-care.md',
-    fileExt: 'md',
-    chunkCount: 18,
-    indexStatus: 'INDEXED',
-    errorMsg: '',
-    reviewStatus: 'APPROVED',
-    reviewerId: 1,
-    effectiveAt: '2026-12-01 10:00:00',
-    createdAt: '2026-12-01 09:42:00',
-    updatedAt: '2026-12-02 14:20:00',
-  },
-  {
-    id: 102,
-    title: '常见解热镇痛药联用风险与合理用药科普',
-    category: '用药安全',
-    source: '药学服务健康参考手册',
-    version: 'v1.0',
-    fileName: 'fever-drug-safety.pdf',
-    fileExt: 'pdf',
-    chunkCount: 14,
-    indexStatus: 'INDEXED',
-    errorMsg: '',
-    reviewStatus: 'APPROVED',
-    reviewerId: 1,
-    effectiveAt: '2026-12-02 11:15:00',
-    createdAt: '2026-12-02 11:00:00',
-    updatedAt: '2026-12-02 11:15:00',
-  },
-  {
-    id: 103,
-    title: '2 型糖尿病饮食结构与血糖自测记录规范',
-    category: '慢病',
-    source: '中国成人糖尿病健康管理共识',
-    version: 'v2.0',
-    fileName: 'diabetes-diet-monitor.md',
-    fileExt: 'md',
-    chunkCount: 0,
-    indexStatus: 'PENDING',
-    errorMsg: '',
-    reviewStatus: 'DRAFT',
-    reviewerId: null,
-    effectiveAt: null,
-    createdAt: '2026-12-03 16:30:00',
-    updatedAt: '2026-12-03 16:30:00',
-  },
-  {
-    id: 104,
-    title: '突发胸闷气短与异常血氧分级就医提醒规范',
-    category: '急诊提示',
-    source: '院前健康风险识别科普纲要',
-    version: 'v1.0',
-    fileName: 'emergency-spo2-notice.txt',
-    fileExt: 'txt',
-    chunkCount: 0,
-    indexStatus: 'FAILED',
-    errorMsg: '连接向量入库网关超时（127.0.0.1:8000 未响应），请检查 AI 服务状态后重试入库',
-    reviewStatus: 'APPROVED',
-    reviewerId: 1,
-    effectiveAt: null,
-    createdAt: '2026-12-04 08:50:00',
-    updatedAt: '2026-12-04 09:05:00',
-  },
-  {
-    id: 105,
-    title: '上呼吸道感染居家休养护理与就诊指征参考',
-    category: '内科',
-    source: '社区常见呼吸症状科普资料',
-    version: 'v1.1',
-    fileName: 'upper-respiratory-care.pdf',
-    fileExt: 'pdf',
-    chunkCount: 9,
-    indexStatus: 'INDEXED',
-    errorMsg: '',
-    reviewStatus: 'ARCHIVED',
-    reviewerId: 1,
-    effectiveAt: '2026-11-20 09:00:00',
-    createdAt: '2026-11-20 08:30:00',
-    updatedAt: '2026-11-28 17:10:00',
-  },
-];
+/** 列表加载状态 */
+const loading = shallowRef(false);
+/** 当前页文档数据 */
+const docs = ref<RagKnowledgeDoc[]>([]);
+/** 总条数（受当前筛选条件影响） */
+const total = shallowRef(0);
+/** 全库知识文档统计（来自工作台概览接口） */
+const globalStats = ref<{ indexed: number; total: number } | null>(null);
+/** 正在触发入库的文档 ID 集合 */
+const reindexingIds = ref<Set<number>>(new Set());
+/** 正在删除的文档 ID 集合 */
+const deletingIds = ref<Set<number>>(new Set());
 
-/** 列表数据源 */
-const docs = ref<RagKnowledgeDoc[]>(INITIAL_DOCS.map((item) => ({ ...item })));
-
-/** 筛选条件 */
+/** 筛选与分页查询条件 */
 const queryForm = reactive<{
   keyword: string;
   category?: KnowledgeCategory;
   indexStatus?: KnowledgeIndexStatus;
   reviewStatus?: KnowledgeReviewStatus;
+  pageNum: number;
+  pageSize: number;
 }>({
   keyword: '',
   category: undefined,
   indexStatus: undefined,
   reviewStatus: undefined,
+  pageNum: 1,
+  pageSize: 10,
 });
 
 /** 弹窗与抽屉状态 */
@@ -150,36 +70,88 @@ const columns: TableColumnsType<RagKnowledgeDoc> = [
   { title: '切片数', dataIndex: 'chunkCount', key: 'chunkCount', width: 90, align: 'right' },
   { title: '向量索引状态', dataIndex: 'indexStatus', key: 'indexStatus', width: 140 },
   { title: '审校状态', dataIndex: 'reviewStatus', key: 'reviewStatus', width: 120 },
-  { title: '更新时间', dataIndex: 'updatedAt', key: 'updatedAt', width: 165 },
+  { title: '更新时间', dataIndex: 'updatedAt', key: 'updatedAt', width: 170 },
   { title: '操作', key: 'action', width: 220, fixed: 'right' },
 ];
 
-/** 按查询条件过滤后的文档列表 */
-const filteredDocs = computed(() => {
-  const kw = queryForm.keyword.trim().toLowerCase();
-  return docs.value.filter((item) => {
-    const matchKeyword =
-      !kw ||
-      item.title.toLowerCase().includes(kw) ||
-      item.fileName.toLowerCase().includes(kw) ||
-      item.source.toLowerCase().includes(kw);
-    const matchCategory = !queryForm.category || item.category === queryForm.category;
-    const matchIndexStatus = !queryForm.indexStatus || item.indexStatus === queryForm.indexStatus;
-    const matchReviewStatus = !queryForm.reviewStatus || item.reviewStatus === queryForm.reviewStatus;
-    return matchKeyword && matchCategory && matchIndexStatus && matchReviewStatus;
-  });
+/** AntDV 受控分页配置 */
+const pagination = computed<TablePaginationConfig>(() => ({
+  current: queryForm.pageNum,
+  pageSize: queryForm.pageSize,
+  total: total.value,
+  showSizeChanger: true,
+  pageSizeOptions: ['10', '20', '50'],
+  showTotal: (t: number) => `共 ${t} 篇`,
+}));
+
+/** 顶部入库汇总标签文本 */
+const summaryBadgeText = computed(() => {
+  if (globalStats.value) {
+    return `已入库 ${globalStats.value.indexed} / ${globalStats.value.total} 篇`;
+  }
+  return `当前筛选 ${total.value} 篇`;
 });
 
-/** 已入库数量统计 */
-const indexedCount = computed(() => docs.value.filter((item) => item.indexStatus === 'INDEXED').length);
+/** 当前查看文档是否处于入库请求中 */
+const viewingDocReindexing = computed(() =>
+  viewingDoc.value ? isDocReindexing(viewingDoc.value.id) : false
+);
 
-const { pagedList, pagination, handleTableChange, resetPage } = useStaticTable(filteredDocs);
+/**
+ * 加载知识库分页列表
+ */
+async function fetchDocs(): Promise<void> {
+  loading.value = true;
+  try {
+    const pageData = await knowledgeApi.pageDocs({
+      keyword: queryForm.keyword,
+      category: queryForm.category,
+      indexStatus: queryForm.indexStatus,
+      reviewStatus: queryForm.reviewStatus,
+      pageNum: queryForm.pageNum,
+      pageSize: queryForm.pageSize,
+    });
+    docs.value = pageData.list;
+    total.value = pageData.total;
+    queryForm.pageNum = pageData.pageNum;
+    queryForm.pageSize = pageData.pageSize;
+  } finally {
+    loading.value = false;
+  }
+}
+
+/**
+ * 静默刷新全库入库数量概览（失败时不阻塞列表主流程）
+ */
+async function refreshGlobalStats(): Promise<void> {
+  try {
+    const overview = await dashboardApi.getOverview();
+    globalStats.value = {
+      indexed: overview.indexedKnowledgeCount,
+      total: overview.totalKnowledgeCount,
+    };
+  } catch {
+    // 概览刷新失败不影响列表主体使用
+  }
+}
+
+/**
+ * 同步刷新列表与统计
+ */
+async function reloadAll(): Promise<void> {
+  await Promise.all([fetchDocs(), refreshGlobalStats()]);
+}
+
+onMounted(() => {
+  void reloadAll();
+});
 
 /**
  * 执行查询筛选
  */
 function handleSearch(): void {
-  resetPage();
+  queryForm.pageNum = 1;
+  void fetchDocs();
 }
 
 /**
@@ -190,13 +162,26 @@ function handleReset(): void {
   queryForm.category = undefined;
   queryForm.indexStatus = undefined;
   queryForm.reviewStatus = undefined;
-  resetPage();
+  queryForm.pageNum = 1;
+  void fetchDocs();
 }
 
 /**
- * 刷新列表（静态页面演示提示）
+ * 处理分页与页大小切换
+ *
+ * @param pag 分页变更对象
  */
-function handleRefresh(): void {
+function handleTableChange(pag: TablePaginationConfig): void {
+  queryForm.pageNum = pag.current ?? 1;
+  queryForm.pageSize = pag.pageSize ?? 10;
+  void fetchDocs();
+}
+
+/**
+ * 手动刷新列表
+ */
+async function handleRefresh(): Promise<void> {
+  await reloadAll();
   message.success('已刷新知识库列表');
 }
 
@@ -220,68 +205,51 @@ function openEditModal(doc: RagKnowledgeDoc): void {
 }
 
 /**
- * 打开详情抽屉
+ * 打开详情抽屉并拉取服务端最新详情
  *
  * @param doc 目标文档
  */
-function openDetailDrawer(doc: RagKnowledgeDoc): void {
+async function openDetailDrawer(doc: RagKnowledgeDoc): Promise<void> {
   viewingDoc.value = doc;
   detailDrawerOpen.value = true;
+  try {
+    const latest = await knowledgeApi.getDocDetail(doc.id);
+    if (viewingDoc.value?.id === doc.id) {
+      viewingDoc.value = latest;
+    }
+  } catch {
+    // 若拉取最新详情失败仍保留当前行快照展示
+  }
 }
 
 /**
- * 新建文档回调
+ * 上传或编辑成功回调
  *
- * @param payload 表单内容
+ * @param savedDoc 服务端返回的最新文档视图
+ * @param isEditMode 是否为编辑操作
  */
-function handleCreateDoc(payload: CreateKnowledgeDocForm): void {
-  const now = dayjs().format('YYYY-MM-DD HH:mm:ss');
-  const nextId = docs.value.reduce((maxId, item) => Math.max(maxId, item.id), 100) + 1;
-  const isApproved = payload.reviewStatus === 'APPROVED';
-  docs.value.unshift({
-    id: nextId,
-    title: payload.title,
-    category: payload.category,
-    source: payload.source,
-    version: payload.version,
-    fileName: payload.fileName,
-    fileExt: payload.fileExt,
-    chunkCount: payload.autoIndex ? 12 : 0,
-    indexStatus: payload.autoIndex ? 'INDEXED' : 'PENDING',
-    errorMsg: '',
-    reviewStatus: payload.reviewStatus,
-    reviewerId: isApproved ? 1 : null,
-    effectiveAt: isApproved ? now : null,
-    createdAt: now,
-    updatedAt: now,
-  });
-  resetPage();
-  message.success(payload.autoIndex ? '文档已创建并完成入库演示' : '文档草稿已登记');
-}
+function handleFormSuccess(savedDoc: RagKnowledgeDoc, isEditMode: boolean): void {
+  if (isEditMode) {
+    message.success('文档信息已更新');
+  } else if (savedDoc.indexStatus === 'INDEXED') {
+    message.success(`文档已上传并完成向量入库（共 ${savedDoc.chunkCount} 个切片）`);
+  } else if (savedDoc.indexStatus === 'FAILED') {
+    message.warning(
+      savedDoc.errorMsg
+        ? `文档已上传登记，但向量入库失败：${savedDoc.errorMsg}`
+        : '文档已上传登记，但向量入库失败，可稍后点击“入库”重试'
+    );
+  } else {
+    message.success('文档已上传并登记为待入库');
+  }
 
-/**
- * 更新文档回调
- *
- * @param id 文档 ID
- * @param payload 更新字段
- */
-function handleUpdateDoc(id: number, payload: UpdateKnowledgeDocForm): void {
-  const target = docs.value.find((item) => item.id === id);
-  if (!target) {
-    return;
+  if (!isEditMode) {
+    queryForm.pageNum = 1;
   }
-  const now = dayjs().format('YYYY-MM-DD HH:mm:ss');
-  target.title = payload.title;
-  target.category = payload.category;
-  target.source = payload.source;
-  target.version = payload.version;
-  target.reviewStatus = payload.reviewStatus;
-  if (payload.reviewStatus === 'APPROVED' && !target.effectiveAt) {
-    target.effectiveAt = now;
-    target.reviewerId = 1;
+  if (viewingDoc.value?.id === savedDoc.id) {
+    viewingDoc.value = savedDoc;
   }
-  target.updatedAt = now;
-  message.success('文档信息已更新');
+  void reloadAll();
 }
 
 function getIndexMeta(status: KnowledgeIndexStatus) {
@@ -292,31 +260,83 @@ function getReviewMeta(status: KnowledgeReviewStatus) {
   return KNOWLEDGE_REVIEW_STATUS_META[status];
 }
 
+function isDocReindexing(id: number): boolean {
+  return reindexingIds.value.has(id);
+}
+
+function isDocDeleting(id: number): boolean {
+  return deletingIds.value.has(id);
+}
+
 /**
  * 触发入库或重建向量索引
  *
  * @param doc 目标文档
  */
-function handleReindex(doc: RagKnowledgeDoc): void {
-  doc.indexStatus = 'INDEXED';
-  doc.errorMsg = '';
-  doc.chunkCount = doc.chunkCount > 0 ? doc.chunkCount : 12;
-  doc.updatedAt = dayjs().format('YYYY-MM-DD HH:mm:ss');
-  message.success(`已完成「${doc.title}」向量索引同步`);
+async function handleReindex(doc: RagKnowledgeDoc): Promise<void> {
+  if (isDocReindexing(doc.id)) {
+    return;
+  }
+  const nextSet = new Set(reindexingIds.value);
+  nextSet.add(doc.id);
+  reindexingIds.value = nextSet;
+
+  try {
+    const updated = await knowledgeApi.reindexDoc(doc.id);
+    if (viewingDoc.value?.id === updated.id) {
+      viewingDoc.value = updated;
+    }
+    if (updated.indexStatus === 'INDEXED') {
+      message.success(`已完成「${updated.title}」向量索引同步（共 ${updated.chunkCount} 段）`);
+    } else {
+      message.warning(
+        updated.errorMsg
+          ? `「${updated.title}」入库失败：${updated.errorMsg}`
+          : `「${updated.title}」入库失败，请检查 AI 服务后重试`
+      );
+    }
+    await reloadAll();
+  } catch {
+    // 错误提示已由请求层处理
+  } finally {
+    const cleanedSet = new Set(reindexingIds.value);
+    cleanedSet.delete(doc.id);
+    reindexingIds.value = cleanedSet;
+  }
 }
 
 /**
- * 删除知识库文档
+ * 删除知识库文档并清理对应向量索引
  *
  * @param id 文档 ID
  */
-function handleDeleteDoc(id: number): void {
-  docs.value = docs.value.filter((item) => item.id !== id);
-  if (viewingDoc.value?.id === id) {
-    detailDrawerOpen.value = false;
-    viewingDoc.value = null;
+async function handleDeleteDoc(id: number): Promise<void> {
+  if (isDocDeleting(id)) {
+    return;
   }
-  message.success('已移除该文档记录');
+  const nextSet = new Set(deletingIds.value);
+  nextSet.add(id);
+  deletingIds.value = nextSet;
+
+  try {
+    await knowledgeApi.deleteDoc(id);
+    if (viewingDoc.value?.id === id) {
+      detailDrawerOpen.value = false;
+      viewingDoc.value = null;
+    }
+    // 当前页仅剩一条记录且不在第一页时回退一页，避免删除后出现空页
+    if (docs.value.length === 1 && queryForm.pageNum > 1) {
+      queryForm.pageNum -= 1;
+    }
+    message.success('已删除该知识文档并同步清理向量索引');
+    await reloadAll();
+  } catch {
+    // 错误提示已由请求层处理
+  } finally {
+    const cleanedSet = new Set(deletingIds.value);
+    cleanedSet.delete(id);
+    deletingIds.value = cleanedSet;
+  }
 }
 </script>
 
@@ -384,7 +404,7 @@ function handleDeleteDoc(id: number): void {
             <template #icon><PlusOutlined /></template>
             上传医学文档
           </a-button>
-          <a-tag color="blue">已入库 {{ indexedCount }} / {{ docs.length }} 篇</a-tag>
+          <a-tag color="blue">{{ summaryBadgeText }}</a-tag>
         </div>
         <div class="smart-table-setting-block">
           <TableOperator :refresh="handleRefresh" />
@@ -394,7 +414,8 @@ function handleDeleteDoc(id: number): void {
       <a-table
         row-key="id"
         :columns="columns"
-        :data-source="pagedList"
+        :data-source="docs"
+        :loading="loading"
         :pagination="pagination"
         :scroll="{ x: 1180 }"
         @change="handleTableChange"
@@ -449,7 +470,8 @@ function handleDeleteDoc(id: number): void {
               <a-button
                 type="link"
                 size="small"
-                :disabled="record.indexStatus === 'INDEXING'"
+                :loading="isDocReindexing(record.id)"
+                :disabled="record.indexStatus === 'INDEXING' || record.reviewStatus === 'ARCHIVED'"
                 @click="handleReindex(record)"
               >
                 {{ record.indexStatus === 'INDEXED' ? '重建索引' : '入库' }}
@@ -463,7 +485,14 @@ function handleDeleteDoc(id: number): void {
                 cancel-text="取消"
                 @confirm="handleDeleteDoc(record.id)"
               >
-                <a-button type="link" size="small" danger>删除</a-button>
+                <a-button
+                  type="link"
+                  size="small"
+                  danger
+                  :loading="isDocDeleting(record.id)"
+                >
+                  删除
+                </a-button>
               </a-popconfirm>
             </div>
           </template>
@@ -474,13 +503,13 @@ function handleDeleteDoc(id: number): void {
     <KnowledgeFormModal
       v-model:open="formModalOpen"
       :editing-doc="editingDoc"
-      @create="handleCreateDoc"
-      @update="handleUpdateDoc"
+      @success="handleFormSuccess"
     />
 
     <KnowledgeDetailDrawer
       v-model:open="detailDrawerOpen"
       :doc="viewingDoc"
+      :reindexing="viewingDocReindexing"
       @reindex="handleReindex"
       @edit="openEditModal"
     />

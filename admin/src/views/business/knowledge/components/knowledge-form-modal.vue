@@ -13,10 +13,9 @@ import {
   type KnowledgeCategory,
   type KnowledgeReviewStatus,
 } from '/@/constants/business/knowledge-const';
-import type {
-  CreateKnowledgeDocForm,
-  RagKnowledgeDoc,
-  UpdateKnowledgeDocForm,
+import {
+  knowledgeApi,
+  type RagKnowledgeDoc,
 } from '/@/api/business/knowledge-api';
 
 const props = withDefaults(
@@ -34,14 +33,13 @@ const props = withDefaults(
 const emit = defineEmits<{
   /** 同步弹窗显隐 */
   (event: 'update:open', value: boolean): void;
-  /** 新建提交 */
-  (event: 'create', payload: CreateKnowledgeDocForm): void;
-  /** 编辑提交 */
-  (event: 'update', id: number, payload: UpdateKnowledgeDocForm): void;
+  /** 新建或更新成功后回传最新文档与模式标记 */
+  (event: 'success', doc: RagKnowledgeDoc, isEditMode: boolean): void;
 }>();
 
 const formRef = ref<FormInstance | null>(null);
 const fileList = ref<UploadFile[]>([]);
+const selectedFile = shallowRef<File | null>(null);
 const submitting = shallowRef(false);
 
 /** 表单数据模型 */
@@ -68,6 +66,9 @@ const formState = reactive<{
 /** 当前是否为编辑模式 */
 const isEdit = computed(() => Boolean(props.editingDoc));
 
+/** 是否因已归档禁用自动入库 */
+const autoIndexDisabled = computed(() => formState.reviewStatus === 'ARCHIVED');
+
 /** 表单校验规则 */
 const rules: Record<string, Rule[]> = {
   title: [
@@ -75,7 +76,11 @@ const rules: Record<string, Rule[]> = {
     { max: 200, message: '标题长度不能超过 200 个字符', trigger: 'blur' },
   ],
   category: [{ required: true, message: '请选择医学分类', trigger: 'change' }],
-  version: [{ required: true, message: '请输入版本号，如 v1.0', trigger: 'blur' }],
+  source: [{ max: 128, message: '权威出处不能超过 128 个字符', trigger: 'blur' }],
+  version: [
+    { required: true, message: '请输入版本号，如 v1.0', trigger: 'blur' },
+    { max: 32, message: '版本号长度不能超过 32 个字符', trigger: 'blur' },
+  ],
   reviewStatus: [{ required: true, message: '请选择审校状态', trigger: 'change' }],
 };
 
@@ -94,6 +99,7 @@ function resetFormState(): void {
   formState.autoIndex = true;
   formState.fileName = '';
   formState.fileExt = '';
+  selectedFile.value = null;
   fileList.value = [];
   formRef.value?.clearValidate();
 }
@@ -112,6 +118,7 @@ watch(
       formState.reviewStatus = props.editingDoc.reviewStatus;
       formState.fileName = props.editingDoc.fileName;
       formState.fileExt = props.editingDoc.fileExt;
+      selectedFile.value = null;
       fileList.value = [];
       formRef.value?.clearValidate();
       return;
@@ -120,8 +127,18 @@ watch(
   }
 );
 
+watch(
+  () => formState.reviewStatus,
+  (status) => {
+    // 已归档文档不参与新召回，自动关闭自动入库选项
+    if (!isEdit.value && status === 'ARCHIVED') {
+      formState.autoIndex = false;
+    }
+  }
+);
+
 /**
- * 拦截本地文件选择：校验格式与体积后记录文件名并自动回填标题
+ * 拦截本地文件选择：校验格式与体积后保存原生 File 对象并自动回填标题
  */
 const handleBeforeUpload: UploadProps['beforeUpload'] = (file) => {
   const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
@@ -134,6 +151,7 @@ const handleBeforeUpload: UploadProps['beforeUpload'] = (file) => {
     return false;
   }
 
+  selectedFile.value = file;
   formState.fileName = file.name;
   formState.fileExt = ext;
   if (!formState.title.trim()) {
@@ -154,6 +172,7 @@ const handleBeforeUpload: UploadProps['beforeUpload'] = (file) => {
  * 移除已选文件
  */
 function handleRemoveFile(): void {
+  selectedFile.value = null;
   formState.fileName = '';
   formState.fileExt = '';
   fileList.value = [];
@@ -163,14 +182,17 @@ function handleRemoveFile(): void {
  * 关闭弹窗
  */
 function handleCancel(): void {
+  if (submitting.value) {
+    return;
+  }
   emit('update:open', false);
 }
 
 /**
- * 校验并提交表单
+ * 校验并提交表单至后端服务
  */
 async function handleSubmit(): Promise<void> {
-  if (!formRef.value) {
+  if (!formRef.value || submitting.value) {
     return;
   }
   try {
@@ -179,15 +201,16 @@ async function handleSubmit(): Promise<void> {
     return;
   }
 
-  if (!isEdit.value && !formState.fileName) {
+  if (!isEdit.value && !selectedFile.value) {
     message.warning('请先选择待上传的医学文档（PDF / TXT / MD）');
     return;
   }
 
   submitting.value = true;
   try {
+    let savedDoc: RagKnowledgeDoc;
     if (props.editingDoc) {
-      emit('update', props.editingDoc.id, {
+      savedDoc = await knowledgeApi.updateDoc(props.editingDoc.id, {
         title: formState.title.trim(),
         category: formState.category,
         source: formState.source.trim(),
@@ -195,18 +218,24 @@ async function handleSubmit(): Promise<void> {
         reviewStatus: formState.reviewStatus,
       });
     } else {
-      emit('create', {
+      const file = selectedFile.value;
+      if (!file) {
+        return;
+      }
+      savedDoc = await knowledgeApi.createDoc({
+        file,
         title: formState.title.trim(),
         category: formState.category,
         source: formState.source.trim(),
         version: formState.version.trim(),
         reviewStatus: formState.reviewStatus,
-        autoIndex: formState.autoIndex,
-        fileName: formState.fileName,
-        fileExt: formState.fileExt,
+        autoIndex: formState.autoIndex && !autoIndexDisabled.value,
       });
     }
+    emit('success', savedDoc, isEdit.value);
     emit('update:open', false);
+  } catch {
+    // 统一错误提示已由 axios 拦截器弹出，保持弹窗开启以便管理员修正重试
   } finally {
     submitting.value = false;
   }
@@ -219,6 +248,8 @@ async function handleSubmit(): Promise<void> {
     :title="isEdit ? '编辑知识库文档' : '上传医学知识文档'"
     width="560px"
     :confirm-loading="submitting"
+    :mask-closable="!submitting"
+    :closable="!submitting"
     :destroy-on-close="true"
     @ok="handleSubmit"
     @cancel="handleCancel"
@@ -280,7 +311,17 @@ async function handleSubmit(): Promise<void> {
       </a-row>
 
       <a-form-item v-if="!isEdit" label="上传后自动触发向量化入库">
-        <a-switch v-model:checked="formState.autoIndex" checked-children="是" un-checked-children="否" />
+        <a-space align="center">
+          <a-switch
+            v-model:checked="formState.autoIndex"
+            :disabled="autoIndexDisabled"
+            checked-children="是"
+            un-checked-children="否"
+          />
+          <span v-if="autoIndexDisabled" class="archive-tip">
+            已归档文档不参与新召回，暂不支持自动入库
+          </span>
+        </a-space>
       </a-form-item>
     </a-form>
   </a-modal>
@@ -289,5 +330,10 @@ async function handleSubmit(): Promise<void> {
 <style scoped lang="less">
 .knowledge-modal-form {
   padding-top: 8px;
+}
+
+.archive-tip {
+  font-size: 12px;
+  color: #86909c;
 }
 </style>
