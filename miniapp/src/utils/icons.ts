@@ -387,7 +387,7 @@ export const ICON_LEDGER_IN_GREEN = toSvgDataUri(
   `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M8 3.5v9M3.5 8h9" stroke="#0D9458" stroke-width="1.7" stroke-linecap="round"/></svg>`,
 )
 
-/** 我的积分：积分消耗沉稳深灰减号图标 */
-export const ICON_LEDGER_OUT_SLATE = toSvgDataUri(
-  `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3.5 8h9" stroke="#475569" stroke-width="1.7" stroke-linecap="round"/></svg>`,
+/** 我的积分：积分消耗红色减号图标 */
+export const ICON_LEDGER_OUT_RED = toSvgDataUri(
+  `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3.5 8h9" stroke="#E53935" stroke-width="1.7" stroke-linecap="round"/></svg>`,
 )

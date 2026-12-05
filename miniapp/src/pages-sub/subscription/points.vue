@@ -14,7 +14,7 @@ import {
   ICON_BOLT_BLUE_SM,
   ICON_INFO_GRAY_SM,
   ICON_LEDGER_IN_GREEN,
-  ICON_LEDGER_OUT_SLATE,
+  ICON_LEDGER_OUT_RED,
 } from '@/utils/icons'
 
 definePage({
@@ -255,7 +255,7 @@ function goSubscription(): void {
             >
               <image
                 class="ledger-item-badge-icon"
-                :src="item.pointsDelta >= 0 ? ICON_LEDGER_IN_GREEN : ICON_LEDGER_OUT_SLATE"
+                :src="item.pointsDelta >= 0 ? ICON_LEDGER_IN_GREEN : ICON_LEDGER_OUT_RED"
                 mode="aspectFit"
               />
             </view>
@@ -356,19 +356,19 @@ function goSubscription(): void {
 }
 
 .points-label {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   color: #64748b;
 }
 
 .points-member-tag {
-  padding: 2px 8px;
+  padding: 2px 9px;
   border-radius: 999px;
   background-color: #f2f4f7;
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 500;
   color: #64748b;
-  line-height: 16px;
+  line-height: 18px;
 
   &.is-vip {
     background-color: #eef4ff;
@@ -390,9 +390,9 @@ function goSubscription(): void {
   margin-top: 2px;
   padding: 7px 14px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 600;
-  line-height: 16px;
+  line-height: 18px;
   flex-shrink: 0;
 
   &.is-soft {
@@ -421,13 +421,13 @@ function goSubscription(): void {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
 }
 
 .points-stat-num {
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 600;
-  line-height: 22px;
+  line-height: 24px;
   font-variant-numeric: tabular-nums;
 
   &.is-gain {
@@ -435,7 +435,7 @@ function goSubscription(): void {
   }
 
   &.is-spend {
-    color: #334155;
+    color: #e53935;
   }
 
   &.is-grant {
@@ -444,20 +444,20 @@ function goSubscription(): void {
 }
 
 .points-stat-label {
-  font-size: 11.5px;
+  font-size: 13px;
   color: #64748b;
 }
 
 .points-stat-divider {
   width: 1px;
-  height: 24px;
+  height: 26px;
   background-color: #e5e9f0;
 }
 
 /* 规则说明细框条 */
 .points-rule-tip {
   margin-top: 12px;
-  padding: 11px 14px;
+  padding: 12px 14px;
   border-radius: 12px;
   background-color: #ffffff;
   border: 1px solid #eaedf2;
@@ -467,16 +467,16 @@ function goSubscription(): void {
 }
 
 .points-rule-icon {
-  width: 14px;
-  height: 14px;
-  margin-top: 2px;
+  width: 15px;
+  height: 15px;
+  margin-top: 3px;
   flex-shrink: 0;
 }
 
 .points-rule-text {
   flex: 1;
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 13.5px;
+  line-height: 20px;
   color: #64748b;
 }
 
@@ -500,11 +500,11 @@ function goSubscription(): void {
 
 .ledger-tab {
   flex: 1;
-  height: 32px;
+  height: 36px;
   border-radius: 8px;
   background-color: transparent;
   color: #64748b;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   display: flex;
   align-items: center;
@@ -528,16 +528,16 @@ function goSubscription(): void {
 }
 
 .ledger-empty-title {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   color: #0f172a;
 }
 
 .ledger-empty-desc {
   margin-top: 6px;
-  font-size: 13px;
+  font-size: 14px;
   color: #64748b;
-  line-height: 19px;
+  line-height: 21px;
 }
 
 .ledger-empty-cta {
@@ -546,7 +546,7 @@ function goSubscription(): void {
   border-radius: 999px;
   background-color: #165dff;
   color: #ffffff;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
 }
 
@@ -572,7 +572,7 @@ function goSubscription(): void {
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  margin-top: 1px;
+  margin-top: 2px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -583,7 +583,7 @@ function goSubscription(): void {
   }
 
   &.is-minus {
-    background-color: #f2f4f7;
+    background-color: #fef2f2;
   }
 }
 
@@ -598,22 +598,22 @@ function goSubscription(): void {
 }
 
 .ledger-item-type {
-  font-size: 14.5px;
+  font-size: 15.5px;
   font-weight: 600;
   color: #0f172a;
-  line-height: 20px;
+  line-height: 22px;
 }
 
 .ledger-item-remark {
-  margin-top: 3px;
-  font-size: 12.5px;
+  margin-top: 4px;
+  font-size: 13.5px;
   color: #64748b;
-  line-height: 18px;
+  line-height: 19px;
 }
 
 .ledger-item-time {
   margin-top: 4px;
-  font-size: 11.5px;
+  font-size: 13px;
   color: #94a3b8;
   font-variant-numeric: tabular-nums;
 }
@@ -624,13 +624,13 @@ function goSubscription(): void {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 3px;
+  gap: 4px;
 }
 
 .ledger-item-delta {
-  font-size: 16.5px;
+  font-size: 18px;
   font-weight: 700;
-  line-height: 22px;
+  line-height: 24px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -639,11 +639,11 @@ function goSubscription(): void {
 }
 
 .ledger-item-delta.minus {
-  color: #1e293b;
+  color: #e53935;
 }
 
 .ledger-item-balance {
-  font-size: 11.5px;
+  font-size: 13px;
   color: #94a3b8;
   font-variant-numeric: tabular-nums;
 }
@@ -656,16 +656,16 @@ function goSubscription(): void {
 
 .ledger-more-btn {
   display: inline-flex;
-  padding: 6px 16px;
+  padding: 7px 18px;
   border-radius: 999px;
   background-color: #eef4ff;
   color: #165dff;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
 }
 
 .ledger-end-text {
-  font-size: 12px;
+  font-size: 13.5px;
   color: #94a3b8;
 }
 </style>
