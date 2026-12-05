@@ -1,4 +1,9 @@
 <script setup lang="ts">
+/**
+ * 问诊侧边抽屉组件：
+ * 左侧首 Tab 展示实时健康数据（马卡龙柔和配色指标卡 + 专家咨询/在线医院入口 + 今日用药与预警入口），
+ * 右侧 Tab 展示历史问诊对话记录
+ */
 import { ref, watch } from 'vue'
 import { deleteConsultSession, getConsultSessions } from '@/api/consult'
 import { getRealtimeHealth } from '@/api/health'
@@ -6,10 +11,12 @@ import { getMedicationList } from '@/api/medication'
 import PageState from '@/components/PageState.vue'
 import type { ConsultSessionVO } from '@/types/consult'
 import { getSessionTypeLabel } from '@/types/consult'
-import type { RealtimeHealthVO } from '@/types/health'
+import type { HealthMetricType, RealtimeHealthVO } from '@/types/health'
 import type { TodayMedicationVO } from '@/types/medication'
 import {
   ICON_ARROW_RIGHT_BLUE,
+  ICON_EXPERT_WHITE,
+  ICON_HOSPITAL_WHITE,
   ICON_NEW_CHAT,
   ICON_PILL_BLUE,
   ICON_REFRESH_GRAY,
@@ -30,7 +37,7 @@ const emit = defineEmits<{
   (e: 'deletedSession', sessionId: number): void
 }>()
 
-const activeTab = ref<'history' | 'realtime'>('history')
+const activeTab = ref<'realtime' | 'history'>('realtime')
 const loading = ref<boolean>(false)
 const loadError = ref<boolean>(false)
 const sessions = ref<ConsultSessionVO[]>([])
@@ -44,13 +51,23 @@ watch(
   () => props.visible,
   (val) => {
     if (!val) return
-    if (activeTab.value === 'history') {
-      void fetchSessions()
-    } else {
+    if (activeTab.value === 'realtime') {
       void fetchRealtime()
+    } else {
+      void fetchSessions()
     }
   },
 )
+
+/**
+ * 映射四项健康指标对应的马卡龙柔和纯色样式类
+ */
+function getMetricThemeClass(metricType: HealthMetricType): string {
+  if (metricType === 'BLOOD_PRESSURE') return 'is-macaron-blue'
+  if (metricType === 'HEART_RATE') return 'is-macaron-pink'
+  if (metricType === 'BLOOD_GLUCOSE') return 'is-macaron-amber'
+  return 'is-macaron-mint'
+}
 
 async function fetchSessions(): Promise<void> {
   loading.value = true
@@ -82,12 +99,12 @@ async function fetchRealtime(): Promise<void> {
   }
 }
 
-function handleSwitchTab(tab: 'history' | 'realtime'): void {
+function handleSwitchTab(tab: 'realtime' | 'history'): void {
   activeTab.value = tab
-  if (tab === 'history') {
-    void fetchSessions()
-  } else {
+  if (tab === 'realtime') {
     void fetchRealtime()
+  } else {
+    void fetchSessions()
   }
 }
 
@@ -131,26 +148,138 @@ function goSubPage(url: string): void {
     <view class="side-drawer" @click.stop>
       <view class="drawer-status-bar" />
 
-      <!-- 顶部 Tab 切换（对应原型 17/18） -->
+      <!-- 顶部 Tab 切换（左：实时数据 / 右：历史记录） -->
       <view class="drawer-tabs">
-        <button
-          class="btn-reset drawer-tab"
-          :class="{ active: activeTab === 'history' }"
-          @click="handleSwitchTab('history')"
-        >
-          历史记录
-        </button>
-        <button
-          class="btn-reset drawer-tab"
+        <view
+          class="drawer-tab"
           :class="{ active: activeTab === 'realtime' }"
           @click="handleSwitchTab('realtime')"
         >
-          实时数据
-        </button>
+          <text class="drawer-tab-text">实时数据</text>
+          <view v-if="activeTab === 'realtime'" class="drawer-tab-bar" />
+        </view>
+        <view
+          class="drawer-tab"
+          :class="{ active: activeTab === 'history' }"
+          @click="handleSwitchTab('history')"
+        >
+          <text class="drawer-tab-text">历史记录</text>
+          <view v-if="activeTab === 'history'" class="drawer-tab-bar" />
+        </view>
       </view>
 
+      <!-- 实时数据面板（接入真实 /api/app/health/realtime） -->
+      <scroll-view v-if="activeTab === 'realtime'" scroll-y class="drawer-scroll">
+        <view class="realtime-inner">
+          <view class="realtime-head-row">
+            <text class="realtime-sec-title">健康数据</text>
+            <button class="btn-reset refresh-icon-btn" aria-label="刷新" @click="fetchRealtime">
+              <image class="refresh-icon-img" :src="ICON_REFRESH_GRAY" mode="aspectFit" />
+            </button>
+          </view>
+          <view class="realtime-sync-time">
+            {{ realtimeData?.lastSyncAt ? `最近同步：${realtimeData.lastSyncAt}` : '暂无实测同步数据' }}
+          </view>
+
+          <PageState v-if="realtimeLoading" status="loading" message="正在获取健康数据..." />
+          <PageState
+            v-else-if="realtimeError"
+            status="error"
+            message="读取健康数据失败"
+            @retry="fetchRealtime"
+          />
+
+          <template v-else-if="realtimeData">
+            <!-- 四宫格马卡龙纯色实时健康数据卡 -->
+            <view class="drawer-metrics-grid">
+              <view
+                v-for="metric in realtimeData.metrics"
+                :key="metric.metricType"
+                class="drawer-metric-card"
+                :class="getMetricThemeClass(metric.metricType)"
+              >
+                <view class="drawer-metric-label-row">
+                  <view class="drawer-metric-dot" />
+                  <text class="drawer-metric-label">{{ metric.metricLabel }}</text>
+                </view>
+                <view class="drawer-metric-val">{{ metric.displayValue }}</view>
+                <view class="drawer-metric-unit">{{ metric.unit }}</view>
+                <view class="drawer-metric-meta">
+                  {{ metric.hasData ? `${metric.sourceLabel} · ${metric.trendLabel}` : '暂无实测数据' }}
+                </view>
+              </view>
+            </view>
+
+            <!-- 专家咨询与在线医院快捷服务入口 -->
+            <view class="drawer-service-grid">
+              <view
+                class="drawer-service-card is-expert"
+                @click="goSubPage('/pages-sub/experts/index')"
+              >
+                <view class="drawer-service-icon-wrap is-expert">
+                  <image class="drawer-service-icon" :src="ICON_EXPERT_WHITE" mode="aspectFit" />
+                </view>
+                <view class="drawer-service-text">
+                  <view class="drawer-service-title">专家咨询</view>
+                  <view class="drawer-service-sub">专业医生答疑</view>
+                </view>
+              </view>
+
+              <view
+                class="drawer-service-card is-hospital"
+                @click="goSubPage('/pages-sub/hospitals/index')"
+              >
+                <view class="drawer-service-icon-wrap is-hospital">
+                  <image class="drawer-service-icon" :src="ICON_HOSPITAL_WHITE" mode="aspectFit" />
+                </view>
+                <view class="drawer-service-text">
+                  <view class="drawer-service-title">在线医院</view>
+                  <view class="drawer-service-sub">附近医疗机构</view>
+                </view>
+              </view>
+            </view>
+
+            <view class="drawer-med-card" @click="goSubPage('/pages-sub/medication/index')">
+              <view class="drawer-med-head">
+                <view class="drawer-med-title-row">
+                  <image class="drawer-med-icon" :src="ICON_PILL_BLUE" mode="aspectFit" />
+                  <text class="drawer-med-title">今日用药</text>
+                </view>
+                <text class="drawer-med-manage">管理</text>
+              </view>
+              <view v-if="todayMedications.length === 0" class="drawer-med-empty">
+                今日暂无待服药物，点击添加或查看计划
+              </view>
+              <view v-else class="drawer-med-list">
+                <view
+                  v-for="med in todayMedications.slice(0, 3)"
+                  :key="med.planId"
+                  class="drawer-med-item"
+                >
+                  <text class="drawer-med-name">{{ med.drugName }} · {{ med.dosage }}</text>
+                  <text class="drawer-med-time">{{ med.remindTimes.join('/') }}</text>
+                </view>
+              </view>
+            </view>
+
+            <view class="drawer-entry-list">
+              <view class="drawer-entry-card" @click="goSubPage('/pages-sub/warning/realtime')">
+                <text class="drawer-entry-text">查看趋势图表与记录测量值</text>
+                <image class="drawer-entry-arrow" :src="ICON_ARROW_RIGHT_BLUE" mode="aspectFit" />
+              </view>
+              <view class="drawer-entry-card" @click="goSubPage('/pages-sub/warning/index')">
+                <text class="drawer-entry-text">
+                  健康预警记录{{ realtimeData.unreadWarningCount > 0 ? `（${realtimeData.unreadWarningCount} 条未读）` : '' }}
+                </text>
+                <image class="drawer-entry-arrow" :src="ICON_ARROW_RIGHT_BLUE" mode="aspectFit" />
+              </view>
+            </view>
+          </template>
+        </view>
+      </scroll-view>
+
       <!-- 历史记录面板 -->
-      <scroll-view v-if="activeTab === 'history'" scroll-y class="drawer-scroll">
+      <scroll-view v-else scroll-y class="drawer-scroll">
         <view class="history-inner">
           <button class="btn-reset new-chat-btn" @click="handleNewChat">
             <image class="new-chat-icon" :src="ICON_NEW_CHAT" mode="aspectFit" />
@@ -206,82 +335,6 @@ function goSubPage(url: string): void {
           </view>
         </view>
       </scroll-view>
-
-      <!-- 实时数据面板（接入真实 /api/app/health/realtime） -->
-      <scroll-view v-else scroll-y class="drawer-scroll">
-        <view class="realtime-inner">
-          <view class="realtime-head-row">
-            <text class="realtime-sec-title">健康数据</text>
-            <button class="btn-reset refresh-icon-btn" aria-label="刷新" @click="fetchRealtime">
-              <image class="refresh-icon-img" :src="ICON_REFRESH_GRAY" mode="aspectFit" />
-            </button>
-          </view>
-          <view class="realtime-sync-time">
-            {{ realtimeData?.lastSyncAt ? `最近同步：${realtimeData.lastSyncAt}` : '暂无实测同步数据' }}
-          </view>
-
-          <PageState v-if="realtimeLoading" status="loading" message="正在获取健康数据..." />
-          <PageState
-            v-else-if="realtimeError"
-            status="error"
-            message="读取健康数据失败"
-            @retry="fetchRealtime"
-          />
-
-          <template v-else-if="realtimeData">
-            <view class="drawer-metrics-grid">
-              <view
-                v-for="metric in realtimeData.metrics"
-                :key="metric.metricType"
-                class="drawer-metric-card"
-              >
-                <view class="drawer-metric-label">{{ metric.metricLabel }}</view>
-                <view class="drawer-metric-val">{{ metric.displayValue }}</view>
-                <view class="drawer-metric-unit">{{ metric.unit }}</view>
-                <view class="drawer-metric-meta">
-                  {{ metric.hasData ? `${metric.sourceLabel} · ${metric.trendLabel}` : '暂无实测数据' }}
-                </view>
-              </view>
-            </view>
-
-            <view class="drawer-med-card" @click="goSubPage('/pages-sub/medication/index')">
-              <view class="drawer-med-head">
-                <view class="drawer-med-title-row">
-                  <image class="drawer-med-icon" :src="ICON_PILL_BLUE" mode="aspectFit" />
-                  <text class="drawer-med-title">今日用药</text>
-                </view>
-                <text class="drawer-med-manage">管理</text>
-              </view>
-              <view v-if="todayMedications.length === 0" class="drawer-med-empty">
-                今日暂无待服药物，点击添加或查看计划
-              </view>
-              <view v-else class="drawer-med-list">
-                <view
-                  v-for="med in todayMedications.slice(0, 3)"
-                  :key="med.planId"
-                  class="drawer-med-item"
-                >
-                  <text class="drawer-med-name">{{ med.drugName }} · {{ med.dosage }}</text>
-                  <text class="drawer-med-time">{{ med.remindTimes.join('/') }}</text>
-                </view>
-              </view>
-            </view>
-
-            <view class="drawer-entry-list">
-              <view class="drawer-entry-card" @click="goSubPage('/pages-sub/warning/realtime')">
-                <text class="drawer-entry-text">查看趋势图表与记录测量值</text>
-                <image class="drawer-entry-arrow" :src="ICON_ARROW_RIGHT_BLUE" mode="aspectFit" />
-              </view>
-              <view class="drawer-entry-card" @click="goSubPage('/pages-sub/warning/index')">
-                <text class="drawer-entry-text">
-                  健康预警记录{{ realtimeData.unreadWarningCount > 0 ? `（${realtimeData.unreadWarningCount} 条未读）` : '' }}
-                </text>
-                <image class="drawer-entry-arrow" :src="ICON_ARROW_RIGHT_BLUE" mode="aspectFit" />
-              </view>
-            </view>
-          </template>
-        </view>
-      </scroll-view>
     </view>
   </view>
 </template>
@@ -299,7 +352,7 @@ function goSubPage(url: string): void {
   width: 78%;
   max-width: 310px;
   height: 100%;
-  background-color: #F7F8FA;
+  background-color: #f7f8fa;
   display: flex;
   flex-direction: column;
   box-shadow: 4px 0 24px rgba(0, 0, 0, 0.14);
@@ -308,45 +361,49 @@ function goSubPage(url: string): void {
 .drawer-status-bar {
   flex: none;
   height: var(--status-bar-height, 20px);
-  background-color: #FFFFFF;
+  background-color: #ffffff;
 }
 
 .drawer-tabs {
   flex: none;
-  background-color: #FFFFFF;
+  background-color: #ffffff;
   height: 46px;
   padding: 0 20px;
   display: flex;
   align-items: center;
   justify-content: space-around;
-  border-bottom: 1px solid #F2F3F5;
+  border-bottom: 1px solid #f2f3f5;
 }
 
 .drawer-tab {
   position: relative;
   height: 46px;
-  font-size: 16px;
-  color: var(--text-1);
-  padding: 0 8px;
+  padding: 0 10px;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  cursor: pointer;
 }
 
-.drawer-tab.active {
-  color: #165DFF;
-  font-weight: 500;
+.drawer-tab-text {
+  font-size: 16px;
+  color: var(--text-1);
 }
 
-.drawer-tab.active::after {
-  content: '';
+.drawer-tab.active .drawer-tab-text {
+  color: #165dff;
+  font-weight: 600;
+}
+
+.drawer-tab-bar {
   position: absolute;
   bottom: 0;
   left: 50%;
   transform: translateX(-50%);
-  width: 24px;
+  width: 26px;
   height: 2.5px;
   border-radius: 2px;
-  background-color: #165DFF;
+  background-color: #165dff;
 }
 
 .drawer-scroll {
@@ -363,8 +420,8 @@ function goSubPage(url: string): void {
   width: 100%;
   height: 42px;
   border-radius: 10px;
-  background-color: #E8F1FF;
-  color: #165DFF;
+  background-color: #e8f1ff;
+  color: #165dff;
   font-size: 14px;
   font-weight: 500;
   display: flex;
@@ -389,12 +446,12 @@ function goSubPage(url: string): void {
 .history-heading {
   font-size: 14px;
   font-weight: 500;
-  color: #4E5969;
+  color: #4e5969;
 }
 
 .manage-history-btn {
   font-size: 12.5px;
-  color: #165DFF;
+  color: #165dff;
 }
 
 .session-list {
@@ -404,7 +461,7 @@ function goSubPage(url: string): void {
 }
 
 .session-card {
-  background-color: #FFFFFF;
+  background-color: #ffffff;
   border-radius: 10px;
   padding: 12px;
   border: 1px solid transparent;
@@ -415,8 +472,8 @@ function goSubPage(url: string): void {
 }
 
 .session-card.active {
-  border-color: #165DFF;
-  background-color: #F2F7FF;
+  border-color: #165dff;
+  background-color: #f2f7ff;
 }
 
 .session-top {
@@ -430,13 +487,13 @@ function goSubPage(url: string): void {
   font-size: 11px;
   padding: 2px 6px;
   border-radius: 4px;
-  background-color: #E8F1FF;
-  color: #165DFF;
+  background-color: #e8f1ff;
+  color: #165dff;
 }
 
 .session-time {
   font-size: 11px;
-  color: #86909C;
+  color: #86909c;
 }
 
 .session-title {
@@ -459,7 +516,7 @@ function goSubPage(url: string): void {
   flex: 1;
   min-width: 0;
   font-size: 12px;
-  color: #86909C;
+  color: #86909c;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -487,7 +544,7 @@ function goSubPage(url: string): void {
 
 .realtime-sec-title {
   font-size: 15px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--text-1);
 }
 
@@ -504,50 +561,256 @@ function goSubPage(url: string): void {
 
 .realtime-sync-time {
   font-size: 12px;
-  color: #86909C;
+  color: #86909c;
   margin-bottom: 12px;
 }
 
+/* 四宫格马卡龙健康指标卡 */
 .drawer-metrics-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 
 .drawer-metric-card {
-  background-color: #FFFFFF;
-  border-radius: 10px;
+  background-color: #ffffff;
+  border: 1px solid #eaedf2;
+  border-radius: 12px;
   padding: 12px;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.02);
+
+  &.is-macaron-blue {
+    background-color: #eaf4ff;
+    border-color: #d4e8ff;
+
+    .drawer-metric-dot {
+      background-color: #4b8eff;
+    }
+
+    .drawer-metric-label {
+      color: #2b6cb0;
+    }
+
+    .drawer-metric-val {
+      color: #17325c;
+    }
+
+    .drawer-metric-unit {
+      color: #5c7fa8;
+    }
+
+    .drawer-metric-meta {
+      color: #4a6b91;
+    }
+  }
+
+  &.is-macaron-pink {
+    background-color: #fff0f3;
+    border-color: #ffd9e2;
+
+    .drawer-metric-dot {
+      background-color: #ff7a99;
+    }
+
+    .drawer-metric-label {
+      color: #c24168;
+    }
+
+    .drawer-metric-val {
+      color: #5b1f33;
+    }
+
+    .drawer-metric-unit {
+      color: #a66378;
+    }
+
+    .drawer-metric-meta {
+      color: #8c4e62;
+    }
+  }
+
+  &.is-macaron-amber {
+    background-color: #fff7e6;
+    border-color: #fde5b8;
+
+    .drawer-metric-dot {
+      background-color: #f5a623;
+    }
+
+    .drawer-metric-label {
+      color: #b4690e;
+    }
+
+    .drawer-metric-val {
+      color: #543209;
+    }
+
+    .drawer-metric-unit {
+      color: #9a6e3a;
+    }
+
+    .drawer-metric-meta {
+      color: #825b2d;
+    }
+  }
+
+  &.is-macaron-mint {
+    background-color: #eafbf3;
+    border-color: #c7f0dc;
+
+    .drawer-metric-dot {
+      background-color: #36c485;
+    }
+
+    .drawer-metric-label {
+      color: #1d7a57;
+    }
+
+    .drawer-metric-val {
+      color: #124532;
+    }
+
+    .drawer-metric-unit {
+      color: #4e8a71;
+    }
+
+    .drawer-metric-meta {
+      color: #3f755f;
+    }
+  }
+}
+
+.drawer-metric-label-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.drawer-metric-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: #94a3b8;
+  flex-shrink: 0;
 }
 
 .drawer-metric-label {
   font-size: 13px;
-  color: #4E5969;
-  margin-bottom: 6px;
+  font-weight: 500;
+  color: #4e5969;
 }
 
 .drawer-metric-val {
-  font-size: 20px;
-  font-weight: 600;
+  font-size: 21px;
+  font-weight: 700;
   color: var(--text-1);
   line-height: 1.2;
+  font-variant-numeric: tabular-nums;
 }
 
 .drawer-metric-unit {
-  font-size: 11px;
-  color: #86909C;
+  font-size: 11.5px;
+  color: #86909c;
   margin-bottom: 6px;
 }
 
 .drawer-metric-meta {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #4e5969;
+}
+
+/* 专家咨询 & 在线医院马卡龙快捷入口 */
+.drawer-service-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.drawer-service-card {
+  border-radius: 12px;
+  padding: 11px 10px;
+  border: 1px solid transparent;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+
+  &:active {
+    opacity: 0.88;
+  }
+
+  &.is-expert {
+    background-color: #f3eeff;
+    border-color: #e2d6ff;
+
+    .drawer-service-title {
+      color: #37236b;
+    }
+
+    .drawer-service-sub {
+      color: #6d5b9e;
+    }
+  }
+
+  &.is-hospital {
+    background-color: #e9f8fa;
+    border-color: #c8edf2;
+
+    .drawer-service-title {
+      color: #134b57;
+    }
+
+    .drawer-service-sub {
+      color: #497d8a;
+    }
+  }
+}
+
+.drawer-service-icon-wrap {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+
+  &.is-expert {
+    background-color: #7b61ff;
+  }
+
+  &.is-hospital {
+    background-color: #17a2b8;
+  }
+}
+
+.drawer-service-icon {
+  width: 17px;
+  height: 17px;
+}
+
+.drawer-service-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.drawer-service-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.drawer-service-sub {
+  margin-top: 2px;
   font-size: 11px;
-  color: #4E5969;
+  line-height: 1.2;
 }
 
 .drawer-med-card {
-  background-color: #FFFFFF;
+  background-color: #ffffff;
   border-radius: 10px;
   padding: 12px 14px;
   margin-bottom: 10px;
@@ -574,17 +837,17 @@ function goSubPage(url: string): void {
 .drawer-med-title {
   font-size: 13.5px;
   font-weight: 600;
-  color: #1D2129;
+  color: #1d2129;
 }
 
 .drawer-med-manage {
   font-size: 12px;
-  color: #165DFF;
+  color: #165dff;
 }
 
 .drawer-med-empty {
   font-size: 12px;
-  color: #86909C;
+  color: #86909c;
 }
 
 .drawer-med-list {
@@ -602,7 +865,7 @@ function goSubPage(url: string): void {
 }
 
 .drawer-med-name {
-  color: #1D2129;
+  color: #1d2129;
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -611,7 +874,7 @@ function goSubPage(url: string): void {
 }
 
 .drawer-med-time {
-  color: #165DFF;
+  color: #165dff;
   font-weight: 500;
   flex: none;
 }
@@ -623,7 +886,7 @@ function goSubPage(url: string): void {
 }
 
 .drawer-entry-card {
-  background-color: #FFFFFF;
+  background-color: #ffffff;
   border-radius: 10px;
   padding: 12px 14px;
   display: flex;
@@ -633,7 +896,7 @@ function goSubPage(url: string): void {
 
 .drawer-entry-text {
   font-size: 13.5px;
-  color: #165DFF;
+  color: #165dff;
   font-weight: 500;
 }
 
