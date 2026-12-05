@@ -74,7 +74,7 @@ const viewingDoc = ref<RagKnowledgeDoc | null>(null);
 
 /** 表格列定义 */
 const columns: TableColumnsType<RagKnowledgeDoc> = [
-  { title: '文档标题 / 文件', dataIndex: 'title', key: 'title', width: 280, ellipsis: true },
+  { title: '文档标题', dataIndex: 'title', key: 'title', width: 280, ellipsis: true },
   { title: '分类与版本', dataIndex: 'category', key: 'category', width: 150 },
   { title: '权威出处', dataIndex: 'source', key: 'source', width: 200, ellipsis: true },
   { title: '切片数', dataIndex: 'chunkCount', key: 'chunkCount', width: 90, align: 'right' },
@@ -374,6 +374,22 @@ function getReviewMeta(status: KnowledgeReviewStatus) {
   return KNOWLEDGE_REVIEW_STATUS_META[status];
 }
 
+/**
+ * 判断原始文件名（去掉扩展名）是否与文档标题不同，避免列表显示两行重复文本
+ *
+ * @param doc 知识库文档记录
+ * @returns true 表示存在不同于标题的文件名需要附带显示
+ */
+function hasDistinctFileName(doc: RagKnowledgeDoc): boolean {
+  const rawName = (doc.fileName ?? '').trim();
+  if (!rawName) {
+    return false;
+  }
+  const baseFileName = rawName.replace(/\.[^.]+$/, '').trim().toLowerCase();
+  const normalizedTitle = (doc.title ?? '').trim().toLowerCase();
+  return baseFileName !== normalizedTitle;
+}
+
 function isDocReindexing(id: number): boolean {
   return reindexingIds.value.has(id);
 }
@@ -540,10 +556,14 @@ async function handleDeleteDoc(id: number): Promise<void> {
       >
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'title'">
-            <a class="doc-title-link" @click="openDetailDrawer(record)">{{ record.title }}</a>
-            <div class="medical-cell-sub">
+            <div class="doc-title-row">
               <a-tag class="ext-badge">{{ record.fileExt.toUpperCase() }}</a-tag>
-              <span>{{ record.fileName }}</span>
+              <a-tooltip :title="record.fileName">
+                <a class="doc-title-link" @click="openDetailDrawer(record)">{{ record.title }}</a>
+              </a-tooltip>
+            </div>
+            <div v-if="hasDistinctFileName(record)" class="medical-cell-sub doc-file-sub">
+              {{ record.fileName }}
             </div>
           </template>
 
@@ -644,7 +664,17 @@ async function handleDeleteDoc(id: number): Promise<void> {
 </template>
 
 <style scoped lang="less">
+.doc-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .doc-title-link {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 600;
   color: #1d2129;
 
@@ -653,8 +683,15 @@ async function handleDeleteDoc(id: number): Promise<void> {
   }
 }
 
+.doc-file-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .ext-badge {
-  margin-inline-end: 6px;
+  flex-shrink: 0;
+  margin-inline-end: 0;
   font-size: 11px;
   line-height: 16px;
   padding: 0 5px;
