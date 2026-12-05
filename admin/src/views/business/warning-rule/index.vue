@@ -128,7 +128,7 @@ const drawerOpen = shallowRef(false);
 const editingRule = ref<HealthWarningRule | null>(null);
 
 const columns: TableColumnsType<HealthWarningRule> = [
-  { title: '规则名称 / 编码', dataIndex: 'titleTemplate', key: 'titleTemplate', width: 220 },
+  { title: '规则名称', dataIndex: 'titleTemplate', key: 'titleTemplate', width: 200 },
   { title: '监测指标', dataIndex: 'metricType', key: 'metricType', width: 115 },
   { title: '风险级别', dataIndex: 'riskLevel', key: 'riskLevel', width: 120 },
   { title: '触发条件', key: 'condition', width: 260 },
@@ -186,7 +186,7 @@ function openEditDrawer(rule: HealthWarningRule): void {
  */
 function openAdvicePreview(rule: HealthWarningRule): void {
   Modal.info({
-    title: `${rule.titleTemplate}（${rule.ruleCode}）`,
+    title: rule.titleTemplate,
     content: rule.adviceTemplate,
     okText: '关闭',
     width: 500,
@@ -207,7 +207,7 @@ function getRiskMeta(riskLevel: WarningRiskLevel) {
 function handleToggleStatus(rule: HealthWarningRule, checked: unknown): void {
   rule.status = checked ? 'ENABLED' : 'DISABLED';
   rule.updatedAt = dayjs().format('YYYY-MM-DD HH:mm:ss');
-  message.success(`规则「${rule.ruleCode}」已${rule.status === 'ENABLED' ? '启用' : '停用'}`);
+  message.success(`规则「${rule.titleTemplate}」已${rule.status === 'ENABLED' ? '启用' : '停用'}`);
 }
 
 /**
@@ -264,7 +264,7 @@ function handleSaveRule(payload: SaveWarningRuleForm, editingId: number | null):
         <a-form-item label="关键词">
           <a-input
             v-model:value="queryForm.keyword"
-            placeholder="规则编码 / 标题"
+            placeholder="规则名称 / 提示文案"
             allow-clear
             style="width: 190px"
             @press-enter="handleSearch"
@@ -336,7 +336,6 @@ function handleSaveRule(payload: SaveWarningRuleForm, editingId: number | null):
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'titleTemplate'">
             <div class="medical-cell-title">{{ record.titleTemplate }}</div>
-            <div class="medical-cell-sub code-font">{{ record.ruleCode }}</div>
           </template>
 
           <template v-else-if="column.key === 'metricType'">
@@ -380,9 +379,3 @@ function handleSaveRule(payload: SaveWarningRuleForm, editingId: number | null):
     <WarningRuleDrawer v-model:open="drawerOpen" :editing-rule="editingRule" @save="handleSaveRule" />
   </div>
 </template>
-
-<style scoped lang="less">
-.code-font {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-}
-</style>
