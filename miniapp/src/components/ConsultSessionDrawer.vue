@@ -210,35 +210,6 @@ function goSubPage(url: string): void {
               </view>
             </view>
 
-            <!-- 专家咨询与在线医院快捷服务入口 -->
-            <view class="drawer-service-grid">
-              <view
-                class="drawer-service-card is-expert"
-                @click="goSubPage('/pages-sub/experts/index')"
-              >
-                <view class="drawer-service-icon-wrap is-expert">
-                  <image class="drawer-service-icon" :src="ICON_EXPERT_WHITE" mode="aspectFit" />
-                </view>
-                <view class="drawer-service-text">
-                  <view class="drawer-service-title">专家咨询</view>
-                  <view class="drawer-service-sub">专业医生答疑</view>
-                </view>
-              </view>
-
-              <view
-                class="drawer-service-card is-hospital"
-                @click="goSubPage('/pages-sub/hospitals/index')"
-              >
-                <view class="drawer-service-icon-wrap is-hospital">
-                  <image class="drawer-service-icon" :src="ICON_HOSPITAL_WHITE" mode="aspectFit" />
-                </view>
-                <view class="drawer-service-text">
-                  <view class="drawer-service-title">在线医院</view>
-                  <view class="drawer-service-sub">附近医疗机构</view>
-                </view>
-              </view>
-            </view>
-
             <view class="drawer-med-card" @click="goSubPage('/pages-sub/medication/index')">
               <view class="drawer-med-head">
                 <view class="drawer-med-title-row">
@@ -335,6 +306,30 @@ function goSubPage(url: string): void {
           </view>
         </view>
       </scroll-view>
+
+      <!-- 实时数据面板固定底部服务入口（附近医院 / 专家咨询） -->
+      <view v-if="activeTab === 'realtime'" class="drawer-bottom-services">
+        <view class="service-entry-grid">
+          <button
+            class="btn-reset service-entry-card"
+            @click="goSubPage('/pages-sub/hospitals/index')"
+          >
+            <view class="service-entry-icon">
+              <image class="service-entry-img" :src="ICON_HOSPITAL_WHITE" mode="aspectFit" />
+            </view>
+            <text class="service-entry-label">附近医院</text>
+          </button>
+          <button
+            class="btn-reset service-entry-card"
+            @click="goSubPage('/pages-sub/experts/index')"
+          >
+            <view class="service-entry-icon">
+              <image class="service-entry-img" :src="ICON_EXPERT_WHITE" mode="aspectFit" />
+            </view>
+            <text class="service-entry-label">专家咨询</text>
+          </button>
+        </view>
+      </view>
     </view>
   </view>
 </template>
@@ -721,92 +716,54 @@ function goSubPage(url: string): void {
   color: #4e5969;
 }
 
-/* 专家咨询 & 在线医院马卡龙快捷入口 */
-.drawer-service-grid {
+/* 抽屉底部固定医疗服务入口栏 */
+.drawer-bottom-services {
+  flex: none;
+  background-color: #ffffff;
+  border-top: 1px solid #f2f3f5;
+  padding: 12px 14px calc(14px + env(safe-area-inset-bottom));
+}
+
+.service-entry-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin-bottom: 12px;
+  gap: 12px;
 }
 
-.drawer-service-card {
-  border-radius: 12px;
-  padding: 11px 10px;
-  border: 1px solid transparent;
+.service-entry-card {
+  background-color: #f7f8fa;
+  border-radius: 10px;
+  padding: 14px 10px;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 9px;
-  cursor: pointer;
+  justify-content: center;
+  gap: 8px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03);
 
   &:active {
-    opacity: 0.88;
-  }
-
-  &.is-expert {
-    background-color: #f3eeff;
-    border-color: #e2d6ff;
-
-    .drawer-service-title {
-      color: #37236b;
-    }
-
-    .drawer-service-sub {
-      color: #6d5b9e;
-    }
-  }
-
-  &.is-hospital {
-    background-color: #e9f8fa;
-    border-color: #c8edf2;
-
-    .drawer-service-title {
-      color: #134b57;
-    }
-
-    .drawer-service-sub {
-      color: #497d8a;
-    }
+    opacity: 0.85;
   }
 }
 
-.drawer-service-icon-wrap {
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
+.service-entry-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background-color: #165dff;
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-shrink: 0;
-
-  &.is-expert {
-    background-color: #7b61ff;
-  }
-
-  &.is-hospital {
-    background-color: #17a2b8;
-  }
 }
 
-.drawer-service-icon {
-  width: 17px;
-  height: 17px;
+.service-entry-img {
+  width: 18px;
+  height: 18px;
 }
 
-.drawer-service-text {
-  flex: 1;
-  min-width: 0;
-}
-
-.drawer-service-title {
-  font-size: 13.5px;
-  font-weight: 600;
-  line-height: 1.25;
-}
-
-.drawer-service-sub {
-  margin-top: 2px;
-  font-size: 11px;
-  line-height: 1.2;
+.service-entry-label {
+  font-size: 14px;
+  color: var(--text-1);
 }
 
 .drawer-med-card {
