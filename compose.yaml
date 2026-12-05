@@ -44,18 +44,16 @@ services:
 
   minio:
     profiles: ["ai"]
-    image: minio/minio:RELEASE.2024-12-18T13-15-44Z
+    # Docker Hub 的 minio/minio 已下架，改用本地可用的 Chainguard 构建
+    image: cgr.dev/chainguard/minio:latest
+    # Chainguard 镜像默认以非 root 用户运行，此处以 root 运行以便写入数据卷
+    user: "0:0"
     environment:
-      MINIO_ACCESS_KEY: minioadmin
-      MINIO_SECRET_KEY: minioadmin
-    command: minio server /minio_data --console-address ":9001"
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    command: server /minio_data --console-address ":9001"
     volumes:
       - minio-data:/minio_data
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 15s
-      timeout: 10s
-      retries: 5
 
   milvus:
     profiles: ["ai"]
@@ -75,8 +73,9 @@ services:
     depends_on:
       etcd:
         condition: service_healthy
+      # Chainguard minio 镜像无 curl 无法做健康检查，仅等待其启动
       minio:
-        condition: service_healthy
+        condition: service_started
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
       interval: 20s
