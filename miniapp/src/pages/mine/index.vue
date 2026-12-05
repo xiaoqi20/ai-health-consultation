@@ -65,6 +65,10 @@ function goAbout(): void {
   uni.navigateTo({ url: '/pages-sub/settings/about' })
 }
 
+function goFeedback(): void {
+  uni.navigateTo({ url: '/pages-sub/settings/feedback' })
+}
+
 function goHealthProfile(): void {
   uni.navigateTo({ url: '/pages-sub/profile/index' })
 }
@@ -103,13 +107,6 @@ function handleSubPaid(): void {
 
 function goPointsLedger(): void {
   uni.navigateTo({ url: '/pages-sub/subscription/points' })
-}
-
-function showPhaseTip(featureName: string, phaseLabel: string): void {
-  uni.showToast({
-    title: `${featureName}将在 ${phaseLabel} 落地`,
-    icon: 'none',
-  })
 }
 
 function handleShare(): void {
@@ -245,7 +242,7 @@ function handleShare(): void {
         </button>
         <button
           class="btn-reset mine-cell has-divider"
-          @click="showPhaseTip('意见反馈', 'Phase 3.2')"
+          @click="goFeedback"
         >
           <text class="mine-cell-title">反馈</text>
           <image class="mine-cell-arrow" :src="ICON_ARROW_RIGHT_GRAY" mode="aspectFit" />

@@ -28,6 +28,9 @@ public class LocalFileStorageService {
 
     private static final DateTimeFormatter DATE_DIR_FORMAT = DateTimeFormatter.BASIC_ISO_DATE;
 
+    /** 意见反馈单张图片上限：5MB */
+    private static final long MAX_FEEDBACK_IMAGE_BYTES = 5L * 1024 * 1024;
+
     private final AppProperties appProperties;
 
     public LocalFileStorageService(AppProperties appProperties) {
@@ -62,6 +65,39 @@ public class LocalFileStorageService {
         return storeScopedFile("consult", userId, file, originalName);
     }
 
+    /**
+     * 校验并保存用户意见反馈图片到本地受保护目录（仅支持 JPG / PNG / WEBP，单张上限 5MB）
+     *
+     * @param userId       当前登录用户 ID
+     * @param file         上传图片文件流
+     * @param originalName 可选客户端传入的原始文件名
+     * @return 存储结果元数据
+     * @author xiaoqi
+     * @date 2026-12-05
+     */
+    public StoredFileMeta storeFeedbackImage(Long userId, MultipartFile file, String originalName) {
+        // 1、校验文件非空且不超过 5MB 上限
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "请选择需要上传的图片");
+        }
+        if (file.getSize() > MAX_FEEDBACK_IMAGE_BYTES) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "单张图片大小不能超过 5MB");
+        }
+
+        // 2、读取文件字节并通过魔数识别真实图片格式
+        byte[] content = readBytes(file);
+        if (content.length == 0) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "上传的图片内容为空");
+        }
+        if (content.length > MAX_FEEDBACK_IMAGE_BYTES) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "单张图片大小不能超过 5MB");
+        }
+        FileTypeSpec spec = detectFeedbackImageType(content);
+
+        // 3、写入受保护反馈附件目录
+        return writeScopedFile("feedback", userId, content, spec, originalName, file.getOriginalFilename());
+    }
+
     private StoredFileMeta storeScopedFile(String scopeDir, Long userId, MultipartFile file, String originalName) {
         // 1、检查文件非空且大小不超过配置的上限（默认 10MB）
         if (file == null || file.isEmpty()) {
@@ -82,19 +118,41 @@ public class LocalFileStorageService {
         }
         FileTypeSpec spec = detectLibraryFileType(content);
 
-        // 3、清洗原始文件名，防止路径穿越与特殊控制字符
+        // 3、写入受保护目录并返回元数据
+        return writeScopedFile(scopeDir, userId, content, spec, originalName, file.getOriginalFilename());
+    }
+
+    /**
+     * 清洗文件名、生成隔离路径并将验证后的文件字节写入本地磁盘
+     *
+     * @param scopeDir     业务子目录名称
+     * @param userId       当前用户 ID
+     * @param content      文件字节内容
+     * @param spec         识别出的格式与媒体类型
+     * @param originalName 可选客户端传入的原始文件名
+     * @param fallbackName 上传表单自带的原始文件名
+     * @return 落盘成功后的存储元数据
+     * @author xiaoqi
+     * @date 2026-12-05
+     */
+    private StoredFileMeta writeScopedFile(
+            String scopeDir,
+            Long userId,
+            byte[] content,
+            FileTypeSpec spec,
+            String originalName,
+            String fallbackName
+    ) {
         String candidateName = (originalName != null && !originalName.isBlank())
                 ? originalName
-                : file.getOriginalFilename();
+                : fallbackName;
         String safeOriginalName = sanitizeOriginalName(candidateName, spec.extension());
 
-        // 4、生成 UUID 相对存储路径，并校验绝对路径严格落在根目录内
         String datePart = LocalDate.now().format(DATE_DIR_FORMAT);
         String randomName = UUID.randomUUID().toString().replace("-", "");
         String storageKey = scopeDir + "/" + userId + "/" + datePart + "/" + randomName + "." + spec.extension();
         Path targetPath = resolveSafePath(storageKey);
 
-        // 5、创建目录并写入磁盘文件
         try {
             Path parent = targetPath.getParent();
             if (parent != null) {
@@ -206,14 +264,62 @@ public class LocalFileStorageService {
             return new FileTypeSpec("pdf", "application/pdf");
         }
         // JPEG: FF D8 FF
-        if (bytes.length >= 3
-                && (bytes[0] & 0xFF) == 0xFF
-                && (bytes[1] & 0xFF) == 0xD8
-                && (bytes[2] & 0xFF) == 0xFF) {
+        if (isJpegBytes(bytes)) {
             return new FileTypeSpec("jpg", "image/jpeg");
         }
         // PNG: 89 50 4E 47 0D 0A 1A 0A
-        if (bytes.length >= 8
+        if (isPngBytes(bytes)) {
+            return new FileTypeSpec("png", "image/png");
+        }
+        throw new BusinessException(ErrorCode.BAD_REQUEST, "仅支持上传真实的 PDF、JPG 或 PNG 文件");
+    }
+
+    /**
+     * 通过文件头部魔数识别反馈图片格式，仅允许 JPG / PNG / WEBP
+     *
+     * @param bytes 图片字节内容
+     * @return 识别出的标准扩展名和媒体类型
+     * @author xiaoqi
+     * @date 2026-12-05
+     */
+    private FileTypeSpec detectFeedbackImageType(byte[] bytes) {
+        if (isJpegBytes(bytes)) {
+            return new FileTypeSpec("jpg", "image/jpeg");
+        }
+        if (isPngBytes(bytes)) {
+            return new FileTypeSpec("png", "image/png");
+        }
+        if (isWebpBytes(bytes)) {
+            return new FileTypeSpec("webp", "image/webp");
+        }
+        throw new BusinessException(ErrorCode.BAD_REQUEST, "仅支持上传真实的 JPG、PNG 或 WEBP 图片");
+    }
+
+    /**
+     * 判断字节头部是否为 JPEG 图片魔数
+     *
+     * @param bytes 文件字节内容
+     * @return 是否为 JPEG 图片
+     * @author xiaoqi
+     * @date 2026-12-05
+     */
+    private boolean isJpegBytes(byte[] bytes) {
+        return bytes.length >= 3
+                && (bytes[0] & 0xFF) == 0xFF
+                && (bytes[1] & 0xFF) == 0xD8
+                && (bytes[2] & 0xFF) == 0xFF;
+    }
+
+    /**
+     * 判断字节头部是否为 PNG 图片魔数
+     *
+     * @param bytes 文件字节内容
+     * @return 是否为 PNG 图片
+     * @author xiaoqi
+     * @date 2026-12-05
+     */
+    private boolean isPngBytes(byte[] bytes) {
+        return bytes.length >= 8
                 && (bytes[0] & 0xFF) == 0x89
                 && bytes[1] == 0x50
                 && bytes[2] == 0x4E
@@ -221,10 +327,27 @@ public class LocalFileStorageService {
                 && bytes[4] == 0x0D
                 && bytes[5] == 0x0A
                 && bytes[6] == 0x1A
-                && bytes[7] == 0x0A) {
-            return new FileTypeSpec("png", "image/png");
-        }
-        throw new BusinessException(ErrorCode.BAD_REQUEST, "仅支持上传真实的 PDF、JPG 或 PNG 文件");
+                && bytes[7] == 0x0A;
+    }
+
+    /**
+     * 判断字节头部是否为 WEBP 图片魔数（RIFF....WEBP）
+     *
+     * @param bytes 文件字节内容
+     * @return 是否为 WEBP 图片
+     * @author xiaoqi
+     * @date 2026-12-05
+     */
+    private boolean isWebpBytes(byte[] bytes) {
+        return bytes.length >= 12
+                && bytes[0] == 0x52
+                && bytes[1] == 0x49
+                && bytes[2] == 0x46
+                && bytes[3] == 0x46
+                && bytes[8] == 0x57
+                && bytes[9] == 0x45
+                && bytes[10] == 0x42
+                && bytes[11] == 0x50;
     }
 
     /** 识别出的文件格式规格 */

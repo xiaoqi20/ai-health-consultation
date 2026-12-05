@@ -89,6 +89,7 @@ import type {
   SubscriptionPlanVO,
   UserSubscriptionVO,
 } from '@/types/subscription'
+import type { FeedbackFileVO, UserFeedbackVO } from '@/types/feedback'
 import type { LibraryTagSummary, UpdateUserProfileRequest, UserProfileVO } from '@/types/user'
 
 interface SmsRecord {
@@ -564,6 +565,9 @@ const mockSubscriptionOrders: UserSubscriptionVO[] = []
 const mockSubRequestOrderMap = new Map<string, number>()
 let mockPointsLedgerSeq = 1
 const mockPointsLedgers: PointsLedgerItemVO[] = []
+let mockFeedbackSeq = 1
+let mockFeedbackFileSeq = 1
+const mockFeedbackList: UserFeedbackVO[] = []
 
 const mockSubscriptionPlans: SubscriptionPlanVO[] = [
   {
@@ -2029,6 +2033,73 @@ export async function handleMockRequest<T, D = Record<string, unknown>>(
     return ok({
       list: filtered.slice(start, start + pageSize),
       total: filtered.length,
+      pageNum,
+      pageSize,
+    } as unknown as T)
+  }
+
+  if (method === 'POST' && url === '/api/app/feedback/files/upload') {
+    const body = (data ?? {}) as unknown as { filePath?: string; originalName?: string }
+    const filePath = (body.filePath ?? '').trim()
+    if (!filePath) {
+      return fail(40000, '请选择需要上传的图片')
+    }
+    const rawName = (body.originalName ?? '').trim() || filePath.split(/[\\/]/).pop() || 'feedback.jpg'
+    const lowerName = rawName.toLowerCase()
+    let fileExt = 'jpg'
+    let mimeType = 'image/jpeg'
+    if (lowerName.endsWith('.png')) {
+      fileExt = 'png'
+      mimeType = 'image/png'
+    } else if (lowerName.endsWith('.webp')) {
+      fileExt = 'webp'
+      mimeType = 'image/webp'
+    } else if (!lowerName.endsWith('.jpg') && !lowerName.endsWith('.jpeg')) {
+      if (!filePath.startsWith('http') && !filePath.startsWith('wxfile') && !filePath.startsWith('blob:')) {
+        return fail(40000, '仅支持上传真实的 JPG、PNG 或 WEBP 图片')
+      }
+    }
+    const uploaded: FeedbackFileVO = {
+      fileId: mockFeedbackFileSeq++,
+      originalName: rawName,
+      fileExt,
+      mimeType,
+      fileSize: 128400,
+      createdAt: formatDateTime(new Date()),
+    }
+    return ok(uploaded as unknown as T)
+  }
+
+  if (method === 'POST' && url === '/api/app/feedback') {
+    const body = (data ?? {}) as unknown as { content?: string; contact?: string; imageFileIds?: number[] }
+    const content = (body.content ?? '').trim()
+    if (!content) {
+      return fail(40000, '请填写您的反馈意见')
+    }
+    const imageFileIds = Array.from(new Set(body.imageFileIds ?? [])).slice(0, 4)
+    const created: UserFeedbackVO = {
+      id: mockFeedbackSeq++,
+      content,
+      contact: (body.contact ?? '').trim(),
+      status: 'PENDING',
+      statusLabel: '待处理',
+      adminReply: null,
+      imageFileIds,
+      handledAt: null,
+      createdAt: formatDateTime(new Date()),
+    }
+    mockFeedbackList.unshift(created)
+    return ok(created as unknown as T)
+  }
+
+  if (method === 'GET' && url === '/api/app/feedback') {
+    const body = (data ?? {}) as { pageNum?: number; pageSize?: number }
+    const pageNum = Math.max(1, Number(body.pageNum ?? 1))
+    const pageSize = Math.max(1, Number(body.pageSize ?? 10))
+    const start = (pageNum - 1) * pageSize
+    return ok({
+      list: mockFeedbackList.slice(start, start + pageSize),
+      total: mockFeedbackList.length,
       pageNum,
       pageSize,
     } as unknown as T)

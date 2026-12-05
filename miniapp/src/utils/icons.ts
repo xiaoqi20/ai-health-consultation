@@ -366,3 +366,8 @@ export const ICON_MEDICAL_BADGE_BLUE = toSvgDataUri(
 export const ICON_BOLT_WATERMARK = toSvgDataUri(
   `<svg width="136" height="148" viewBox="0 0 136 148" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M84 8 22 86h46l-10 54 62-78H74L84 8Z" stroke="rgba(255,255,255,0.88)" stroke-width="13" stroke-linejoin="round"/></svg>`,
 )
+
+/** 反馈页：缩略图右上角白色删除叉号图标 */
+export const ICON_CLOSE_WHITE_SM = toSvgDataUri(
+  `<svg width="10" height="10" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M2.5 2.5 9.5 9.5M9.5 2.5l-7 7" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+)
