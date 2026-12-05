@@ -4,7 +4,7 @@
  * 左侧首 Tab 展示实时健康数据（马卡龙柔和配色指标卡 + 专家咨询/在线医院入口 + 今日用药与预警入口），
  * 右侧 Tab 展示历史问诊对话记录
  */
-import { ref, watch } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import { deleteConsultSession, getConsultSessions } from '@/api/consult'
 import { getRealtimeHealth } from '@/api/health'
 import { getMedicationList } from '@/api/medication'
@@ -47,17 +47,55 @@ const realtimeError = ref<boolean>(false)
 const realtimeData = ref<RealtimeHealthVO | null>(null)
 const todayMedications = ref<TodayMedicationVO[]>([])
 
+/** 抽屉两段式动画状态：drawerMounted 控制节点挂载，drawerAnimated 控制滑入/滑出过渡 */
+const drawerMounted = ref<boolean>(false)
+const drawerAnimated = ref<boolean>(false)
+let enterTimer: ReturnType<typeof setTimeout> | null = null
+let leaveTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearAnimTimers(): void {
+  if (enterTimer !== null) {
+    clearTimeout(enterTimer)
+    enterTimer = null
+  }
+  if (leaveTimer !== null) {
+    clearTimeout(leaveTimer)
+    leaveTimer = null
+  }
+}
+
 watch(
   () => props.visible,
   (val) => {
-    if (!val) return
-    if (activeTab.value === 'realtime') {
-      void fetchRealtime()
-    } else {
-      void fetchSessions()
+    clearAnimTimers()
+    if (val) {
+      drawerMounted.value = true
+      enterTimer = setTimeout(() => {
+        drawerAnimated.value = true
+        enterTimer = null
+      }, 24)
+      if (activeTab.value === 'realtime') {
+        void fetchRealtime()
+      } else {
+        void fetchSessions()
+      }
+      return
     }
+    if (!drawerMounted.value) {
+      return
+    }
+    drawerAnimated.value = false
+    leaveTimer = setTimeout(() => {
+      drawerMounted.value = false
+      leaveTimer = null
+    }, 280)
   },
+  { immediate: true },
 )
+
+onBeforeUnmount(() => {
+  clearAnimTimers()
+})
 
 /**
  * 映射四项健康指标对应的清淡马卡龙纯色样式类
@@ -154,7 +192,12 @@ function goSubPage(url: string): void {
 </script>
 
 <template>
-  <view v-if="visible" class="drawer-overlay" @click="emit('close')">
+  <view
+    v-if="drawerMounted"
+    class="drawer-overlay"
+    :class="{ 'is-open': drawerAnimated }"
+    @click="emit('close')"
+  >
     <view class="side-drawer" @click.stop>
       <view class="drawer-status-bar" />
 
@@ -367,6 +410,18 @@ function goSubPage(url: string): void {
   background-color: rgba(0, 0, 0, 0.36);
   display: flex;
   z-index: 55;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+
+  &.is-open {
+    opacity: 1;
+    pointer-events: auto;
+
+    .side-drawer {
+      transform: translate3d(0, 0, 0);
+    }
+  }
 }
 
 .side-drawer {
@@ -377,6 +432,9 @@ function goSubPage(url: string): void {
   display: flex;
   flex-direction: column;
   box-shadow: 4px 0 24px rgba(0, 0, 0, 0.14);
+  transform: translate3d(-100%, 0, 0);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
 }
 
 .drawer-status-bar {
