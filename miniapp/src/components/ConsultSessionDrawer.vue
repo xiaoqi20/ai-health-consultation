@@ -108,13 +108,29 @@ function getMetricThemeClass(metricType: HealthMetricType): string {
 }
 
 /**
- * 映射指标趋势变化胶囊的语义高亮样式类
+ * 映射指标趋势变化的柔和低焦虑语义样式类
  */
 function getTrendBadgeClass(direction: RealtimeMetricVO['trendDirection']): string {
   if (direction === 'UP') return 'is-up'
   if (direction === 'DOWN') return 'is-down'
   if (direction === 'STABLE') return 'is-stable'
   return 'is-none'
+}
+
+/**
+ * 拆分趋势文案为弱化前缀与高可读增减量（如将“↑ 较上次 +2”拆为“较上次”与“↑ +2”）
+ */
+function splitTrendLabel(trendLabel: string): { prefix: string; value: string } {
+  const trimmed = trendLabel.trim()
+  const arrowFirst = trimmed.match(/^([↑↓→])\s*较上次\s*(.+)$/)
+  if (arrowFirst) {
+    return { prefix: '较上次', value: `${arrowFirst[1]} ${arrowFirst[2].trim()}` }
+  }
+  const prefixFirst = trimmed.match(/^较上次\s*([↑↓→].+)$/)
+  if (prefixFirst) {
+    return { prefix: '较上次', value: prefixFirst[1].trim() }
+  }
+  return { prefix: '', value: trimmed }
 }
 
 async function fetchSessions(): Promise<void> {
@@ -267,13 +283,20 @@ function goSubPage(url: string): void {
                 </view>
 
                 <view class="drawer-metric-trend-row">
-                  <text
-                    v-if="metric.hasData && metric.trendLabel"
-                    class="drawer-trend-pill"
-                    :class="getTrendBadgeClass(metric.trendDirection)"
-                  >
-                    {{ metric.trendLabel }}
-                  </text>
+                  <template v-if="metric.hasData && metric.trendLabel">
+                    <text
+                      v-if="splitTrendLabel(metric.trendLabel).prefix"
+                      class="drawer-trend-prefix"
+                    >
+                      {{ splitTrendLabel(metric.trendLabel).prefix }}
+                    </text>
+                    <text
+                      class="drawer-trend-value"
+                      :class="getTrendBadgeClass(metric.trendDirection)"
+                    >
+                      {{ splitTrendLabel(metric.trendLabel).value }}
+                    </text>
+                  </template>
                   <text v-else class="drawer-metric-empty">暂无实测数据</text>
                 </view>
               </view>
@@ -644,7 +667,7 @@ function goSubPage(url: string): void {
   margin-bottom: 12px;
 }
 
-/* 四宫格清淡马卡龙健康指标卡 */
+/* 四宫格轻雾莫兰迪适老化低焦虑指标卡 */
 .drawer-metrics-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -654,43 +677,43 @@ function goSubPage(url: string): void {
 
 .drawer-metric-card {
   background-color: #ffffff;
-  border: 1px solid #eaedf2;
+  border: 1px solid #eaeef4;
   border-radius: 12px;
-  padding: 12px 11px 11px;
+  padding: 14px 12px 12px;
 
   &.is-macaron-blue {
-    background-color: #f4f9ff;
-    border-color: #e3f0ff;
+    background-color: #f7faff;
+    border-color: #e8effa;
 
     .drawer-metric-dot {
-      background-color: #3b82f6;
+      background-color: #6b9bf2;
     }
   }
 
   &.is-macaron-pink {
-    background-color: #fff7f9;
-    border-color: #ffe4ec;
+    background-color: #fff9fa;
+    border-color: #f5eaef;
 
     .drawer-metric-dot {
-      background-color: #f43f5e;
+      background-color: #e0869b;
     }
   }
 
   &.is-macaron-amber {
-    background-color: #fffbf2;
-    border-color: #fdecd0;
+    background-color: #fdfbf6;
+    border-color: #f3ede0;
 
     .drawer-metric-dot {
-      background-color: #f59e0b;
+      background-color: #d99b4e;
     }
   }
 
   &.is-macaron-mint {
-    background-color: #f3fcf8;
-    border-color: #d9f5e8;
+    background-color: #f6fbf8;
+    border-color: #e4f0e9;
 
     .drawer-metric-dot {
-      background-color: #10b981;
+      background-color: #5cb58a;
     }
   }
 }
@@ -700,13 +723,13 @@ function goSubPage(url: string): void {
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .drawer-metric-label-row {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -719,14 +742,14 @@ function goSubPage(url: string): void {
 }
 
 .drawer-metric-label {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: #334155;
   white-space: nowrap;
 }
 
 .drawer-metric-source {
-  font-size: 10.5px;
+  font-size: 11px;
   color: #94a3b8;
   white-space: nowrap;
   flex-shrink: 0;
@@ -735,58 +758,60 @@ function goSubPage(url: string): void {
 .drawer-metric-value-row {
   display: flex;
   align-items: baseline;
-  gap: 3px;
-  margin-bottom: 8px;
+  gap: 4px;
+  margin-bottom: 10px;
 }
 
 .drawer-metric-val {
-  font-size: 23px;
+  font-size: 24px;
   font-weight: 700;
-  color: #0f172a;
+  color: #1e293b;
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
 }
 
 .drawer-metric-unit {
-  font-size: 11px;
-  color: #94a3b8;
+  font-size: 12px;
+  color: #8c98a9;
 }
 
 .drawer-metric-trend-row {
   display: flex;
-  align-items: center;
+  align-items: baseline;
+  gap: 5px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
 }
 
-.drawer-trend-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 7px;
-  border-radius: 999px;
-  font-size: 11.5px;
+.drawer-trend-prefix {
+  font-size: 12px;
+  color: #8c98a9;
+  white-space: nowrap;
+}
+
+.drawer-trend-value {
+  font-size: 13.5px;
   font-weight: 600;
-  line-height: 1.35;
+  line-height: 1.3;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 
   &.is-up {
-    background-color: #fee2e2;
-    color: #dc2626;
+    color: #c26a1b;
   }
 
   &.is-down {
-    background-color: #dcfce7;
-    color: #15803d;
+    color: #2a8263;
   }
 
   &.is-stable,
   &.is-none {
-    background-color: #f1f5f9;
     color: #64748b;
   }
 }
 
 .drawer-metric-empty {
-  font-size: 11.5px;
+  font-size: 12px;
   color: #94a3b8;
 }
 
