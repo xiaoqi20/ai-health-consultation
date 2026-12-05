@@ -33,6 +33,13 @@ const themeConfig = computed(() => ({
     Button: {
       borderRadius: 8,
       controlHeight: 36,
+      colorPrimary: '#1677FF',
+      colorPrimaryHover: '#4096FF',
+      colorPrimaryActive: '#0958D9',
+      colorLink: '#1677FF',
+      colorLinkHover: '#4096FF',
+      colorLinkActive: '#0958D9',
+      primaryShadow: '0 2px 6px rgba(22, 119, 255, 0.25)',
     },
     Input: {
       borderRadius: 8,
