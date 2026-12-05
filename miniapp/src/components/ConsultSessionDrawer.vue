@@ -11,7 +11,7 @@ import { getMedicationList } from '@/api/medication'
 import PageState from '@/components/PageState.vue'
 import type { ConsultSessionVO } from '@/types/consult'
 import { getSessionTypeLabel } from '@/types/consult'
-import type { HealthMetricType, RealtimeHealthVO } from '@/types/health'
+import type { HealthMetricType, RealtimeHealthVO, RealtimeMetricVO } from '@/types/health'
 import type { TodayMedicationVO } from '@/types/medication'
 import {
   ICON_ARROW_RIGHT_BLUE,
@@ -60,13 +60,23 @@ watch(
 )
 
 /**
- * 映射四项健康指标对应的马卡龙柔和纯色样式类
+ * 映射四项健康指标对应的清淡马卡龙纯色样式类
  */
 function getMetricThemeClass(metricType: HealthMetricType): string {
   if (metricType === 'BLOOD_PRESSURE') return 'is-macaron-blue'
   if (metricType === 'HEART_RATE') return 'is-macaron-pink'
   if (metricType === 'BLOOD_GLUCOSE') return 'is-macaron-amber'
   return 'is-macaron-mint'
+}
+
+/**
+ * 映射指标趋势变化胶囊的语义高亮样式类
+ */
+function getTrendBadgeClass(direction: RealtimeMetricVO['trendDirection']): string {
+  if (direction === 'UP') return 'is-up'
+  if (direction === 'DOWN') return 'is-down'
+  if (direction === 'STABLE') return 'is-stable'
+  return 'is-none'
 }
 
 async function fetchSessions(): Promise<void> {
@@ -190,7 +200,7 @@ function goSubPage(url: string): void {
           />
 
           <template v-else-if="realtimeData">
-            <!-- 四宫格马卡龙纯色实时健康数据卡 -->
+            <!-- 四宫格清淡马卡龙实时健康数据卡 -->
             <view class="drawer-metrics-grid">
               <view
                 v-for="metric in realtimeData.metrics"
@@ -198,14 +208,30 @@ function goSubPage(url: string): void {
                 class="drawer-metric-card"
                 :class="getMetricThemeClass(metric.metricType)"
               >
-                <view class="drawer-metric-label-row">
-                  <view class="drawer-metric-dot" />
-                  <text class="drawer-metric-label">{{ metric.metricLabel }}</text>
+                <view class="drawer-metric-head">
+                  <view class="drawer-metric-label-row">
+                    <view class="drawer-metric-dot" />
+                    <text class="drawer-metric-label">{{ metric.metricLabel }}</text>
+                  </view>
+                  <text v-if="metric.hasData && metric.sourceLabel" class="drawer-metric-source">
+                    {{ metric.sourceLabel }}
+                  </text>
                 </view>
-                <view class="drawer-metric-val">{{ metric.displayValue }}</view>
-                <view class="drawer-metric-unit">{{ metric.unit }}</view>
-                <view class="drawer-metric-meta">
-                  {{ metric.hasData ? `${metric.sourceLabel} · ${metric.trendLabel}` : '暂无实测数据' }}
+
+                <view class="drawer-metric-value-row">
+                  <text class="drawer-metric-val">{{ metric.displayValue }}</text>
+                  <text class="drawer-metric-unit">{{ metric.unit }}</text>
+                </view>
+
+                <view class="drawer-metric-trend-row">
+                  <text
+                    v-if="metric.hasData && metric.trendLabel"
+                    class="drawer-trend-pill"
+                    :class="getTrendBadgeClass(metric.trendDirection)"
+                  >
+                    {{ metric.trendLabel }}
+                  </text>
+                  <text v-else class="drawer-metric-empty">暂无实测数据</text>
                 </view>
               </view>
             </view>
@@ -560,7 +586,7 @@ function goSubPage(url: string): void {
   margin-bottom: 12px;
 }
 
-/* 四宫格马卡龙健康指标卡 */
+/* 四宫格清淡马卡龙健康指标卡 */
 .drawer-metrics-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -572,114 +598,58 @@ function goSubPage(url: string): void {
   background-color: #ffffff;
   border: 1px solid #eaedf2;
   border-radius: 12px;
-  padding: 12px;
+  padding: 12px 11px 11px;
 
   &.is-macaron-blue {
-    background-color: #eaf4ff;
-    border-color: #d4e8ff;
+    background-color: #f4f9ff;
+    border-color: #e3f0ff;
 
     .drawer-metric-dot {
-      background-color: #4b8eff;
-    }
-
-    .drawer-metric-label {
-      color: #2b6cb0;
-    }
-
-    .drawer-metric-val {
-      color: #17325c;
-    }
-
-    .drawer-metric-unit {
-      color: #5c7fa8;
-    }
-
-    .drawer-metric-meta {
-      color: #4a6b91;
+      background-color: #3b82f6;
     }
   }
 
   &.is-macaron-pink {
-    background-color: #fff0f3;
-    border-color: #ffd9e2;
+    background-color: #fff7f9;
+    border-color: #ffe4ec;
 
     .drawer-metric-dot {
-      background-color: #ff7a99;
-    }
-
-    .drawer-metric-label {
-      color: #c24168;
-    }
-
-    .drawer-metric-val {
-      color: #5b1f33;
-    }
-
-    .drawer-metric-unit {
-      color: #a66378;
-    }
-
-    .drawer-metric-meta {
-      color: #8c4e62;
+      background-color: #f43f5e;
     }
   }
 
   &.is-macaron-amber {
-    background-color: #fff7e6;
-    border-color: #fde5b8;
+    background-color: #fffbf2;
+    border-color: #fdecd0;
 
     .drawer-metric-dot {
-      background-color: #f5a623;
-    }
-
-    .drawer-metric-label {
-      color: #b4690e;
-    }
-
-    .drawer-metric-val {
-      color: #543209;
-    }
-
-    .drawer-metric-unit {
-      color: #9a6e3a;
-    }
-
-    .drawer-metric-meta {
-      color: #825b2d;
+      background-color: #f59e0b;
     }
   }
 
   &.is-macaron-mint {
-    background-color: #eafbf3;
-    border-color: #c7f0dc;
+    background-color: #f3fcf8;
+    border-color: #d9f5e8;
 
     .drawer-metric-dot {
-      background-color: #36c485;
-    }
-
-    .drawer-metric-label {
-      color: #1d7a57;
-    }
-
-    .drawer-metric-val {
-      color: #124532;
-    }
-
-    .drawer-metric-unit {
-      color: #4e8a71;
-    }
-
-    .drawer-metric-meta {
-      color: #3f755f;
+      background-color: #10b981;
     }
   }
+}
+
+.drawer-metric-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin-bottom: 8px;
 }
 
 .drawer-metric-label-row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 6px;
+  gap: 5px;
+  min-width: 0;
 }
 
 .drawer-metric-dot {
@@ -692,28 +662,74 @@ function goSubPage(url: string): void {
 
 .drawer-metric-label {
   font-size: 13px;
-  font-weight: 500;
-  color: #4e5969;
+  font-weight: 600;
+  color: #334155;
+  white-space: nowrap;
+}
+
+.drawer-metric-source {
+  font-size: 10.5px;
+  color: #94a3b8;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.drawer-metric-value-row {
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+  margin-bottom: 8px;
 }
 
 .drawer-metric-val {
-  font-size: 21px;
+  font-size: 23px;
   font-weight: 700;
-  color: var(--text-1);
-  line-height: 1.2;
+  color: #0f172a;
+  line-height: 1.15;
   font-variant-numeric: tabular-nums;
 }
 
 .drawer-metric-unit {
-  font-size: 11.5px;
-  color: #86909c;
-  margin-bottom: 6px;
+  font-size: 11px;
+  color: #94a3b8;
 }
 
-.drawer-metric-meta {
+.drawer-metric-trend-row {
+  display: flex;
+  align-items: center;
+}
+
+.drawer-trend-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
   font-size: 11.5px;
-  line-height: 1.4;
-  color: #4e5969;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+
+  &.is-up {
+    background-color: #fee2e2;
+    color: #dc2626;
+  }
+
+  &.is-down {
+    background-color: #dcfce7;
+    color: #15803d;
+  }
+
+  &.is-stable,
+  &.is-none {
+    background-color: #f1f5f9;
+    color: #64748b;
+  }
+}
+
+.drawer-metric-empty {
+  font-size: 11.5px;
+  color: #94a3b8;
 }
 
 /* 抽屉底部固定医疗服务入口栏 */
