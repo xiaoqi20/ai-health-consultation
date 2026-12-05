@@ -1,14 +1,15 @@
 <script setup lang="ts">
 /**
- * RAG 医学知识库管理页：文档分页筛选、上传审校与向量索引联动管理
+ * RAG 医学知识库管理页：文档分页筛选、上传审校与后台异步向量索引联动管理
  */
-import { computed, onMounted, reactive, ref, shallowRef } from 'vue';
+import { computed, onMounted, onUnmounted, reactive, ref, shallowRef } from 'vue';
 import { message, type TableColumnsType, type TablePaginationConfig } from 'ant-design-vue';
 import {
   ExclamationCircleOutlined,
   PlusOutlined,
   ReloadOutlined,
   SearchOutlined,
+  SyncOutlined,
 } from '@ant-design/icons-vue';
 import TableOperator from '/@/components/support/table-operator/index.vue';
 import {
@@ -26,6 +27,9 @@ import { dashboardApi } from '/@/api/system/dashboard-api';
 import KnowledgeDetailDrawer from './components/knowledge-detail-drawer.vue';
 import KnowledgeFormModal from './components/knowledge-form-modal.vue';
 
+/** 轮询间隔（毫秒） */
+const POLL_INTERVAL_MS = 3000;
+
 /** 列表加载状态 */
 const loading = shallowRef(false);
 /** 当前页文档数据 */
@@ -34,10 +38,16 @@ const docs = ref<RagKnowledgeDoc[]>([]);
 const total = shallowRef(0);
 /** 全库知识文档统计（来自工作台概览接口） */
 const globalStats = ref<{ indexed: number; total: number } | null>(null);
-/** 正在触发入库的文档 ID 集合 */
+/** 正在请求触发入库的文档 ID 集合 */
 const reindexingIds = ref<Set<number>>(new Set());
 /** 正在删除的文档 ID 集合 */
 const deletingIds = ref<Set<number>>(new Set());
+/** 正在追踪后台切分结果的文档 ID 集合 */
+const trackingIndexingIds = new Set<number>();
+/** 按需静默轮询定时器句柄 */
+let pollTimer: number | null = null;
+/** 避免轮询请求重叠执行 */
+let pollingInFlight = false;
 
 /** 筛选与分页查询条件 */
 const queryForm = reactive<{
@@ -92,10 +102,104 @@ const summaryBadgeText = computed(() => {
   return `当前筛选 ${total.value} 篇`;
 });
 
-/** 当前查看文档是否处于入库请求中 */
+/** 当前查看文档是否正在提交入库请求 */
 const viewingDocReindexing = computed(() =>
   viewingDoc.value ? isDocReindexing(viewingDoc.value.id) : false
 );
+
+/**
+ * 停止后台状态轮询定时器
+ */
+function stopPolling(): void {
+  if (pollTimer !== null) {
+    window.clearInterval(pollTimer);
+    pollTimer = null;
+  }
+}
+
+/**
+ * 对比正在追踪的文档状态变更并决定是否继续静默轮询
+ */
+function syncPollingByLatestDocs(): void {
+  let hasAnyIndexing = false;
+
+  for (const item of docs.value) {
+    if (item.indexStatus === 'INDEXING') {
+      trackingIndexingIds.add(item.id);
+      hasAnyIndexing = true;
+      continue;
+    }
+    if (trackingIndexingIds.has(item.id)) {
+      trackingIndexingIds.delete(item.id);
+      if (item.indexStatus === 'INDEXED') {
+        message.success(`「${item.title}」后台切分并向量入库完成（共 ${item.chunkCount} 段）`);
+      } else if (item.indexStatus === 'FAILED') {
+        message.warning(
+          item.errorMsg
+            ? `「${item.title}」后台入库失败：${item.errorMsg}`
+            : `「${item.title}」后台入库失败，请检查 AI 服务后重试`
+        );
+      }
+    }
+  }
+
+  if (viewingDoc.value?.indexStatus === 'INDEXING') {
+    trackingIndexingIds.add(viewingDoc.value.id);
+    hasAnyIndexing = true;
+  }
+
+  if (hasAnyIndexing) {
+    if (pollTimer === null) {
+      pollTimer = window.setInterval(() => {
+        void pollIndexingProgress();
+      }, POLL_INTERVAL_MS);
+    }
+  } else {
+    stopPolling();
+  }
+}
+
+/**
+ * 静默拉取最新分页与详情状态（不闪烁表格 loading）
+ */
+async function pollIndexingProgress(): Promise<void> {
+  if (pollingInFlight) {
+    return;
+  }
+  pollingInFlight = true;
+  try {
+    const pageData = await knowledgeApi.pageDocs({
+      keyword: queryForm.keyword,
+      category: queryForm.category,
+      indexStatus: queryForm.indexStatus,
+      reviewStatus: queryForm.reviewStatus,
+      pageNum: queryForm.pageNum,
+      pageSize: queryForm.pageSize,
+    });
+    docs.value = pageData.list;
+    total.value = pageData.total;
+
+    if (detailDrawerOpen.value && viewingDoc.value) {
+      const matched = pageData.list.find((item) => item.id === viewingDoc.value?.id);
+      if (matched) {
+        viewingDoc.value = matched;
+      } else {
+        try {
+          viewingDoc.value = await knowledgeApi.getDocDetail(viewingDoc.value.id);
+        } catch {
+          // 忽略详情抽屉静默刷新异常
+        }
+      }
+    }
+
+    syncPollingByLatestDocs();
+    void refreshGlobalStats();
+  } catch {
+    // 轮询遇到网络抖动时等待下一轮或用户手动刷新
+  } finally {
+    pollingInFlight = false;
+  }
+}
 
 /**
  * 加载知识库分页列表
@@ -115,6 +219,7 @@ async function fetchDocs(): Promise<void> {
     total.value = pageData.total;
     queryForm.pageNum = pageData.pageNum;
     queryForm.pageSize = pageData.pageSize;
+    syncPollingByLatestDocs();
   } finally {
     loading.value = false;
   }
@@ -144,6 +249,11 @@ async function reloadAll(): Promise<void> {
 
 onMounted(() => {
   void reloadAll();
+});
+
+onUnmounted(() => {
+  stopPolling();
+  trackingIndexingIds.clear();
 });
 
 /**
@@ -216,6 +326,7 @@ async function openDetailDrawer(doc: RagKnowledgeDoc): Promise<void> {
     const latest = await knowledgeApi.getDocDetail(doc.id);
     if (viewingDoc.value?.id === doc.id) {
       viewingDoc.value = latest;
+      syncPollingByLatestDocs();
     }
   } catch {
     // 若拉取最新详情失败仍保留当前行快照展示
@@ -231,6 +342,9 @@ async function openDetailDrawer(doc: RagKnowledgeDoc): Promise<void> {
 function handleFormSuccess(savedDoc: RagKnowledgeDoc, isEditMode: boolean): void {
   if (isEditMode) {
     message.success('文档信息已更新');
+  } else if (savedDoc.indexStatus === 'INDEXING') {
+    trackingIndexingIds.add(savedDoc.id);
+    message.success('文档已上传，正在后台切分并向量入库，完成后将自动刷新');
   } else if (savedDoc.indexStatus === 'INDEXED') {
     message.success(`文档已上传并完成向量入库（共 ${savedDoc.chunkCount} 个切片）`);
   } else if (savedDoc.indexStatus === 'FAILED') {
@@ -269,7 +383,7 @@ function isDocDeleting(id: number): boolean {
 }
 
 /**
- * 触发入库或重建向量索引
+ * 触发入库或重建向量索引（立即提交后台处理并启动轮询追踪）
  *
  * @param doc 目标文档
  */
@@ -286,7 +400,10 @@ async function handleReindex(doc: RagKnowledgeDoc): Promise<void> {
     if (viewingDoc.value?.id === updated.id) {
       viewingDoc.value = updated;
     }
-    if (updated.indexStatus === 'INDEXED') {
+    if (updated.indexStatus === 'INDEXING') {
+      trackingIndexingIds.add(updated.id);
+      message.success(`已提交「${updated.title}」后台切分入库，完成后将自动更新`);
+    } else if (updated.indexStatus === 'INDEXED') {
       message.success(`已完成「${updated.title}」向量索引同步（共 ${updated.chunkCount} 段）`);
     } else {
       message.warning(
@@ -320,6 +437,7 @@ async function handleDeleteDoc(id: number): Promise<void> {
 
   try {
     await knowledgeApi.deleteDoc(id);
+    trackingIndexingIds.delete(id);
     if (viewingDoc.value?.id === id) {
       detailDrawerOpen.value = false;
       viewingDoc.value = null;
@@ -447,6 +565,9 @@ async function handleDeleteDoc(id: number): Promise<void> {
           <template v-else-if="column.key === 'indexStatus'">
             <a-space :size="6">
               <a-tag :color="getIndexMeta(record.indexStatus).color">
+                <template v-if="record.indexStatus === 'INDEXING'" #icon>
+                  <SyncOutlined spin />
+                </template>
                 {{ getIndexMeta(record.indexStatus).label }}
               </a-tag>
               <a-tooltip v-if="record.indexStatus === 'FAILED' && record.errorMsg" :title="record.errorMsg">
@@ -474,7 +595,13 @@ async function handleDeleteDoc(id: number): Promise<void> {
                 :disabled="record.indexStatus === 'INDEXING' || record.reviewStatus === 'ARCHIVED'"
                 @click="handleReindex(record)"
               >
-                {{ record.indexStatus === 'INDEXED' ? '重建索引' : '入库' }}
+                {{
+                  record.indexStatus === 'INDEXING'
+                    ? '入库中'
+                    : record.indexStatus === 'INDEXED'
+                      ? '重建索引'
+                      : '入库'
+                }}
               </a-button>
               <a-divider type="vertical" />
               <a-button type="link" size="small" @click="openEditModal(record)">编辑</a-button>

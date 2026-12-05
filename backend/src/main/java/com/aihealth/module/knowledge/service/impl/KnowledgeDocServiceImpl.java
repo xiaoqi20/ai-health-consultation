@@ -25,12 +25,17 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
- * 管理端 RAG 医学知识库管理服务实现（负责文档上传登记、状态机流转及联动 AI 服务同步向量索引）
+ * 管理端 RAG 医学知识库管理服务实现（负责文档上传登记、后台异步切片入库及联动 AI 服务同步向量索引）
  *
  * @author xiaoqi
  * @date 2026-12-05
@@ -46,17 +51,23 @@ public class KnowledgeDocServiceImpl implements KnowledgeDocService {
     private final KnowledgeFileStorageService knowledgeFileStorageService;
     private final AiKnowledgeGatewayClient aiKnowledgeGatewayClient;
     private final AppProperties appProperties;
+    private final Executor knowledgeIndexExecutor;
+
+    /** 进程内正在执行后台入库的文档 ID 集合，防并发重复投递且避免进程重启后锁死重试 */
+    private final Set<Long> runningDocIds = ConcurrentHashMap.newKeySet();
 
     public KnowledgeDocServiceImpl(
             RagKnowledgeDocMapper ragKnowledgeDocMapper,
             KnowledgeFileStorageService knowledgeFileStorageService,
             AiKnowledgeGatewayClient aiKnowledgeGatewayClient,
-            AppProperties appProperties
+            AppProperties appProperties,
+            @Qualifier("knowledgeIndexExecutor") Executor knowledgeIndexExecutor
     ) {
         this.ragKnowledgeDocMapper = ragKnowledgeDocMapper;
         this.knowledgeFileStorageService = knowledgeFileStorageService;
         this.aiKnowledgeGatewayClient = aiKnowledgeGatewayClient;
         this.appProperties = appProperties;
+        this.knowledgeIndexExecutor = knowledgeIndexExecutor;
     }
 
     /**
@@ -142,12 +153,12 @@ public class KnowledgeDocServiceImpl implements KnowledgeDocService {
     }
 
     /**
-     * 上传医学知识文档落盘并登记元数据，按需同步触发向量化入库
+     * 上传医学知识文档落盘并登记元数据，按需投递后台异步切分入库后立即返回
      *
      * @param adminId 当前操作管理员 ID
      * @param file    上传文档文件（PDF / TXT / MD）
      * @param dto     表单元信息与自动入库标记
-     * @return 新建后的知识库文档视图（含最新索引状态）
+     * @return 新建后的知识库文档视图（开启自动入库时状态为 INDEXING）
      * @author xiaoqi
      * @date 2026-12-05
      */
@@ -174,9 +185,9 @@ public class KnowledgeDocServiceImpl implements KnowledgeDocService {
             throw ex;
         }
 
-        // 4、按请求标志决定是否立即联动 AI 服务执行向量化切片入库
+        // 4、按请求标志投递后台异步切分入库任务，立即响应前端不阻塞等待
         if (Boolean.TRUE.equals(dto.getAutoIndex())) {
-            return executeReindex(doc);
+            return dispatchAsyncIndex(doc);
         }
         return RagKnowledgeDocVO.from(doc);
     }
@@ -214,10 +225,10 @@ public class KnowledgeDocServiceImpl implements KnowledgeDocService {
     }
 
     /**
-     * 触发或重建指定知识库文档的向量索引
+     * 触发或重建指定知识库文档的向量索引（标记为 INDEXING 后在后台线程池执行）
      *
      * @param id 知识库文档主键 ID
-     * @return 同步完成后的知识库文档视图
+     * @return 提交后台入库后的文档视图（状态为 INDEXING）
      * @author xiaoqi
      * @date 2026-12-05
      */
@@ -228,12 +239,12 @@ public class KnowledgeDocServiceImpl implements KnowledgeDocService {
         if (KnowledgeReviewStatus.ARCHIVED.getCode().equals(doc.getReviewStatus())) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "已归档文档不参与新召回，请先修改审校状态后再入库");
         }
-        if (KnowledgeIndexStatus.INDEXING.getCode().equals(doc.getIndexStatus())) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "该文档正在向量入库中，请勿重复提交");
+        if (runningDocIds.contains(id)) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "该文档正在后台向量入库中，请勿重复提交");
         }
 
-        // 2、执行分段状态落库与跨服务向量切片同步
-        return executeReindex(doc);
+        // 2、切换状态并投递至后台专用线程池执行解析切片与入库
+        return dispatchAsyncIndex(doc);
     }
 
     /**
@@ -256,47 +267,122 @@ public class KnowledgeDocServiceImpl implements KnowledgeDocService {
     }
 
     /**
-     * 执行单份知识文档的独立入库状态机流转，确保失败原因可观测且支持重试
+     * 抢占并发锁并投递异步切分入库任务，投递前即落库为 INDEXING 以保证前端即时反馈
      *
      * @param doc 已落库的知识库文档实体
-     * @return 入库处理后的最新文档视图
+     * @return 更新为 INDEXING 后的文档视图（队列满拒绝时返回 FAILED）
      * @author xiaoqi
      * @date 2026-12-05
      */
-    private RagKnowledgeDocVO executeReindex(RagKnowledgeDoc doc) {
-        // 1、先独立落库为 INDEXING 状态，防止长耗时切片过程中并发重复提交
+    private RagKnowledgeDocVO dispatchAsyncIndex(RagKnowledgeDoc doc) {
+        Long docId = doc.getId();
+        if (!runningDocIds.add(docId)) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "该文档正在后台向量入库中，请勿重复提交");
+        }
+
+        // 1、先落库 INDEXING 状态，使前端列表与轮询能立刻感知后台任务进度
         doc.markIndexing(LocalDateTime.now());
         ragKnowledgeDocMapper.updateById(doc);
 
-        // 2、校验受保护目录中原始文档是否完整存在
-        if (!knowledgeFileStorageService.exists(doc.getStorageKey())) {
-            doc.markIndexFailed("本地原始文档文件不存在，请重新上传后再入库", LocalDateTime.now());
+        // 2、投递后台专用线程池；若队列饱和被拒绝则立即释放标记并回写 FAILED 状态
+        try {
+            knowledgeIndexExecutor.execute(() -> runBackgroundIndex(docId));
+        } catch (RejectedExecutionException ex) {
+            runningDocIds.remove(docId);
+            log.warn("知识库后台入库线程池已满，任务被拒绝: docId={}", docId);
+            doc.markIndexFailed("后台向量入库任务队列已满，请稍后点击入库重试", LocalDateTime.now());
             ragKnowledgeDocMapper.updateById(doc);
-            return RagKnowledgeDocVO.from(doc);
+        } catch (RuntimeException ex) {
+            runningDocIds.remove(docId);
+            log.error("投递知识库后台入库任务异常: docId={}, reason={}", docId, ex.getMessage(), ex);
+            doc.markIndexFailed(truncateErrorMsg("投递后台入库任务失败：" + ex.getMessage()), LocalDateTime.now());
+            ragKnowledgeDocMapper.updateById(doc);
         }
-
-        // 3、解析绝对路径并代理调用 Python ai-service 执行解析切片与向量化写入
-        Path absoluteFilePath = knowledgeFileStorageService.resolveAbsolutePath(doc.getStorageKey());
-        RagDocIndexGatewayRequest request = new RagDocIndexGatewayRequest(
-                doc.getId(),
-                doc.getTitle(),
-                doc.getCategory(),
-                doc.getSource() == null ? "" : doc.getSource(),
-                doc.getVersion() == null ? "v1.0" : doc.getVersion(),
-                doc.getFileExt(),
-                absoluteFilePath.toString(),
-                null,
-                DateTimeUtil.formatDateTime(doc.getUpdatedAt())
-        );
-
-        RagDocIndexGatewayResponse response = aiKnowledgeGatewayClient.indexDoc(request);
-        if (KnowledgeIndexStatus.INDEXED.getCode().equalsIgnoreCase(response.indexStatus())) {
-            doc.markIndexed(response.chunkCount() == null ? 0 : response.chunkCount(), LocalDateTime.now());
-        } else {
-            doc.markIndexFailed(truncateErrorMsg(response.message()), LocalDateTime.now());
-        }
-        ragKnowledgeDocMapper.updateById(doc);
         return RagKnowledgeDocVO.from(doc);
+    }
+
+    /**
+     * 在后台线程中执行单份知识文档的切分解析、AI 网关入库与状态回写，处理删除/归档并发竞态
+     *
+     * @param docId 知识库文档主键 ID
+     * @author xiaoqi
+     * @date 2026-12-05
+     */
+    private void runBackgroundIndex(Long docId) {
+        try {
+            // 1、重新从数据库读取最新快照，若已被删除或归档则中止入库
+            RagKnowledgeDoc doc = ragKnowledgeDocMapper.selectById(docId);
+            if (doc == null || KnowledgeReviewStatus.ARCHIVED.getCode().equals(doc.getReviewStatus())) {
+                log.info("文档已被删除或归档，跳过后台切分入库: docId={}", docId);
+                return;
+            }
+
+            // 2、校验本地原始文件存在性，缺失时直接回写 FAILED
+            if (!knowledgeFileStorageService.exists(doc.getStorageKey())) {
+                doc.markIndexFailed("本地原始文档文件不存在，请重新上传后再入库", LocalDateTime.now());
+                ragKnowledgeDocMapper.updateById(doc);
+                return;
+            }
+
+            // 3、解析本地绝对路径并代理调用 Python ai-service 完成切分、向量化与入库
+            Path absoluteFilePath = knowledgeFileStorageService.resolveAbsolutePath(doc.getStorageKey());
+            RagDocIndexGatewayRequest request = new RagDocIndexGatewayRequest(
+                    doc.getId(),
+                    doc.getTitle(),
+                    doc.getCategory(),
+                    doc.getSource() == null ? "" : doc.getSource(),
+                    doc.getVersion() == null ? "v1.0" : doc.getVersion(),
+                    doc.getFileExt(),
+                    absoluteFilePath.toString(),
+                    null,
+                    DateTimeUtil.formatDateTime(doc.getUpdatedAt())
+            );
+            RagDocIndexGatewayResponse response = aiKnowledgeGatewayClient.indexDoc(request);
+
+            // 4、入库返回后二次核对最新状态，若期间被删除或归档则清理刚写入的向量防止脏召回
+            RagKnowledgeDoc latest = ragKnowledgeDocMapper.selectById(docId);
+            if (latest == null || KnowledgeReviewStatus.ARCHIVED.getCode().equals(latest.getReviewStatus())) {
+                if (KnowledgeIndexStatus.INDEXED.getCode().equalsIgnoreCase(response.indexStatus())) {
+                    aiKnowledgeGatewayClient.deleteDocIndex(docId);
+                }
+                log.info("后台入库完成前文档已被删除或归档，已回收向量索引: docId={}", docId);
+                return;
+            }
+
+            // 5、根据 AI 服务返回更新最终索引状态与切片总数
+            if (KnowledgeIndexStatus.INDEXED.getCode().equalsIgnoreCase(response.indexStatus())) {
+                int count = response.chunkCount() == null ? 0 : response.chunkCount();
+                latest.markIndexed(count, LocalDateTime.now());
+            } else {
+                latest.markIndexFailed(truncateErrorMsg(response.message()), LocalDateTime.now());
+            }
+            ragKnowledgeDocMapper.updateById(latest);
+        } catch (Throwable ex) {
+            log.error("后台执行知识库文档向量入库发生未预期异常: docId={}, reason={}", docId, ex.getMessage(), ex);
+            markFailedSafely(docId, "后台向量入库发生异常：" + ex.getMessage());
+        } finally {
+            runningDocIds.remove(docId);
+        }
+    }
+
+    /**
+     * 后台异常兜底回写失败状态，避免前端长期停留在入库中状态
+     *
+     * @param docId  知识库文档主键 ID
+     * @param reason 异常说明
+     * @author xiaoqi
+     * @date 2026-12-05
+     */
+    private void markFailedSafely(Long docId, String reason) {
+        try {
+            RagKnowledgeDoc latest = ragKnowledgeDocMapper.selectById(docId);
+            if (latest != null && !KnowledgeReviewStatus.ARCHIVED.getCode().equals(latest.getReviewStatus())) {
+                latest.markIndexFailed(truncateErrorMsg(reason), LocalDateTime.now());
+                ragKnowledgeDocMapper.updateById(latest);
+            }
+        } catch (Exception innerEx) {
+            log.warn("后台异常兜底更新 FAILED 状态失败: docId={}, reason={}", docId, innerEx.getMessage());
+        }
     }
 
     /**

@@ -3,6 +3,7 @@
  * RAG 医学知识库文档详情抽屉
  */
 import { computed } from 'vue';
+import { SyncOutlined } from '@ant-design/icons-vue';
 import {
   KNOWLEDGE_INDEX_STATUS_META,
   KNOWLEDGE_REVIEW_STATUS_META,
@@ -15,7 +16,7 @@ const props = withDefaults(
     open: boolean;
     /** 当前查看的知识库文档 */
     doc?: RagKnowledgeDoc | null;
-    /** 当前文档是否正在执行向量入库 */
+    /** 当前文档是否正在提交入库请求 */
     reindexing?: boolean;
   }>(),
   {
@@ -78,7 +79,15 @@ function handleClose(): void {
   >
     <template v-if="props.doc">
       <a-alert
-        v-if="props.doc.indexStatus === 'FAILED' && props.doc.errorMsg"
+        v-if="props.doc.indexStatus === 'INDEXING'"
+        type="info"
+        show-icon
+        message="文档正在后台解析切分并写入向量索引，状态将自动刷新，您可先继续其他操作。"
+        class="detail-error-alert"
+      />
+
+      <a-alert
+        v-else-if="props.doc.indexStatus === 'FAILED' && props.doc.errorMsg"
         type="error"
         show-icon
         :message="props.doc.errorMsg"
@@ -113,7 +122,12 @@ function handleClose(): void {
           {{ props.doc.fileExt.toUpperCase() }}
         </a-descriptions-item>
         <a-descriptions-item label="向量状态">
-          <a-tag v-if="indexMeta" :color="indexMeta.color">{{ indexMeta.label }}</a-tag>
+          <a-tag v-if="indexMeta" :color="indexMeta.color">
+            <template v-if="props.doc.indexStatus === 'INDEXING'" #icon>
+              <SyncOutlined spin />
+            </template>
+            {{ indexMeta.label }}
+          </a-tag>
         </a-descriptions-item>
         <a-descriptions-item label="切片总数">
           <span class="tabular-nums">{{ props.doc.chunkCount }} 段</span>
@@ -141,7 +155,13 @@ function handleClose(): void {
           :disabled="reindexDisabled"
           @click="emit('reindex', props.doc)"
         >
-          {{ props.doc.indexStatus === 'INDEXED' ? '重建向量索引' : '立即向量入库' }}
+          {{
+            props.doc.indexStatus === 'INDEXING'
+              ? '后台入库中'
+              : props.doc.indexStatus === 'INDEXED'
+                ? '重建向量索引'
+                : '立即向量入库'
+          }}
         </a-button>
         <a-button type="primary" @click="emit('edit', props.doc)">编辑信息</a-button>
       </a-space>

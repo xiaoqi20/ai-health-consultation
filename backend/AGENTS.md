@@ -71,7 +71,7 @@
 
 | 类别 | 精确路径（相对于 `backend/`，Java 类位于 `src/main/java/com/aihealth/`） |
 |---|---|
-| 启动与配置 | `AiHealthApplication.java`、`src/main/resources/application.yml`、`config/{AppProperties,MyBatisPlusConfig,CorsConfig,OpenApiConfig,RestClientConfig}.java` |
+| 启动与配置 | `AiHealthApplication.java`、`src/main/resources/application.yml`、`config/{AppProperties,AsyncTaskConfig,MyBatisPlusConfig,CorsConfig,OpenApiConfig,RestClientConfig}.java` |
 | 统一响应与异常 | `common/result/{Result,ErrorCode,PageVO}.java`、`common/exception/{BusinessException,GlobalExceptionHandler}.java` |
 | 安全与鉴权 | `security/{SecurityConfig,JwtTokenProvider,JwtAuthenticationFilter,SecurityUserContext,TokenBlacklistStore}.java` |
 | 文件与工具 | `module/library/service/LocalFileStorageService.java`、`common/oss/AliyunOssService.java`、`common/util/{PhoneMaskUtil,BeanCopyUtil,DateTimeUtil}.java` |
