@@ -667,19 +667,27 @@ function goSubPage(url: string): void {
   margin-bottom: 12px;
 }
 
-/* 四宫格轻雾莫兰迪适老化低焦虑指标卡 */
+/* 四宫格轻雾莫兰迪适老化低焦虑指标卡（严格等宽等高） */
 .drawer-metrics-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
   gap: 10px;
   margin-bottom: 12px;
 }
 
 .drawer-metric-card {
+  min-width: 0;
+  width: 100%;
+  height: 100%;
   background-color: #ffffff;
   border: 1px solid #eaeef4;
   border-radius: 12px;
-  padding: 14px 12px 12px;
+  padding: 13px 10px 11px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: hidden;
 
   &.is-macaron-blue {
     background-color: #f7faff;
@@ -742,14 +750,14 @@ function goSubPage(url: string): void {
 }
 
 .drawer-metric-label {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
   color: #334155;
   white-space: nowrap;
 }
 
 .drawer-metric-source {
-  font-size: 11px;
+  font-size: 10.5px;
   color: #94a3b8;
   white-space: nowrap;
   flex-shrink: 0;
@@ -758,21 +766,27 @@ function goSubPage(url: string): void {
 .drawer-metric-value-row {
   display: flex;
   align-items: baseline;
-  gap: 4px;
+  flex-wrap: nowrap;
+  min-width: 0;
+  gap: 3px;
   margin-bottom: 10px;
 }
 
 .drawer-metric-val {
-  font-size: 24px;
+  font-size: 20px;
   font-weight: 700;
   color: #1e293b;
   line-height: 1.15;
+  letter-spacing: -0.4px;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
 .drawer-metric-unit {
-  font-size: 12px;
+  font-size: 11px;
   color: #8c98a9;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .drawer-metric-trend-row {
