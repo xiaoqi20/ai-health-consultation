@@ -1,10 +1,153 @@
-"""结合上下文与已授权信息改写检索词节点骨架（Phase 4.3 实现）。"""
+"""
+结合多轮对话、脱敏健康档案与关联资料元信息的检索查询改写节点
 
+@author xiaoqi
+@date 2026-12-04
+"""
+
+from collections.abc import Awaitable, Callable
 from typing import Any
 
+from app.core.config import Settings
+from app.core.logging import get_logger
 from app.graph.state import ConsultGraphState
+from app.prompts import load_prompt
+from app.services.llm_client import LlmClientService
+
+# 改写节点模块日志记录器
+logger = get_logger(__name__)
+
+
+def format_profile_summary(profile: dict[str, Any] | None) -> str:
+    """
+    将脱敏健康档案对象格式化为纯文本摘要
+
+    @param profile 已授权脱敏健康档案字典
+    @return 可读的文本摘要字符串
+    @author xiaoqi
+    @date 2026-12-04
+    """
+    if not profile:
+        return "未授权参考个人健康档案"
+    parts: list[str] = []
+    if profile.get("gender"):
+        parts.append(f"性别:{profile['gender']}")
+    if profile.get("allergies"):
+        parts.append(f"过敏史:{'、'.join(profile['allergies'])}")
+    if profile.get("chronicDiseases"):
+        parts.append(f"慢病史:{'、'.join(profile['chronicDiseases'])}")
+    if profile.get("familyHistories"):
+        parts.append(f"家族史:{'、'.join(profile['familyHistories'])}")
+    return "；".join(parts) if parts else "已授权健康档案（暂无特殊标签）"
+
+
+def _build_heuristic_query(state: ConsultGraphState) -> str:
+    """
+    离线或回退模式下基于规则提取医学检索关键词
+
+    @param state 当前问诊图状态字典
+    @return 拼接清洗后的检索查询文本
+    @author xiaoqi
+    @date 2026-12-04
+    """
+    question = str(state.get("question") or "").strip()
+    keywords: list[str] = [question]
+
+    profile = state.get("profile_summary")
+    if isinstance(profile, dict):
+        chronic = [str(item) for item in (profile.get("chronicDiseases") or []) if item]
+        if chronic:
+            keywords.append(" ".join(chronic[:2]))
+
+    docs = state.get("library_docs") or []
+    doc_titles = [str(doc.get("title") or "").strip() for doc in docs if doc.get("title")]
+    if doc_titles:
+        keywords.append(" ".join(doc_titles[:2]))
+
+    history = state.get("history") or []
+    recent_user = [
+        str(item.get("content") or "").strip()
+        for item in history[-4:]
+        if item.get("role") == "user" and item.get("content")
+    ]
+    if recent_user and len(question) < 18:
+        keywords.append(recent_user[-1][:40])
+
+    merged = " ".join(part for part in keywords if part).strip()
+    return merged[:160]
+
+
+def make_rewriter_node(
+    llm_client: LlmClientService | None = None,
+    settings: Settings | None = None,
+) -> Callable[[ConsultGraphState], Awaitable[dict[str, Any]]]:
+    """
+    构造绑定大模型客户端的检索查询改写节点函数
+
+    @param llm_client 对话大模型客户端实例
+    @param settings 全局运行时配置实例
+    @return 异步状态图改写节点函数
+    @author xiaoqi
+    @date 2026-12-04
+    """
+    _ = settings
+
+    async def _node(state: ConsultGraphState) -> dict[str, Any]:
+        """
+        执行查询改写节点逻辑，支持大模型改写与离线规则拼接回退
+
+        @param state 当前问诊图状态字典
+        @return 包含改写后检索词的状态增量字典
+        @author xiaoqi
+        @date 2026-12-04
+        """
+        # 1、先生成确定性规则改写串作为基线与异常兜底
+        heuristic_query = _build_heuristic_query(state)
+        if llm_client is None or not llm_client.is_ready:
+            return {"rewritten_query": heuristic_query}
+
+        # 2、拼装最近四条对话摘要、脱敏档案及关联资料标题并调用大模型精炼检索词
+        history_lines = [
+            f"{item.get('role', 'user')}: {str(item.get('content') or '')[:80]}"
+            for item in (state.get("history") or [])[-4:]
+            if item.get("content")
+        ]
+        history_summary = "\n".join(history_lines) if history_lines else "无"
+        profile_text = format_profile_summary(state.get("profile_summary"))
+        docs_text = "、".join(
+            str(doc.get("title") or "")
+            for doc in (state.get("library_docs") or [])
+            if doc.get("title")
+        ) or "无"
+
+        try:
+            template = load_prompt("query_rewrite.txt")
+            prompt_text = template.format(
+                history_summary=history_summary,
+                profile_summary=profile_text,
+                library_docs=docs_text,
+                question=str(state.get("question") or "").strip(),
+            )
+            rewritten = await llm_client.generate_text(
+                "你是一个精准的中文医学知识库检索词改写助手。",
+                prompt_text,
+            )
+            cleaned = rewritten.strip().splitlines()[0][:120] if rewritten.strip() else heuristic_query
+            return {"rewritten_query": cleaned or heuristic_query}
+        except Exception as exc:
+            logger.warning("LLM 改写检索词失败，回退规则拼接: %s", exc)
+            return {"rewritten_query": heuristic_query}
+
+    return _node
 
 
 async def rewriter_node(state: ConsultGraphState) -> dict[str, Any]:
-    """根据当前问题、多轮历史、脱敏档案及关联资料元信息生成规范医学检索 Query。"""
-    raise NotImplementedError("TODO(Phase 4.3): 待实现医疗检索 Query 改写逻辑")
+    """
+    默认无参改写节点，供独立单元测试或静态编译骨架调用
+
+    @param state 当前问诊图状态字典
+    @return 包含改写后检索词的状态增量字典
+    @author xiaoqi
+    @date 2026-12-04
+    """
+    return await make_rewriter_node()(state)

@@ -38,13 +38,18 @@
   └── tests/                               # pytest 用例（conftest.py、mock 问诊与切片单测）
   ```
 - **命名约定**：文件与模块全小写下划线（如 `workflow.py`、`milvus_store.py`）；所有函数必须带完整类型注解（Type Hints）。
+- **中文文档与代码注释规范（与 `backend/` Spring Boot 规范保持一致）**：
+  - 类与模块顶部统一带中文 Docstring（含功能摘要、`@author xiaoqi`、`@date YYYY-MM-DD`）；
+  - 数据承载类（`CamelModel` 子类、`dataclass`、`TypedDict`、`Settings`）须在类 Docstring 中使用 `@param <字段名> <中文业务说明>` 逐项写清全部字段注释；
+  - 所有路由函数、依赖注入函数、Service 公开与私有辅助方法、LangGraph 节点及工具函数均需补全中文 Docstring（功能摘要 + `@param`（不含 `self`/`cls`）+ `@return` + `@author` + `@date`）；
+  - 模块级与类级常量上方配 `# ...` 中文业务注释，多步骤核心流程使用 `# 1、...`、`# 2、...` 分步中文注释；所有注释仅写业务作用，严禁出现数据库表名与字段名。
 
 ### 上下文按需阅读提示（现有核心入口速查索引）
 - 应用入口与 `lifespan`：`app/main.py`；依赖容器与注入：`app/api/deps.py`。
 - 配置、内部鉴权与日志：`app/core/{config,security,logging}.py`。
 - 内部接口契约模型：`app/schemas/{common,consult,rag}.py`。
 - 路由入口：`app/api/routers/{health,consult,rag}.py`（`/health`、`/internal/ai/*`、`/internal/rag/docs*`）。
-- 底层服务与图骨架：`app/services/{document_parser,embeddings,llm_client,milvus_store}.py`、`app/graph/{state,workflow}.py`、`app/graph/nodes/*.py`、`app/prompts/*.txt`。
+- 底层服务与图引擎：`app/services/{document_parser,embeddings,llm_client,milvus_store,seed_loader}.py`、`app/data/seed_docs/*.md`、`app/graph/{state,workflow}.py`、`app/graph/nodes/*.py`、`app/prompts/{__init__.py,*.txt}`。
 - 后续修改单个接口或图节点时，按上表路径直接定位对应文件，不扫描 `.venv/`、`__pycache__/` 或无关节点。
 
 ---

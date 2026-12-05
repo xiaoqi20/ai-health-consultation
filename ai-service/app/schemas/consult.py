@@ -1,4 +1,9 @@
-"""AI 问诊与病历参考分析内部网关契约模型（严格对齐 Java AiConsultGatewayRequest/Response）。"""
+"""
+AI 问诊与病历参考分析内部网关契约模型（严格对齐 Java 网关请求与响应）
+
+@author xiaoqi
+@date 2026-12-04
+"""
 
 from typing import Literal
 
@@ -6,19 +11,41 @@ from pydantic import Field
 
 from app.schemas.common import CamelModel
 
+# 支持的 AI 会话模式枚举类型
 ConsultSessionType = Literal["GENERAL_QA", "SYMPTOM_ANALYSIS", "RECORD_ANALYSIS"]
+
+# 支持的引用溯源来源类型枚举
 ReferenceSourceType = Literal["PROFILE", "LIBRARY_DOC", "UPLOAD_FILE", "KNOWLEDGE"]
 
 
 class HistoryItem(CamelModel):
-    """最近多轮对话历史摘要条目。"""
+    """
+    最近多轮对话历史摘要条目
+
+    @param role 消息角色（user / assistant）
+    @param content 历史消息文本内容
+    @author xiaoqi
+    @date 2026-12-04
+    """
 
     role: str = Field(..., min_length=1, description="消息角色（user / assistant）")
     content: str = Field(..., description="历史消息文本内容")
 
 
 class ProfileSummary(CamelModel):
-    """已授权的脱敏健康档案摘要（不含姓名与手机号等直接身份标识）。"""
+    """
+    已授权的脱敏健康档案摘要（不含姓名与手机号等直接身份标识）
+
+    @param gender 性别
+    @param blood_type 血型
+    @param height_cm 身高（厘米）
+    @param weight_kg 体重（千克）
+    @param allergies 已知过敏史列表
+    @param chronic_diseases 慢性病史列表
+    @param family_histories 家族病史列表
+    @author xiaoqi
+    @date 2026-12-04
+    """
 
     gender: str | None = Field(default=None, description="性别")
     blood_type: str | None = Field(default=None, description="血型")
@@ -30,7 +57,17 @@ class ProfileSummary(CamelModel):
 
 
 class DocContext(CamelModel):
-    """用户显式关联的个人健康资料元信息。"""
+    """
+    用户显式关联的个人健康资料元信息
+
+    @param doc_id 资料记录标识
+    @param title 资料标题
+    @param doc_type_label 资料分类标签
+    @param visit_date 就诊或检查日期
+    @param remark 用户补充说明
+    @author xiaoqi
+    @date 2026-12-04
+    """
 
     doc_id: int = Field(..., description="资料记录 ID")
     title: str = Field(..., min_length=1, description="资料标题")
@@ -40,7 +77,15 @@ class DocContext(CamelModel):
 
 
 class FileContext(CamelModel):
-    """本次上传的临时病历附件元信息。"""
+    """
+    本次上传的临时病历附件元信息
+
+    @param file_id 附件记录标识
+    @param file_name 原始文件名
+    @param file_type 文件类型或扩展名
+    @author xiaoqi
+    @date 2026-12-04
+    """
 
     file_id: int = Field(..., description="附件记录 ID")
     file_name: str = Field(..., min_length=1, description="原始文件名")
@@ -48,7 +93,19 @@ class FileContext(CamelModel):
 
 
 class ConsultGatewayRequest(CamelModel):
-    """AI 问诊与病历参考分析内部调用入参。"""
+    """
+    AI 问诊与病历参考分析内部调用入参
+
+    @param user_id 内部审计关联用户标识
+    @param session_type 会话模式（GENERAL_QA / SYMPTOM_ANALYSIS / RECORD_ANALYSIS）
+    @param question 本次健康咨询正文
+    @param history 最近多轮对话摘要列表
+    @param profile_summary 已授权健康档案摘要，未授权时为空
+    @param library_docs 显式关联的健康资料列表
+    @param uploaded_files 本次随问上传的附件元信息列表
+    @author xiaoqi
+    @date 2026-12-04
+    """
 
     user_id: int = Field(..., gt=0, description="内部审计关联用户 ID")
     session_type: ConsultSessionType = Field(
@@ -72,7 +129,15 @@ class ConsultGatewayRequest(CamelModel):
 
 
 class ConsultReference(CamelModel):
-    """AI 答复引用溯源项，用于展示参考依据。"""
+    """
+    AI 答复引用溯源项，用于展示参考依据
+
+    @param source_type 引用来源类型（PROFILE / LIBRARY_DOC / UPLOAD_FILE / KNOWLEDGE）
+    @param source_id 来源记录主键标识（个人档案可为空）
+    @param title 来源展示标题
+    @author xiaoqi
+    @date 2026-12-04
+    """
 
     source_type: ReferenceSourceType = Field(..., description="引用来源类型")
     source_id: int | None = Field(default=None, description="来源记录主键 ID")
@@ -80,7 +145,17 @@ class ConsultReference(CamelModel):
 
 
 class ConsultSummaryCard(CamelModel):
-    """结构化健康参考卡片（不包含临床诊断结论、疾病概率或处方）。"""
+    """
+    结构化健康参考卡片（不包含临床诊断结论、疾病概率或处方）
+
+    @param title 卡片标题
+    @param focus_points 建议重点关注方向列表
+    @param references 引用参考来源列表
+    @param next_step_actions 进一步就医引导动作编码列表
+    @param urgent_notice 急危重症线下就医提示文案
+    @author xiaoqi
+    @date 2026-12-04
+    """
 
     title: str = Field(..., description="卡片标题")
     focus_points: list[str] = Field(default_factory=list, description="建议重点关注方向")
@@ -93,7 +168,17 @@ class ConsultSummaryCard(CamelModel):
 
 
 class ConsultGatewayResponse(CamelModel):
-    """AI 问诊与病历参考分析内部调用出参。"""
+    """
+    AI 问诊与病历参考分析内部调用出参
+
+    @param answer_text 健康参考正文
+    @param summary_card 结构化健康参考卡片
+    @param disclaimer 固定医疗安全免责声明
+    @param provider 实际执行路径标识（mock / openai / rag / fallback）
+    @param degraded 是否触发安全降级兜底
+    @author xiaoqi
+    @date 2026-12-04
+    """
 
     answer_text: str = Field(..., description="健康参考正文")
     summary_card: ConsultSummaryCard = Field(..., description="结构化健康参考卡片")

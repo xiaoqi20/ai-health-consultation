@@ -1,4 +1,9 @@
-"""FastAPI 依赖注入容器与内部服务提取器。"""
+"""
+FastAPI 依赖注入容器与内部服务提取器
+
+@author xiaoqi
+@date 2026-12-04
+"""
 
 from dataclasses import dataclass
 from typing import Annotated
@@ -17,7 +22,18 @@ from app.services.milvus_store import MilvusStore
 
 @dataclass(slots=True)
 class AppContainer:
-    """应用级单例服务与状态图容器，由 lifespan 统一管理生命周期。"""
+    """
+    应用级单例服务与状态图容器，由 lifespan 统一管理生命周期
+
+    @param settings 全局运行时配置实例
+    @param milvus_store Milvus 向量库混合检索存储服务
+    @param embedding_service 文本向量化服务
+    @param llm_client 对话大模型客户端服务
+    @param document_parser 医学文档解析与切片服务
+    @param consult_graph 已编译的 LangGraph 问诊状态图
+    @author xiaoqi
+    @date 2026-12-04
+    """
 
     settings: Settings
     milvus_store: MilvusStore
@@ -28,19 +44,49 @@ class AppContainer:
 
 
 def create_container(settings: Settings) -> AppContainer:
-    """组装应用依赖容器实例。"""
+    """
+    组装应用依赖容器实例，并将底层服务注入 LangGraph 问诊状态图
+
+    @param settings 全局运行时配置
+    @return 组装完成的 AppContainer 容器实例
+    @author xiaoqi
+    @date 2026-12-04
+    """
+    # 1、初始化底层向量存储、向量化服务、大模型客户端与医学文档解析器
+    milvus_store = MilvusStore(settings)
+    embedding_service = EmbeddingService(settings)
+    llm_client = LlmClientService(settings)
+    document_parser = DocumentParser(
+        chunk_size=settings.rag_chunk_size,
+        chunk_overlap=settings.rag_chunk_overlap,
+    )
+
+    # 2、组装并编译五节点医疗 RAG 状态图
+    consult_graph = build_consult_graph(
+        milvus_store=milvus_store,
+        embedding_service=embedding_service,
+        llm_client=llm_client,
+        settings=settings,
+    )
     return AppContainer(
         settings=settings,
-        milvus_store=MilvusStore(settings),
-        embedding_service=EmbeddingService(settings),
-        llm_client=LlmClientService(settings),
-        document_parser=DocumentParser(),
-        consult_graph=build_consult_graph(),
+        milvus_store=milvus_store,
+        embedding_service=embedding_service,
+        llm_client=llm_client,
+        document_parser=document_parser,
+        consult_graph=consult_graph,
     )
 
 
 def get_container(request: Request) -> AppContainer:
-    """从 FastAPI app.state 读取容器（未触发 lifespan 时按当前配置惰性创建）。"""
+    """
+    从 FastAPI 应用状态读取依赖容器（未触发 lifespan 时按当前配置惰性创建）
+
+    @param request 当前 HTTP 请求对象
+    @return 应用级 AppContainer 容器实例
+    @author xiaoqi
+    @date 2026-12-04
+    """
     container = getattr(request.app.state, "container", None)
     if container is None:
         container = create_container(get_settings())
@@ -51,36 +97,72 @@ def get_container(request: Request) -> AppContainer:
 def get_milvus_store(
     container: Annotated[AppContainer, Depends(get_container)],
 ) -> MilvusStore:
-    """注入 Milvus 知识库存储骨架。"""
+    """
+    注入 Milvus 知识库存储服务
+
+    @param container 应用级依赖容器
+    @return MilvusStore 实例
+    @author xiaoqi
+    @date 2026-12-04
+    """
     return container.milvus_store
 
 
 def get_embedding_service(
     container: Annotated[AppContainer, Depends(get_container)],
 ) -> EmbeddingService:
-    """注入 Embedding 服务骨架。"""
+    """
+    注入 Embedding 向量化服务
+
+    @param container 应用级依赖容器
+    @return EmbeddingService 实例
+    @author xiaoqi
+    @date 2026-12-04
+    """
     return container.embedding_service
 
 
 def get_llm_client(
     container: Annotated[AppContainer, Depends(get_container)],
 ) -> LlmClientService:
-    """注入对话大模型客户端骨架。"""
+    """
+    注入对话大模型客户端服务
+
+    @param container 应用级依赖容器
+    @return LlmClientService 实例
+    @author xiaoqi
+    @date 2026-12-04
+    """
     return container.llm_client
 
 
 def get_document_parser(
     container: Annotated[AppContainer, Depends(get_container)],
 ) -> DocumentParser:
-    """注入医学文档解析与切片器骨架。"""
+    """
+    注入医学文档解析与切片服务
+
+    @param container 应用级依赖容器
+    @return DocumentParser 实例
+    @author xiaoqi
+    @date 2026-12-04
+    """
     return container.document_parser
 
 
 def get_consult_graph(
     container: Annotated[AppContainer, Depends(get_container)],
 ) -> CompiledStateGraph:
-    """注入已编译的 LangGraph 问诊状态图骨架。"""
+    """
+    注入已编译的 LangGraph 问诊状态图
+
+    @param container 应用级依赖容器
+    @return 已编译的 CompiledStateGraph 实例
+    @author xiaoqi
+    @date 2026-12-04
+    """
     return container.consult_graph
 
 
+# 导出内部鉴权依赖函数别名供路由声明使用
 require_internal_token = verify_internal_token

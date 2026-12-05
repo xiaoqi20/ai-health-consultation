@@ -1,14 +1,45 @@
-"""LangGraph 医疗 RAG 纯 JSON 可序列化状态定义骨架。"""
+"""
+LangGraph 医疗 RAG 纯 JSON 可序列化状态定义
+
+@author xiaoqi
+@date 2026-12-04
+"""
 
 from typing import Any, TypedDict
 
 
 class ConsultGraphState(TypedDict, total=False):
-    """问诊与病历分析图状态字典，仅保留本次请求必要的脱敏结构化字段。"""
+    """
+    问诊与病历分析图状态字典，仅保留本次请求必要的脱敏结构化字段
+
+    @param user_id 内部审计关联用户标识
+    @param session_type 会话模式（GENERAL_QA / SYMPTOM_ANALYSIS / RECORD_ANALYSIS）
+    @param endpoint_mode 入口调用模式（consult / analyze_record）
+    @param question 本次健康咨询正文
+    @param history 最近多轮对话历史摘要
+    @param profile_summary 已授权脱敏健康档案摘要
+    @param library_docs 显式关联的健康资料列表
+    @param uploaded_files 本次上传的临时附件元信息列表
+    @param is_urgent 是否触发急危重症安全护栏
+    @param urgent_reason 急危重症护栏触发原因说明
+    @param rewritten_query 改写后的医学检索查询词
+    @param retrieved_chunks 检索并筛选后的医学知识片段列表
+    @param evidence_sufficient 检索证据是否充足标记
+    @param insufficient_reason 证据不足时的提示原因
+    @param error_degraded 检索阶段是否发生异常降级
+    @param answer_text 最终健康参考正文
+    @param summary_card 结构化健康参考卡片字典
+    @param disclaimer 固定医疗安全免责声明
+    @param provider 实际执行提供方标识
+    @param degraded 是否触发安全降级兜底
+    @author xiaoqi
+    @date 2026-12-04
+    """
 
     # 请求输入态
     user_id: int
     session_type: str
+    endpoint_mode: str
     question: str
     history: list[dict[str, str]]
     profile_summary: dict[str, Any] | None
@@ -21,6 +52,8 @@ class ConsultGraphState(TypedDict, total=False):
     rewritten_query: str
     retrieved_chunks: list[dict[str, Any]]
     evidence_sufficient: bool
+    insufficient_reason: str
+    error_degraded: bool
 
     # 结构化输出态
     answer_text: str

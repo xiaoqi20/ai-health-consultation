@@ -61,8 +61,11 @@ public class AiConsultGatewayClient {
         }
 
         try {
+            String targetPath = "RECORD_ANALYSIS".equalsIgnoreCase(request.sessionType())
+                    ? "/internal/ai/analyze-record"
+                    : "/internal/ai/consult";
             AiConsultGatewayResponse remote = aiServiceRestClient.post()
-                    .uri("/internal/ai/consult")
+                    .uri(targetPath)
                     .body(request)
                     .retrieve()
                     .body(AiConsultGatewayResponse.class);
