@@ -391,3 +391,18 @@ export const ICON_LEDGER_IN_GREEN = toSvgDataUri(
 export const ICON_LEDGER_OUT_RED = toSvgDataUri(
   `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3.5 8h9" stroke="#E53935" stroke-width="1.7" stroke-linecap="round"/></svg>`,
 )
+
+/** 实时体征：白色血压计/脉搏波图标 */
+export const ICON_METRIC_BP_WHITE = toSvgDataUri(
+  `<svg width="18" height="18" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M2.5 10.5h3.2l1.8-4.8 3 8.6 2-5.3 1.4 1.5h3.6" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+)
+
+/** 实时体征：白色血糖水滴图标 */
+export const ICON_METRIC_BG_WHITE = toSvgDataUri(
+  `<svg width="18" height="18" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M10 2.8S5 8.2 5 11.9a5 5 0 0 0 10 0C15 8.2 10 2.8 10 2.8Z" fill="#FFFFFF"/><path d="M8.1 12.2a2.2 2.2 0 0 0 2.1 2" stroke="#FF9A2E" stroke-width="1.3" stroke-linecap="round"/></svg>`,
+)
+
+/** 实时体征：白色血氧气泡图标 */
+export const ICON_METRIC_SPO2_WHITE = toSvgDataUri(
+  `<svg width="18" height="18" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="8.2" cy="11.2" r="4.2" stroke="#FFFFFF" stroke-width="1.8"/><circle cx="14.2" cy="6.2" r="2.2" fill="#FFFFFF"/></svg>`,
+)
