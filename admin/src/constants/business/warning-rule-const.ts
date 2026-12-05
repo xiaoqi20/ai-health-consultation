@@ -149,6 +149,86 @@ export function extractClause(
   return null;
 }
 
+/** 单个结构化预警子条件 */
+export interface WarningConditionClause {
+  /** 指标子项中文名称（如“收缩压”“静息心率”） */
+  label: string;
+  /** 比较操作符键 */
+  operator: ThresholdOperatorKey;
+  /** 比较符号（≥ / > / ≤ / <） */
+  operatorSymbol: string;
+  /** 格式化后的阈值数值文本 */
+  valueText: string;
+  /** 指标单位 */
+  unit: string;
+}
+
+/** 解析后的完整预警触发条件结构 */
+export interface ParsedWarningCondition {
+  /** 条件子句列表（单条件 1 项，双条件 2 项，未配置 0 项） */
+  clauses: WarningConditionClause[];
+  /** 多条件时的逻辑连接关系，单条件或空条件时为 null */
+  logic: ConditionLogic | null;
+}
+
+/**
+ * 格式化阈值数值显示（血糖整数自动补齐一位小数，符合临床读数习惯）
+ *
+ * @param metricType 监测指标类型
+ * @param value 阈值数值
+ * @returns 格式化后的数值文本
+ */
+function formatThresholdValue(metricType: WarningMetricType, value: number): string {
+  if (metricType === 'BLOOD_GLUCOSE' && Number.isInteger(value)) {
+    return value.toFixed(1);
+  }
+  return String(value);
+}
+
+/**
+ * 解析结构化阈值条件表达式为前端可直接渲染的子句列表与逻辑关系
+ *
+ * @param metricType 监测指标类型
+ * @param expr 结构化条件表达式
+ * @returns 解析后的子条件与逻辑关系对象
+ */
+export function parseWarningCondition(
+  metricType: WarningMetricType,
+  expr: WarningConditionExpr
+): ParsedWarningCondition {
+  const meta = WARNING_METRIC_META[metricType];
+  const clauses: WarningConditionClause[] = [];
+
+  const primaryClause = extractClause(expr, 'primary');
+  if (primaryClause) {
+    clauses.push({
+      label: meta.primaryLabel,
+      operator: primaryClause.operator,
+      operatorSymbol: OPERATOR_SYMBOL_MAP[primaryClause.operator],
+      valueText: formatThresholdValue(metricType, primaryClause.value),
+      unit: meta.unit,
+    });
+  }
+
+  if (meta.hasSecondary && meta.secondaryLabel) {
+    const secondaryClause = extractClause(expr, 'secondary');
+    if (secondaryClause) {
+      clauses.push({
+        label: meta.secondaryLabel,
+        operator: secondaryClause.operator,
+        operatorSymbol: OPERATOR_SYMBOL_MAP[secondaryClause.operator],
+        valueText: formatThresholdValue(metricType, secondaryClause.value),
+        unit: meta.unit,
+      });
+    }
+  }
+
+  return {
+    clauses,
+    logic: clauses.length > 1 ? (expr.logic ?? 'OR') : null,
+  };
+}
+
 /**
  * 将结构化预警阈值 JSON 翻译为管理员可读的中文自然语言条件
  *
@@ -157,29 +237,16 @@ export function extractClause(
  * @returns 可读中文条件摘要
  */
 export function formatWarningCondition(metricType: WarningMetricType, expr: WarningConditionExpr): string {
-  const meta = WARNING_METRIC_META[metricType];
-  const parts: string[] = [];
-
-  const primaryClause = extractClause(expr, 'primary');
-  if (primaryClause) {
-    parts.push(`${meta.primaryLabel} ${OPERATOR_SYMBOL_MAP[primaryClause.operator]} ${primaryClause.value} ${meta.unit}`);
-  }
-
-  if (meta.hasSecondary && meta.secondaryLabel) {
-    const secondaryClause = extractClause(expr, 'secondary');
-    if (secondaryClause) {
-      parts.push(
-        `${meta.secondaryLabel} ${OPERATOR_SYMBOL_MAP[secondaryClause.operator]} ${secondaryClause.value} ${meta.unit}`
-      );
-    }
-  }
-
-  if (parts.length === 0) {
+  const parsed = parseWarningCondition(metricType, expr);
+  if (parsed.clauses.length === 0) {
     return '暂未配置数值阈值';
   }
+  const parts = parsed.clauses.map(
+    (clause) => `${clause.label} ${clause.operatorSymbol} ${clause.valueText} ${clause.unit}`
+  );
   if (parts.length === 1) {
     return parts[0];
   }
-  const connector = expr.logic === 'AND' ? ' 且 ' : ' 或 ';
+  const connector = parsed.logic === 'AND' ? ' 且 ' : ' 或 ';
   return parts.join(connector);
 }

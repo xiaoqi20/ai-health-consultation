@@ -14,13 +14,13 @@ import {
   WARNING_METRIC_OPTIONS,
   WARNING_RISK_META,
   WARNING_RISK_OPTIONS,
-  formatWarningCondition,
   type EnableStatus,
   type WarningMetricType,
   type WarningRiskLevel,
 } from '/@/constants/business/warning-rule-const';
 import type { HealthWarningRule, SaveWarningRuleForm } from '/@/api/business/warning-rule-api';
 import WarningRuleDrawer from './components/warning-rule-drawer.vue';
+import WarningConditionDisplay from './components/warning-condition-display.vue';
 
 /** 对齐数据库预置种子的 6 条预警规则静态数据集 */
 const INITIAL_RULES: HealthWarningRule[] = [
@@ -131,7 +131,7 @@ const columns: TableColumnsType<HealthWarningRule> = [
   { title: '规则名称 / 编码', dataIndex: 'titleTemplate', key: 'titleTemplate', width: 220 },
   { title: '监测指标', dataIndex: 'metricType', key: 'metricType', width: 115 },
   { title: '风险级别', dataIndex: 'riskLevel', key: 'riskLevel', width: 120 },
-  { title: '触发条件', key: 'condition', width: 280 },
+  { title: '触发条件', key: 'condition', width: 260 },
   { title: '版本', dataIndex: 'version', key: 'version', width: 80, align: 'center' },
   { title: '启停状态', dataIndex: 'status', key: 'status', width: 110, align: 'center' },
   { title: '更新时间', dataIndex: 'updatedAt', key: 'updatedAt', width: 165 },
@@ -350,7 +350,7 @@ function handleSaveRule(payload: SaveWarningRuleForm, editingId: number | null):
           </template>
 
           <template v-else-if="column.key === 'condition'">
-            <span class="condition-summary">{{ formatWarningCondition(record.metricType, record.conditionExpr) }}</span>
+            <WarningConditionDisplay :metric-type="record.metricType" :condition-expr="record.conditionExpr" />
           </template>
 
           <template v-else-if="column.key === 'status'">
@@ -384,10 +384,5 @@ function handleSaveRule(payload: SaveWarningRuleForm, editingId: number | null):
 <style scoped lang="less">
 .code-font {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-}
-
-.condition-summary {
-  font-weight: 500;
-  color: #1e293b;
 }
 </style>

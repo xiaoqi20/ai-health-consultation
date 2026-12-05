@@ -12,7 +12,6 @@ import {
   WARNING_METRIC_OPTIONS,
   WARNING_RISK_OPTIONS,
   extractClause,
-  formatWarningCondition,
   type ConditionLogic,
   type EnableStatus,
   type ThresholdOperatorKey,
@@ -21,6 +20,7 @@ import {
   type WarningRiskLevel,
 } from '/@/constants/business/warning-rule-const';
 import type { HealthWarningRule, SaveWarningRuleForm } from '/@/api/business/warning-rule-api';
+import WarningConditionDisplay from './warning-condition-display.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -95,11 +95,6 @@ const builtConditionExpr = computed<WarningConditionExpr>(() => {
   }
   return expr;
 });
-
-/** 实时中文条件预览 */
-const previewConditionText = computed(() =>
-  formatWarningCondition(formState.metricType, builtConditionExpr.value)
-);
 
 /** 表单校验规则 */
 const rules: Record<string, Rule[]> = {
@@ -339,7 +334,7 @@ async function handleSubmit(): Promise<void> {
 
         <div class="condition-preview">
           <span class="preview-label">规则生效条件预览：</span>
-          <span class="preview-text">{{ previewConditionText }}</span>
+          <WarningConditionDisplay :metric-type="formState.metricType" :condition-expr="builtConditionExpr" />
         </div>
       </div>
 
@@ -421,20 +416,26 @@ async function handleSubmit(): Promise<void> {
 }
 
 .condition-preview {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
   margin-top: 6px;
-  padding: 8px 12px;
+  padding: 10px 12px;
   border-radius: 8px;
   background-color: #eef4ff;
   font-size: 13px;
+
+  /* 预览浅蓝底上让白色胶囊边框更分明 */
+  :deep(.condition-chip) {
+    background-color: #ffffff;
+    border-color: #dbeafe;
+  }
 }
 
 .preview-label {
   color: #4e5969;
-}
-
-.preview-text {
-  font-weight: 600;
-  color: #165dff;
+  font-weight: 500;
 }
 
 .drawer-footer-actions {
