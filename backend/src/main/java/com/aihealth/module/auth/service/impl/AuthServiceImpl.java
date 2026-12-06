@@ -73,7 +73,7 @@ public class AuthServiceImpl implements AuthService {
      */
     @Override
     public SendSmsVO sendSmsCode(SendSmsDTO dto) {
-        // 1、生成 6 位验证码放进内存，同时校验有没有在 60 秒冷却期内
+        // 1、生成 6 位验证码写入验证码存储（优先 Redis，异常时自动降级本机内存），同时校验冷却期
         String code = smsCodeStore.generateAndSave(dto.phone());
         // 2、本地开发开关打开时才把 mockCode 返给前端，方便直接联调
         String mockCode = appProperties.getSms().isExposeMockCode() ? code : null;

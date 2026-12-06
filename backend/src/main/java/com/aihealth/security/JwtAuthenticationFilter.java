@@ -54,12 +54,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             FilterChain filterChain) throws ServletException, IOException {
         // 1、从 Authorization 请求头里截出 Bearer 后面的 Token 字符串
         String token = resolveBearerToken(request.getHeader(HttpHeaders.AUTHORIZATION));
-        // 2、只有当 Token 不为空、没在退出黑名单里、且当前还没登录时才去解析
-        if (token != null && !tokenBlacklistStore.isRevoked(token)
-                && SecurityContextHolder.getContext().getAuthentication() == null) {
+        // 2、先本地完成 JWT 验签与过期校验，有效后再查黑名单，避免无效或过期令牌穿透打到 Redis
+        if (token != null && SecurityContextHolder.getContext().getAuthentication() == null) {
             Optional<LoginUser> parsed = jwtTokenProvider.parseToken(token);
-            // 3、解析成功后，把用户 ID 和角色权限塞进安全上下文，后面的 Controller 就能直接拿到
-            if (parsed.isPresent()) {
+            // 3、解析成功且未被主动拉黑时，把用户 ID 和角色权限塞进安全上下文
+            if (parsed.isPresent() && !tokenBlacklistStore.isRevoked(token)) {
                 LoginUser loginUser = parsed.get();
                 UsernamePasswordAuthenticationToken authentication =
                         new UsernamePasswordAuthenticationToken(
