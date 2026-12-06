@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -162,6 +163,32 @@ class AdminWarningRuleControllerTest {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(40000));
+    }
+
+    @Test
+    @DisplayName("底层抛出 DuplicateKeyException 时全局异常处理应转为 code=40000")
+    void shouldReturnBadRequestWhenDuplicateKeyExceptionOccurs() throws Exception {
+        String adminToken = jwtTokenProvider.generateAdminToken(1L, "admin", "SUPER_ADMIN");
+        when(adminWarningRuleService.createRule(eq(1L), any()))
+                .thenThrow(new DuplicateKeyException("Duplicate entry 'BP_HIGH_HIGH'"));
+
+        String validBody = """
+                {
+                  "ruleCode": "BP_HIGH_HIGH",
+                  "metricType": "BLOOD_PRESSURE",
+                  "riskLevel": "HIGH",
+                  "conditionExpr": {"primaryGte": 160, "secondaryGte": 100, "logic": "OR"},
+                  "titleTemplate": "血压明显升高提示",
+                  "adviceTemplate": "建议静坐休息后复测，必要时及时就医。"
+                }
+                """;
+        mockMvc.perform(post("/api/admin/warning-rules")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validBody)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(40000))
+                .andExpect(jsonPath("$.msg").value("数据已存在，请勿重复提交"));
     }
 
     private HealthWarningRuleVO sampleRuleVo(Long id, String status) {

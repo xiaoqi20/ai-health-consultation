@@ -3,7 +3,11 @@ package com.aihealth.module.health.service.impl;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -23,6 +27,7 @@ import com.aihealth.module.health.vo.HealthWarningRuleVO;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
@@ -34,7 +39,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.data.redis.core.script.RedisScript;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -52,6 +60,8 @@ class AdminWarningRuleServiceImplTest {
     private ObjectProvider<StringRedisTemplate> redisTemplateProvider;
 
     private WarningRuleCache warningRuleCache;
+    private HotspotRedisClient redisClient;
+    private ObjectMapper objectMapper;
     private AdminWarningRuleServiceImpl adminWarningRuleService;
 
     /**
@@ -68,12 +78,14 @@ class AdminWarningRuleServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        ObjectMapper objectMapper = new ObjectMapper();
+        objectMapper = new ObjectMapper();
         AppProperties appProperties = new AppProperties();
         appProperties.getCache().setRedisEnabled(false);
-        HotspotRedisClient redisClient = new HotspotRedisClient(redisTemplateProvider, appProperties, objectMapper, Runnable::run);
+        redisClient = new HotspotRedisClient(redisTemplateProvider, appProperties, objectMapper, Runnable::run);
         warningRuleCache = new WarningRuleCache(warningRuleMapper, redisClient, appProperties, objectMapper);
-        adminWarningRuleService = new AdminWarningRuleServiceImpl(warningRuleMapper, warningRuleCache, objectMapper);
+        adminWarningRuleService = new AdminWarningRuleServiceImpl(
+                warningRuleMapper, warningRuleCache, redisClient, objectMapper
+        );
     }
 
     @Test
@@ -173,8 +185,6 @@ class AdminWarningRuleServiceImplTest {
     @Test
     @DisplayName("单值指标携带副指标阈值条件时应校验拦截")
     void shouldRejectSecondaryConditionOnSingleValueMetric() {
-        when(warningRuleMapper.selectCount(any())).thenReturn(0L);
-
         WarningConditionExprDTO expr = new WarningConditionExprDTO();
         expr.setPrimaryGt(new BigDecimal("100"));
         expr.setSecondaryGte(new BigDecimal("60"));
@@ -190,13 +200,12 @@ class AdminWarningRuleServiceImplTest {
         assertThatThrownBy(() -> adminWarningRuleService.createRule(1L, dto))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("不支持配置副指标触发条件");
+        verify(warningRuleMapper, never()).selectCount(any());
     }
 
     @Test
     @DisplayName("主指标阈值超出合理生理区间时应校验拒绝")
     void shouldRejectOutOfRangePrimaryThreshold() {
-        when(warningRuleMapper.selectCount(any())).thenReturn(0L);
-
         WarningConditionExprDTO expr = new WarningConditionExprDTO();
         expr.setPrimaryGte(new BigDecimal("500"));
 
@@ -211,6 +220,7 @@ class AdminWarningRuleServiceImplTest {
         assertThatThrownBy(() -> adminWarningRuleService.createRule(1L, dto))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("不能高于 260");
+        verify(warningRuleMapper, never()).selectCount(any());
     }
 
     @Test
@@ -265,5 +275,126 @@ class AdminWarningRuleServiceImplTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting(ex -> ((BusinessException) ex).getCode())
                 .isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+    }
+
+    @Test
+    @DisplayName("并发插入触发唯一索引冲突时应转为 BAD_REQUEST 业务异常")
+    void shouldConvertDuplicateKeyExceptionToBadRequestOnConcurrentInsert() {
+        when(warningRuleMapper.selectCount(any())).thenReturn(0L);
+        when(warningRuleMapper.insert(any(HealthWarningRule.class)))
+                .thenThrow(new DuplicateKeyException("Duplicate entry 'BP_DUP_RACE'"));
+
+        CreateWarningRuleDTO dto = validRuleDto("bp_dup_race");
+
+        assertThatThrownBy(() -> adminWarningRuleService.createRule(1L, dto))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> {
+                    BusinessException bizEx = (BusinessException) ex;
+                    assertThat(bizEx.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+                    assertThat(bizEx.getMessage()).contains("规则编码已存在：BP_DUP_RACE");
+                });
+    }
+
+    @Test
+    @DisplayName("Redis 编码级创建锁已被占用时应直接拒绝，不查库也不释放他人锁")
+    @SuppressWarnings("unchecked")
+    void shouldRejectImmediatelyWhenRedisCreateLockOccupied() {
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> valueOps = mock(ValueOperations.class);
+        when(redisTemplateProvider.getIfAvailable()).thenReturn(redisTemplate);
+        when(redisTemplate.opsForValue()).thenReturn(valueOps);
+        when(valueOps.setIfAbsent(eq("aihealth:lock:warning-rule:create:BP_LOCKED"), anyString(), any(Duration.class)))
+                .thenReturn(Boolean.FALSE);
+
+        AdminWarningRuleServiceImpl redisProtectedService = buildServiceWithRedisEnabled();
+        CreateWarningRuleDTO dto = validRuleDto("bp_locked");
+
+        assertThatThrownBy(() -> redisProtectedService.createRule(1L, dto))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> {
+                    BusinessException bizEx = (BusinessException) ex;
+                    assertThat(bizEx.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+                    assertThat(bizEx.getMessage()).contains("规则编码已存在或正在创建中：BP_LOCKED");
+                });
+        verify(warningRuleMapper, never()).selectCount(any());
+        verify(warningRuleMapper, never()).insert(any(HealthWarningRule.class));
+        verify(redisTemplate, never()).execute(any(RedisScript.class), anyList(), any());
+    }
+
+    @Test
+    @DisplayName("Redis 抢锁成功且落库完成后应通过 Lua 脚本安全释放互斥锁")
+    @SuppressWarnings("unchecked")
+    void shouldAcquireAndReleaseRedisLockWhenCreateRuleSucceeds() {
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> valueOps = mock(ValueOperations.class);
+        when(redisTemplateProvider.getIfAvailable()).thenReturn(redisTemplate);
+        when(redisTemplate.opsForValue()).thenReturn(valueOps);
+        when(valueOps.setIfAbsent(eq("aihealth:lock:warning-rule:create:BP_LOCK_OK"), anyString(), any(Duration.class)))
+                .thenReturn(Boolean.TRUE);
+        when(warningRuleMapper.selectCount(any())).thenReturn(0L);
+        doAnswer(invocation -> {
+            HealthWarningRule inserted = invocation.getArgument(0);
+            inserted.setId(88L);
+            return 1;
+        }).when(warningRuleMapper).insert(any(HealthWarningRule.class));
+
+        AdminWarningRuleServiceImpl redisProtectedService = buildServiceWithRedisEnabled();
+        HealthWarningRuleVO created = redisProtectedService.createRule(2L, validRuleDto("bp_lock_ok"));
+
+        assertThat(created.id()).isEqualTo(88L);
+        assertThat(created.ruleCode()).isEqualTo("BP_LOCK_OK");
+        verify(redisTemplate).execute(any(RedisScript.class), eq(List.of("aihealth:lock:warning-rule:create:BP_LOCK_OK")), any());
+    }
+
+    @Test
+    @DisplayName("Redis 加锁异常时应降级放行，并由数据库唯一索引异常兜底转为 BAD_REQUEST")
+    @SuppressWarnings("unchecked")
+    void shouldDegradeToDatabaseWhenRedisLockThrowsException() {
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> valueOps = mock(ValueOperations.class);
+        when(redisTemplateProvider.getIfAvailable()).thenReturn(redisTemplate);
+        when(redisTemplate.opsForValue()).thenReturn(valueOps);
+        when(valueOps.setIfAbsent(anyString(), anyString(), any(Duration.class)))
+                .thenThrow(new RuntimeException("redis timeout"));
+        when(warningRuleMapper.selectCount(any())).thenReturn(0L);
+        when(warningRuleMapper.insert(any(HealthWarningRule.class)))
+                .thenThrow(new DuplicateKeyException("Duplicate entry"));
+
+        AdminWarningRuleServiceImpl redisProtectedService = buildServiceWithRedisEnabled();
+        CreateWarningRuleDTO dto = validRuleDto("bp_redis_down");
+
+        assertThatThrownBy(() -> redisProtectedService.createRule(1L, dto))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> {
+                    BusinessException bizEx = (BusinessException) ex;
+                    assertThat(bizEx.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+                    assertThat(bizEx.getMessage()).contains("规则编码已存在：BP_REDIS_DOWN");
+                });
+        verify(redisTemplate, never()).execute(any(RedisScript.class), anyList(), any());
+    }
+
+    private AdminWarningRuleServiceImpl buildServiceWithRedisEnabled() {
+        AppProperties enabledProps = new AppProperties();
+        enabledProps.getCache().setRedisEnabled(true);
+        HotspotRedisClient enabledRedisClient = new HotspotRedisClient(
+                redisTemplateProvider, enabledProps, objectMapper, Runnable::run
+        );
+        WarningRuleCache enabledCache = new WarningRuleCache(
+                warningRuleMapper, enabledRedisClient, enabledProps, objectMapper
+        );
+        return new AdminWarningRuleServiceImpl(warningRuleMapper, enabledCache, enabledRedisClient, objectMapper);
+    }
+
+    private CreateWarningRuleDTO validRuleDto(String ruleCode) {
+        WarningConditionExprDTO expr = new WarningConditionExprDTO();
+        expr.setPrimaryGte(new BigDecimal("160"));
+        CreateWarningRuleDTO dto = new CreateWarningRuleDTO();
+        dto.setRuleCode(ruleCode);
+        dto.setMetricType("BLOOD_PRESSURE");
+        dto.setRiskLevel("HIGH");
+        dto.setConditionExpr(expr);
+        dto.setTitleTemplate("血压升高提示");
+        dto.setAdviceTemplate("请静坐后复测。");
+        return dto;
     }
 }

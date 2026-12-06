@@ -3,6 +3,7 @@ package com.aihealth.common.exception;
 import com.aihealth.common.result.ErrorCode;
 import com.aihealth.common.result.Result;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -131,6 +132,20 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<Result<Void>> handleAccessDenied(AccessDeniedException ex) {
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Result.fail(ErrorCode.FORBIDDEN));
+    }
+
+    /**
+     * 处理数据库唯一索引冲突，转为标准业务参数错误提示前端
+     *
+     * @param ex 唯一键重复异常
+     * @return 40000 业务提示响应
+     * @author xiaoqi
+     * @date 2026-12-06
+     */
+    @ExceptionHandler(DuplicateKeyException.class)
+    public ResponseEntity<Result<Void>> handleDuplicateKey(DuplicateKeyException ex) {
+        log.warn("数据唯一约束冲突: {}", ex.getMessage());
+        return ResponseEntity.ok(Result.fail(ErrorCode.BAD_REQUEST.getCode(), "数据已存在，请勿重复提交"));
     }
 
     /**

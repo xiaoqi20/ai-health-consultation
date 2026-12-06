@@ -1,5 +1,7 @@
 package com.aihealth.module.health.service.impl;
 
+import com.aihealth.common.cache.HotspotRedisClient;
+import com.aihealth.common.cache.HotspotRedisClient.LockAcquireResult;
 import com.aihealth.common.exception.BusinessException;
 import com.aihealth.common.result.ErrorCode;
 import com.aihealth.common.result.PageVO;
@@ -17,10 +19,13 @@ import com.aihealth.module.health.service.WarningRuleCache;
 import com.aihealth.module.health.vo.HealthWarningRuleVO;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
@@ -37,8 +42,15 @@ public class AdminWarningRuleServiceImpl implements AdminWarningRuleService {
     /** 默认规则版本号 */
     private static final String DEFAULT_VERSION = "v1.0";
 
+    /** 新增预警规则 Redis 编码级互斥锁键前缀 */
+    private static final String CREATE_RULE_LOCK_PREFIX = "aihealth:lock:warning-rule:create:";
+
+    /** 新增预警规则写前互斥锁租约时长 */
+    private static final Duration CREATE_RULE_LOCK_TTL = Duration.ofSeconds(3);
+
     private final HealthWarningRuleMapper warningRuleMapper;
     private final WarningRuleCache warningRuleCache;
+    private final HotspotRedisClient hotspotRedisClient;
     private final ObjectMapper objectMapper;
 
     /**
@@ -99,42 +111,59 @@ public class AdminWarningRuleServiceImpl implements AdminWarningRuleService {
      */
     @Override
     public HealthWarningRuleVO createRule(Long adminId, CreateWarningRuleDTO dto) {
-        // 1、规范化规则编码并校验唯一性
+        // 1、纯内存参数与阈值合法性校验前置，避免非法请求消耗数据库或 Redis 资源
         String normalizedCode = dto.getRuleCode().trim().toUpperCase(Locale.ROOT);
-        Long duplicateCount = warningRuleMapper.selectCount(
-                new LambdaQueryWrapper<HealthWarningRule>()
-                        .eq(HealthWarningRule::getRuleCode, normalizedCode)
-        );
-        if (duplicateCount != null && duplicateCount > 0) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "规则编码已存在：" + normalizedCode);
-        }
-
-        // 2、校验指标、风险级别、启停状态及阈值条件范围
         HealthMetricType metricType = HealthMetricType.fromCode(dto.getMetricType());
         WarningRiskLevel riskLevel = WarningRiskLevel.fromCodeOrThrow(dto.getRiskLevel());
         RuleStatus ruleStatus = RuleStatus.fromCodeOrDefault(dto.getStatus(), RuleStatus.ENABLED);
         WarningConditionExprDTO normalizedCondition = validateAndNormalizeCondition(metricType, dto.getConditionExpr());
         String conditionJson = serializeConditionExpr(normalizedCondition);
 
-        // 3、组装实体并落库保存
-        LocalDateTime now = LocalDateTime.now();
-        HealthWarningRule rule = HealthWarningRule.builder()
-                .ruleCode(normalizedCode)
-                .metricType(metricType.name())
-                .riskLevel(riskLevel.name())
-                .conditionExpr(conditionJson)
-                .titleTemplate(dto.getTitleTemplate().trim())
-                .adviceTemplate(dto.getAdviceTemplate().trim())
-                .version(normalizeVersion(dto.getVersion()))
-                .status(ruleStatus.getCode())
-                .reviewedBy(adminId)
-                .effectiveAt(ruleStatus == RuleStatus.ENABLED ? now : null)
-                .createdAt(now)
-                .updatedAt(now)
-                .build();
-        warningRuleMapper.insert(rule);
-        warningRuleCache.evict();
-        return HealthWarningRuleVO.from(rule, normalizedCondition);
+        // 2、基于 Redis 编码级互斥锁拦截瞬时重复并发提交（Redis 异常时自动降级放行）
+        String lockKey = CREATE_RULE_LOCK_PREFIX + normalizedCode;
+        String lockToken = UUID.randomUUID().toString();
+        LockAcquireResult lockResult = hotspotRedisClient.tryAcquireLock(lockKey, lockToken, CREATE_RULE_LOCK_TTL);
+        if (lockResult == LockAcquireResult.ALREADY_LOCKED) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "规则编码已存在或正在创建中：" + normalizedCode);
+        }
+
+        // 3、在锁保护下执行查重、写库（异常兜底唯一约束冲突）与缓存刷新
+        try {
+            Long duplicateCount = warningRuleMapper.selectCount(
+                    new LambdaQueryWrapper<HealthWarningRule>()
+                            .eq(HealthWarningRule::getRuleCode, normalizedCode)
+            );
+            if (duplicateCount != null && duplicateCount > 0) {
+                throw new BusinessException(ErrorCode.BAD_REQUEST, "规则编码已存在：" + normalizedCode);
+            }
+
+            LocalDateTime now = LocalDateTime.now();
+            HealthWarningRule rule = HealthWarningRule.builder()
+                    .ruleCode(normalizedCode)
+                    .metricType(metricType.name())
+                    .riskLevel(riskLevel.name())
+                    .conditionExpr(conditionJson)
+                    .titleTemplate(dto.getTitleTemplate().trim())
+                    .adviceTemplate(dto.getAdviceTemplate().trim())
+                    .version(normalizeVersion(dto.getVersion()))
+                    .status(ruleStatus.getCode())
+                    .reviewedBy(adminId)
+                    .effectiveAt(ruleStatus == RuleStatus.ENABLED ? now : null)
+                    .createdAt(now)
+                    .updatedAt(now)
+                    .build();
+            try {
+                warningRuleMapper.insert(rule);
+            } catch (DuplicateKeyException ex) {
+                throw new BusinessException(ErrorCode.BAD_REQUEST, "规则编码已存在：" + normalizedCode);
+            }
+            warningRuleCache.evict();
+            return HealthWarningRuleVO.from(rule, normalizedCondition);
+        } finally {
+            if (lockResult == LockAcquireResult.ACQUIRED) {
+                hotspotRedisClient.releaseLock(lockKey, lockToken);
+            }
+        }
     }
 
     /**

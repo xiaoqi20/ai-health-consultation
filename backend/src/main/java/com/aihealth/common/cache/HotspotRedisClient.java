@@ -2,6 +2,7 @@ package com.aihealth.common.cache;
 
 import com.aihealth.config.AppProperties;
 import java.time.Duration;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -11,6 +12,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -29,6 +31,12 @@ public class HotspotRedisClient {
 
     /** 消息体中实例标识与缓存域名称的分隔符 */
     public static final String MESSAGE_DELIMITER = ":";
+
+    /** 原子校验令牌并释放互斥锁的 Lua 脚本 */
+    private static final DefaultRedisScript<Long> RELEASE_LOCK_SCRIPT = new DefaultRedisScript<>(
+            "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
+            Long.class
+    );
 
     private final ObjectProvider<StringRedisTemplate> redisTemplateProvider;
     private final AppProperties appProperties;
@@ -215,6 +223,59 @@ public class HotspotRedisClient {
     }
 
     /**
+     * 基于 SET NX PX 语义尝试获取轻量分布式互斥锁，Redis 不可用或异常时自动降级
+     *
+     * @param lockKey 互斥锁键名
+     * @param token   本次持锁请求唯一令牌（用于安全释放）
+     * @param ttl     锁自动过期时长
+     * @return 抢锁结果（成功、已被占用或降级放行）
+     * @author xiaoqi
+     * @date 2026-12-06
+     */
+    public LockAcquireResult tryAcquireLock(String lockKey, String token, Duration ttl) {
+        if (lockKey == null || lockKey.isBlank() || token == null || token.isBlank()
+                || ttl == null || ttl.isZero() || ttl.isNegative()) {
+            return LockAcquireResult.DEGRADED;
+        }
+        StringRedisTemplate redisTemplate = availableTemplate();
+        if (redisTemplate == null) {
+            return LockAcquireResult.DEGRADED;
+        }
+        try {
+            Boolean acquired = redisTemplate.opsForValue().setIfAbsent(lockKey, token, ttl);
+            return Boolean.TRUE.equals(acquired)
+                    ? LockAcquireResult.ACQUIRED
+                    : LockAcquireResult.ALREADY_LOCKED;
+        } catch (Exception ex) {
+            log.warn("获取 Redis 互斥锁失败，已降级交由数据库唯一约束兜底，key={}，原因={}", lockKey, ex.getMessage());
+            return LockAcquireResult.DEGRADED;
+        }
+    }
+
+    /**
+     * 通过 Lua 脚本原子校验令牌后释放互斥锁，防止租约过期后误删其他请求持有的锁
+     *
+     * @param lockKey 互斥锁键名
+     * @param token   抢锁时生成的唯一令牌
+     * @author xiaoqi
+     * @date 2026-12-06
+     */
+    public void releaseLock(String lockKey, String token) {
+        if (lockKey == null || lockKey.isBlank() || token == null || token.isBlank()) {
+            return;
+        }
+        StringRedisTemplate redisTemplate = availableTemplate();
+        if (redisTemplate == null) {
+            return;
+        }
+        try {
+            redisTemplate.execute(RELEASE_LOCK_SCRIPT, Collections.singletonList(lockKey), token);
+        } catch (Exception ex) {
+            log.warn("释放 Redis 互斥锁失败，将等待租约自动过期，key={}，原因={}", lockKey, ex.getMessage());
+        }
+    }
+
+    /**
      * 获取当前可用且已启用的 StringRedisTemplate 实例
      *
      * @return 启用时返回模板实例，否则返回 null
@@ -226,5 +287,20 @@ public class HotspotRedisClient {
             return null;
         }
         return redisTemplateProvider.getIfAvailable();
+    }
+
+    /**
+     * 分布式互斥锁抢占状态枚举
+     *
+     * @author xiaoqi
+     * @date 2026-12-06
+     */
+    public enum LockAcquireResult {
+        /** 成功获取互斥锁 */
+        ACQUIRED,
+        /** 互斥锁已被其他并发请求占用 */
+        ALREADY_LOCKED,
+        /** Redis 未启用或执行异常，已降级放行由数据库唯一约束兜底 */
+        DEGRADED
     }
 }
