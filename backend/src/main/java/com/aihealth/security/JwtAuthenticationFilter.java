@@ -5,6 +5,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.http.HttpHeaders;
@@ -60,11 +61,16 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             // 3、解析成功且未被主动拉黑时，把用户 ID 和角色权限塞进安全上下文
             if (parsed.isPresent() && !tokenBlacklistStore.isRevoked(token)) {
                 LoginUser loginUser = parsed.get();
+                List<SimpleGrantedAuthority> authorities = new ArrayList<>();
+                authorities.add(new SimpleGrantedAuthority(loginUser.role()));
+                if (loginUser.roleCode() != null && !loginUser.roleCode().isBlank()) {
+                    authorities.add(new SimpleGrantedAuthority("ROLE_" + loginUser.roleCode().trim()));
+                }
                 UsernamePasswordAuthenticationToken authentication =
                         new UsernamePasswordAuthenticationToken(
                                 loginUser,
                                 null,
-                                List.of(new SimpleGrantedAuthority(loginUser.role())));
+                                authorities);
                 authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                 SecurityContextHolder.getContext().setAuthentication(authentication);
             }

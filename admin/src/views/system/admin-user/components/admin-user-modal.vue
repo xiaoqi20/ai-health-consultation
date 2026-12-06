@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 管理员账号新增与编辑弹窗
+ * 管理员账号新增与编辑弹窗：直连后台超级管理员账号接口
  */
 import { computed, reactive, ref, shallowRef, watch } from 'vue';
 import type { FormInstance, Rule } from 'ant-design-vue/es/form';
@@ -10,11 +10,7 @@ import {
   type AdminAccountStatus,
   type AdminRoleCode,
 } from '/@/constants/business/medical-const';
-import type {
-  AdminAccount,
-  CreateAdminAccountForm,
-  UpdateAdminAccountForm,
-} from '/@/api/system/admin-user-api';
+import { adminUserApi, type AdminAccount } from '/@/api/system/admin-user-api';
 
 const props = withDefaults(
   defineProps<{
@@ -34,10 +30,8 @@ const props = withDefaults(
 const emit = defineEmits<{
   /** 同步显隐 */
   (event: 'update:open', value: boolean): void;
-  /** 新增提交 */
-  (event: 'create', payload: CreateAdminAccountForm): void;
-  /** 编辑提交 */
-  (event: 'update', id: number, payload: UpdateAdminAccountForm): void;
+  /** 保存完成通知父页面刷新 */
+  (event: 'saved', account: AdminAccount, isEdit: boolean): void;
 }>();
 
 const formRef = ref<FormInstance | null>(null);
@@ -103,11 +97,17 @@ watch(
 );
 
 function handleCancel(): void {
+  if (submitting.value) {
+    return;
+  }
   emit('update:open', false);
 }
 
+/**
+ * 校验并提交新增或编辑管理员账号请求
+ */
 async function handleSubmit(): Promise<void> {
-  if (!formRef.value) {
+  if (!formRef.value || submitting.value) {
     return;
   }
   try {
@@ -119,21 +119,25 @@ async function handleSubmit(): Promise<void> {
   submitting.value = true;
   try {
     if (props.editingAccount) {
-      emit('update', props.editingAccount.id, {
+      const updated = await adminUserApi.updateAccount(props.editingAccount.id, {
         realName: formState.realName.trim(),
         roleCode: formState.roleCode,
         status: formState.status,
       });
+      emit('saved', updated, true);
     } else {
-      emit('create', {
+      const created = await adminUserApi.createAccount({
         username: formState.username.trim(),
         password: formState.password,
         realName: formState.realName.trim(),
         roleCode: formState.roleCode,
         status: formState.status,
       });
+      emit('saved', created, false);
     }
     emit('update:open', false);
+  } catch {
+    // 错误提示已由 axios 统一处理
   } finally {
     submitting.value = false;
   }
@@ -146,6 +150,8 @@ async function handleSubmit(): Promise<void> {
     :title="isEdit ? `编辑管理员 · ${props.editingAccount?.username}` : '新增管理员账号'"
     width="480px"
     :confirm-loading="submitting"
+    :closable="!submitting"
+    :mask-closable="!submitting"
     :destroy-on-close="true"
     @ok="handleSubmit"
     @cancel="handleCancel"

@@ -76,7 +76,7 @@
 | 热点缓存基础设施 | `common/cache/{HotspotCacheEvictHandler,HotspotRedisClient,HotspotCacheEvictSubscriber}.java` |
 | 安全与鉴权 | `security/{SecurityConfig,JwtTokenProvider,JwtAuthenticationFilter,SecurityUserContext,TokenBlacklistStore}.java` |
 | 文件与工具 | `module/library/service/LocalFileStorageService.java`、`common/oss/AliyunOssService.java`、`common/util/{PhoneMaskUtil,BeanCopyUtil,DateTimeUtil}.java` |
-| 业务域 `auth` | `module/auth/controller/{AppAuthController,AppUserController,AdminAuthController}.java`（含 `service/{AuthService,UserService,AdminAuthService}`、`entity/{SysUser,SysAdmin}`、`mapper/`、`dto/{AdminLoginDTO,UpdateAdminProfileDTO,ChangeAdminPasswordDTO}.java`、`vo/{LoginVO,AdminLoginVO,AdminProfileVO}.java` 等） |
+| 业务域 `auth` | `module/auth/controller/{AppAuthController,AppUserController,AdminAuthController,AdminAccountController}.java`（含 `service/{AuthService,UserService,AdminAuthService,AdminAccountService}`、`entity/{SysUser,SysAdmin}`、`enums/{AdminRoleCode,AdminAccountStatus}`、`mapper/`、`dto/{AdminLoginDTO,UpdateAdminProfileDTO,ChangeAdminPasswordDTO,CreateAdminAccountDTO,UpdateAdminAccountDTO,ResetAdminPasswordDTO}.java`、`vo/{LoginVO,AdminLoginVO,AdminProfileVO,AdminAccountVO}.java` 等） |
 | 业务域 `profile` | `module/profile/controller/AppHealthProfileController.java`（含对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `library` | `module/library/controller/AppHealthLibraryController.java`（含对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `consult` | `module/consult/controller/{AppConsultController,AdminDailyTipController}.java`（含 `client/AiConsultGatewayClient.java`、`service/DailyHealthTipCache.java` 及对应 `service/`、`mapper/`、`entity/`、`enums/`、`dto/`、`vo/`） |
@@ -84,9 +84,9 @@
 | 业务域 `health` | `module/health/controller/{AppHealthController,AdminWarningRuleController}.java`（含 `service/{WarningRuleCache,ParsedWarningCondition}.java`、`enums/` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `medication` | `module/medication/controller/AppMedicationController.java`（含 `enums/`、`MedicationReminderScheduler.java` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `device` | `module/device/controller/AppDeviceController.java`（含 `enums/` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
-| 业务域 `expert` | `module/expert/controller/{AppExpertController,AppHospitalController}.java`（含 `enums/` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
+| 业务域 `expert` | `module/expert/controller/{AppExpertController,AppHospitalController,AdminExpertController,AdminHospitalController}.java`（含 `enums/{ExpertStatus,HospitalStatus,...}` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `subscription` | `module/subscription/controller/{AppSubscriptionController,AppPointsController}.java`（含对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
-| 业务域 `feedback` | `module/feedback/controller/AppFeedbackController.java`（含 `service/{FeedbackService,impl/FeedbackServiceImpl}`、`mapper/UserFeedbackMapper`、`entity/UserFeedback`、`dto/CreateFeedbackDTO`、`vo/{FeedbackFileVO,UserFeedbackVO}`） |
+| 业务域 `feedback` | `module/feedback/controller/{AppFeedbackController,AdminFeedbackController}.java`（含 `enums/FeedbackStatus`、`service/{FeedbackService,AdminFeedbackService}`、`mapper/UserFeedbackMapper`、`entity/UserFeedback`、`dto/{CreateFeedbackDTO,HandleFeedbackDTO}`、`vo/{FeedbackFileVO,UserFeedbackVO,AdminFeedbackVO}`） |
 | 业务域 `dashboard` | `module/dashboard/controller/AdminDashboardController.java`、`service/{DashboardService,impl/DashboardServiceImpl}.java`、`mapper/DashboardStatMapper.java`、`vo/DashboardOverviewVO.java` |
 | Flyway 迁移脚本 | `src/main/resources/db/migration/{V1__init_p0,V2__init_p1,V3__init_p2,V4__seed_health_warning_rules,V5__seed_device_catalog,V6__seed_xiaomi_band_9_pro,V7__seed_experts_and_hospitals,V8__seed_default_admins,V9__seed_daily_health_tips}.sql` |
 

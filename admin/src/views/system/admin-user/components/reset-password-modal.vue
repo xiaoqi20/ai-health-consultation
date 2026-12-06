@@ -1,10 +1,10 @@
 <script setup lang="ts">
 /**
- * 重置管理员登录密码弹窗
+ * 重置管理员登录密码弹窗：直连后台密码重置接口
  */
 import { reactive, ref, shallowRef, watch } from 'vue';
 import type { FormInstance, Rule } from 'ant-design-vue/es/form';
-import type { AdminAccount } from '/@/api/system/admin-user-api';
+import { adminUserApi, type AdminAccount } from '/@/api/system/admin-user-api';
 
 const props = withDefaults(
   defineProps<{
@@ -21,8 +21,8 @@ const props = withDefaults(
 const emit = defineEmits<{
   /** 同步显隐 */
   (event: 'update:open', value: boolean): void;
-  /** 确认重置 */
-  (event: 'confirm', id: number, newPassword: string): void;
+  /** 重置完成通知父页面提示 */
+  (event: 'confirmed', account: AdminAccount): void;
 }>();
 
 const formRef = ref<FormInstance | null>(null);
@@ -65,11 +65,17 @@ watch(
 );
 
 function handleCancel(): void {
+  if (submitting.value) {
+    return;
+  }
   emit('update:open', false);
 }
 
+/**
+ * 校验并调用后端接口重置目标管理员密码
+ */
 async function handleSubmit(): Promise<void> {
-  if (!formRef.value || !props.targetAccount) {
+  if (!formRef.value || !props.targetAccount || submitting.value) {
     return;
   }
   try {
@@ -80,8 +86,13 @@ async function handleSubmit(): Promise<void> {
 
   submitting.value = true;
   try {
-    emit('confirm', props.targetAccount.id, formState.newPassword);
+    await adminUserApi.resetPassword(props.targetAccount.id, {
+      newPassword: formState.newPassword,
+    });
+    emit('confirmed', props.targetAccount);
     emit('update:open', false);
+  } catch {
+    // 错误提示已由 axios 统一处理
   } finally {
     submitting.value = false;
   }
@@ -94,6 +105,8 @@ async function handleSubmit(): Promise<void> {
     :title="props.targetAccount ? `重置密码 · ${props.targetAccount.username}` : '重置密码'"
     width="440px"
     :confirm-loading="submitting"
+    :closable="!submitting"
+    :mask-closable="!submitting"
     :destroy-on-close="true"
     @ok="handleSubmit"
     @cancel="handleCancel"

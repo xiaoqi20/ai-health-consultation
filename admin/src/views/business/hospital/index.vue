@@ -1,115 +1,40 @@
 <script setup lang="ts">
 /**
- * 附近医院管理页：支持省市与启停筛选、等宽经纬度展示及抽屉编辑
+ * 附近医院管理页：真实联调后端分页查询、经纬度展示、启停切换与机构维护
  */
-import { computed, reactive, ref, shallowRef } from 'vue';
-import { message, type TableColumnsType } from 'ant-design-vue';
+import { computed, onMounted, reactive, ref, shallowRef } from 'vue';
+import { message, type TableColumnsType, type TablePaginationConfig } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import TableOperator from '/@/components/support/table-operator/index.vue';
-import { useStaticTable } from '/@/composables/useStaticTable';
 import { CITY_OPTIONS } from '/@/constants/business/medical-const';
 import { ENABLE_STATUS_OPTIONS, type EnableStatus } from '/@/constants/business/warning-rule-const';
-import type { AdminHospital, SaveHospitalForm } from '/@/api/business/hospital-api';
+import { hospitalApi, type AdminHospital } from '/@/api/business/hospital-api';
 import HospitalFormDrawer from './components/hospital-form-drawer.vue';
 
-/** 对齐数据库预置种子的医院列表静态数据 */
-const INITIAL_HOSPITALS: AdminHospital[] = [
-  {
-    id: 1,
-    name: '北京协和医院（东单院区）',
-    levelTag: '三级甲等',
-    province: '北京',
-    city: '北京',
-    address: '北京市东城区帅府园一号',
-    phone: '010-69156114',
-    businessHours: '门诊 08:00-17:00（急诊 24 小时）',
-    latitude: 39.91231,
-    longitude: 116.41602,
-    bookingUrl: '',
-    status: 'ENABLED',
-  },
-  {
-    id: 2,
-    name: '首都医科大学附属北京同仁医院（崇文门院区）',
-    levelTag: '三级甲等',
-    province: '北京',
-    city: '北京',
-    address: '北京市东城区东交民巷1号',
-    phone: '010-58266699',
-    businessHours: '门诊 08:00-17:00（急诊 24 小时）',
-    latitude: 39.90328,
-    longitude: 116.41668,
-    bookingUrl: '',
-    status: 'ENABLED',
-  },
-  {
-    id: 3,
-    name: '上海交通大学医学院附属瑞金医院',
-    levelTag: '三级甲等',
-    province: '上海',
-    city: '上海',
-    address: '上海市黄浦区瑞金二路197号',
-    phone: '021-64370045',
-    businessHours: '门诊 08:00-17:00（急诊 24 小时）',
-    latitude: 31.21164,
-    longitude: 121.46752,
-    bookingUrl: '',
-    status: 'ENABLED',
-  },
-  {
-    id: 4,
-    name: '复旦大学附属华山医院',
-    levelTag: '三级甲等',
-    province: '上海',
-    city: '上海',
-    address: '上海市静安区乌鲁木齐中路12号',
-    phone: '021-52889999',
-    businessHours: '门诊 08:00-17:00（急诊 24 小时）',
-    latitude: 31.21593,
-    longitude: 121.44528,
-    bookingUrl: '',
-    status: 'ENABLED',
-  },
-  {
-    id: 5,
-    name: '中山大学附属第一医院',
-    levelTag: '三级甲等',
-    province: '广东',
-    city: '广州',
-    address: '广东省广州市越秀区中山二路58号',
-    phone: '020-87755766',
-    businessHours: '门诊 08:00-17:30（急诊 24 小时）',
-    latitude: 23.12776,
-    longitude: 113.28969,
-    bookingUrl: '',
-    status: 'ENABLED',
-  },
-  {
-    id: 6,
-    name: '浙江大学医学院附属第一医院（庆春院区）',
-    levelTag: '三级甲等',
-    province: '浙江',
-    city: '杭州',
-    address: '浙江省杭州市上城区庆春路79号',
-    phone: '0571-87236114',
-    businessHours: '门诊 08:00-17:00（急诊 24 小时）',
-    latitude: 30.25874,
-    longitude: 120.18061,
-    bookingUrl: '',
-    status: 'ENABLED',
-  },
-];
+/** 列表加载状态 */
+const loading = shallowRef(false);
+/** 当前页医院数据 */
+const hospitalsList = ref<AdminHospital[]>([]);
+/** 总记录数 */
+const total = shallowRef(0);
+/** 正在切换启停状态的医院 ID 集合 */
+const togglingIds = ref<Set<number>>(new Set());
+/** 正在删除的医院 ID 集合 */
+const deletingIds = ref<Set<number>>(new Set());
 
-const hospitalsList = ref<AdminHospital[]>(INITIAL_HOSPITALS.map((item) => ({ ...item })));
-
+/** 分页与筛选参数 */
 const queryForm = reactive<{
   keyword: string;
   city?: string;
   status?: EnableStatus;
+  pageNum: number;
+  pageSize: number;
 }>({
   keyword: '',
   city: undefined,
   status: undefined,
+  pageNum: 1,
+  pageSize: 10,
 });
 
 const drawerOpen = shallowRef(false);
@@ -125,35 +50,65 @@ const columns: TableColumnsType<AdminHospital> = [
   { title: '操作', key: 'action', width: 150, fixed: 'right' },
 ];
 
-const filteredHospitals = computed(() => {
-  const kw = queryForm.keyword.trim().toLowerCase();
-  return hospitalsList.value.filter((item) => {
-    const matchKw =
-      !kw ||
-      item.name.toLowerCase().includes(kw) ||
-      item.address.toLowerCase().includes(kw) ||
-      item.phone.includes(kw);
-    const matchCity = !queryForm.city || item.city === queryForm.city;
-    const matchStatus = !queryForm.status || item.status === queryForm.status;
-    return matchKw && matchCity && matchStatus;
-  });
+/** 受控分页配置 */
+const pagination = computed<TablePaginationConfig>(() => ({
+  current: queryForm.pageNum,
+  pageSize: queryForm.pageSize,
+  total: total.value,
+  showSizeChanger: true,
+  pageSizeOptions: ['10', '20', '50'],
+  showTotal: (t: number) => `共 ${t} 家`,
+}));
+
+/**
+ * 从后端分页加载附近医院列表
+ */
+async function fetchHospitals(): Promise<void> {
+  loading.value = true;
+  try {
+    const pageData = await hospitalApi.pageHospitals({
+      keyword: queryForm.keyword,
+      city: queryForm.city,
+      status: queryForm.status,
+      pageNum: queryForm.pageNum,
+      pageSize: queryForm.pageSize,
+    });
+    hospitalsList.value = pageData.list;
+    total.value = pageData.total;
+    queryForm.pageNum = pageData.pageNum;
+  } catch {
+    // 错误提示已由 axios 统一处理
+  } finally {
+    loading.value = false;
+  }
+}
+
+onMounted(() => {
+  void fetchHospitals();
 });
 
-const { pagedList, pagination, handleTableChange, resetPage } = useStaticTable(filteredHospitals);
-
 function handleSearch(): void {
-  resetPage();
+  queryForm.pageNum = 1;
+  void fetchHospitals();
 }
 
 function handleReset(): void {
   queryForm.keyword = '';
   queryForm.city = undefined;
   queryForm.status = undefined;
-  resetPage();
+  queryForm.pageNum = 1;
+  void fetchHospitals();
 }
 
-function handleRefresh(): void {
+async function handleRefresh(): Promise<void> {
+  await fetchHospitals();
   message.success('已刷新附近医院列表');
+}
+
+function handleTableChange(pag: TablePaginationConfig): void {
+  queryForm.pageNum = pag.current ?? 1;
+  queryForm.pageSize = pag.pageSize ?? 10;
+  void fetchHospitals();
 }
 
 function openCreateDrawer(): void {
@@ -166,34 +121,81 @@ function openEditDrawer(hospital: AdminHospital): void {
   drawerOpen.value = true;
 }
 
-function handleToggleStatus(hospital: AdminHospital, checked: unknown): void {
-  hospital.status = checked ? 'ENABLED' : 'DISABLED';
-  message.success(`「${hospital.name}」已${hospital.status === 'ENABLED' ? '启用' : '停用'}`);
+function isToggling(id: number): boolean {
+  return togglingIds.value.has(id);
 }
 
-function handleDeleteHospital(id: number): void {
-  hospitalsList.value = hospitalsList.value.filter((item) => item.id !== id);
-  message.success('已删除该医院记录');
+function isDeleting(id: number): boolean {
+  return deletingIds.value.has(id);
 }
 
-function handleSaveHospital(payload: SaveHospitalForm, editingId: number | null): void {
-  if (editingId !== null) {
-    const target = hospitalsList.value.find((item) => item.id === editingId);
-    if (!target) {
-      return;
-    }
-    Object.assign(target, payload);
-    message.success('医院信息已更新');
+/**
+ * 行内切换医院启停状态
+ *
+ * @param hospital 目标医院
+ * @param checked 开关目标值
+ */
+async function handleToggleStatus(hospital: AdminHospital, checked: unknown): Promise<void> {
+  if (isToggling(hospital.id)) {
     return;
   }
+  const nextStatus: EnableStatus = checked ? 'ENABLED' : 'DISABLED';
+  const nextSet = new Set(togglingIds.value);
+  nextSet.add(hospital.id);
+  togglingIds.value = nextSet;
+  try {
+    await hospitalApi.updateHospitalStatus(hospital.id, nextStatus);
+    message.success(`「${hospital.name}」已${nextStatus === 'ENABLED' ? '启用' : '停用'}`);
+    await fetchHospitals();
+  } catch {
+    // 错误提示已由 axios 统一处理
+  } finally {
+    const doneSet = new Set(togglingIds.value);
+    doneSet.delete(hospital.id);
+    togglingIds.value = doneSet;
+  }
+}
 
-  const nextId = hospitalsList.value.reduce((maxId, item) => Math.max(maxId, item.id), 0) + 1;
-  hospitalsList.value.unshift({
-    id: nextId,
-    ...payload,
-  });
-  resetPage();
-  message.success('已新增医院记录');
+/**
+ * 删除附近医院记录
+ *
+ * @param id 医院主键 ID
+ */
+async function handleDeleteHospital(id: number): Promise<void> {
+  if (isDeleting(id)) {
+    return;
+  }
+  const nextSet = new Set(deletingIds.value);
+  nextSet.add(id);
+  deletingIds.value = nextSet;
+  try {
+    await hospitalApi.deleteHospital(id);
+    message.success('已删除该医院记录');
+    if (hospitalsList.value.length === 1 && queryForm.pageNum > 1) {
+      queryForm.pageNum -= 1;
+    }
+    await fetchHospitals();
+  } catch {
+    // 错误提示已由 axios 统一处理
+  } finally {
+    const doneSet = new Set(deletingIds.value);
+    doneSet.delete(id);
+    deletingIds.value = doneSet;
+  }
+}
+
+/**
+ * 新增或编辑抽屉保存成功后刷新列表
+ *
+ * @param saved 保存后的医院记录
+ * @param isEdit 是否为编辑模式
+ */
+async function handleHospitalSaved(saved: AdminHospital, isEdit: boolean): Promise<void> {
+  message.success(isEdit ? `医院「${saved.name}」信息已更新` : `已新增医院「${saved.name}」`);
+  if (!isEdit) {
+    queryForm.pageNum = 1;
+  }
+  await fetchHospitals();
 }
 </script>
 
@@ -258,8 +260,9 @@ function handleSaveHospital(payload: SaveHospitalForm, editingId: number | null)
 
       <a-table
         row-key="id"
+        :loading="loading"
         :columns="columns"
-        :data-source="pagedList"
+        :data-source="hospitalsList"
         :pagination="pagination"
         :scroll="{ x: 1180 }"
         @change="handleTableChange"
@@ -283,13 +286,14 @@ function handleSaveHospital(payload: SaveHospitalForm, editingId: number | null)
 
           <template v-else-if="column.key === 'coord'">
             <div class="coord-text tabular-nums">
-              {{ record.latitude.toFixed(6) }}, {{ record.longitude.toFixed(6) }}
+              {{ Number(record.latitude).toFixed(6) }}, {{ Number(record.longitude).toFixed(6) }}
             </div>
           </template>
 
           <template v-else-if="column.key === 'status'">
             <a-switch
               :checked="record.status === 'ENABLED'"
+              :loading="isToggling(record.id)"
               checked-children="启用"
               un-checked-children="停用"
               @change="(val: unknown) => handleToggleStatus(record, val)"
@@ -306,7 +310,7 @@ function handleSaveHospital(payload: SaveHospitalForm, editingId: number | null)
                 cancel-text="取消"
                 @confirm="handleDeleteHospital(record.id)"
               >
-                <a-button type="link" size="small" danger>删除</a-button>
+                <a-button type="link" size="small" danger :loading="isDeleting(record.id)">删除</a-button>
               </a-popconfirm>
             </div>
           </template>
@@ -314,7 +318,7 @@ function handleSaveHospital(payload: SaveHospitalForm, editingId: number | null)
       </a-table>
     </a-card>
 
-    <HospitalFormDrawer v-model:open="drawerOpen" :editing-hospital="editingHospital" @save="handleSaveHospital" />
+    <HospitalFormDrawer v-model:open="drawerOpen" :editing-hospital="editingHospital" @saved="handleHospitalSaved" />
   </div>
 </template>
 

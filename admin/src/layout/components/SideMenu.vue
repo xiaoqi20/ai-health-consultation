@@ -2,11 +2,12 @@
 /**
  * 管理端侧边栏菜单组件：支持浅色智医风与深海暗色风切换
  */
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import BrandLogo from '/@/components/support/brand-logo/index.vue';
-import { menuConfig } from '/@/router/menu';
+import { menuConfig, type AppMenuItem } from '/@/router/menu';
 import { HOME_PAGE_PATH } from '/@/constants/common-const';
+import { useUserStore } from '/@/store/modules/system/user';
 
 const props = defineProps<{
   /** 菜单是否处于折叠状态 */
@@ -17,6 +18,23 @@ const props = defineProps<{
 
 const route = useRoute();
 const router = useRouter();
+const userStore = useUserStore();
+
+/** 按当前管理员角色过滤可见菜单列表 */
+const visibleMenus = computed<AppMenuItem[]>(() =>
+  menuConfig
+    .filter((menu) => !menu.superAdminOnly || userStore.isSuperAdmin)
+    .map((menu) => {
+      if (!menu.children) {
+        return menu;
+      }
+      return {
+        ...menu,
+        children: menu.children.filter((child) => !child.superAdminOnly || userStore.isSuperAdmin),
+      };
+    })
+    .filter((menu) => !menu.children || menu.children.length > 0)
+);
 
 /** 当前选中的菜单路径列表 */
 const selectedKeys = ref<string[]>([]);
@@ -106,7 +124,7 @@ function handleBrandClick(): void {
         class="med-menu"
         @click="handleMenuClick"
       >
-        <template v-for="menu in menuConfig" :key="menu.path ?? menu.title">
+        <template v-for="menu in visibleMenus" :key="menu.path ?? menu.title">
           <a-sub-menu v-if="menu.children && menu.children.length > 0" :key="menu.path ?? menu.title">
             <template #icon>
               <component :is="menu.icon" />

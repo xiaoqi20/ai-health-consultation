@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 在线专家新增与编辑抽屉：双栏栅格资料与服务能力配置
+ * 在线专家新增与编辑抽屉：双栏栅格资料与服务能力配置并直连后端接口提交
  */
 import { computed, reactive, ref, shallowRef, watch } from 'vue';
 import type { FormInstance, Rule } from 'ant-design-vue/es/form';
@@ -10,7 +10,7 @@ import {
   EXPERT_TITLE_OPTIONS,
   type ExpertStatus,
 } from '/@/constants/business/medical-const';
-import type { AdminExpert, SaveExpertForm } from '/@/api/business/expert-api';
+import { expertApi, type AdminExpert, type SaveExpertForm } from '/@/api/business/expert-api';
 
 const props = withDefaults(
   defineProps<{
@@ -27,8 +27,8 @@ const props = withDefaults(
 const emit = defineEmits<{
   /** 同步显隐 */
   (event: 'update:open', value: boolean): void;
-  /** 保存资料 */
-  (event: 'save', payload: SaveExpertForm, editingId: number | null): void;
+  /** 保存完成通知父页面刷新 */
+  (event: 'saved', expert: AdminExpert, isEdit: boolean): void;
 }>();
 
 const formRef = ref<FormInstance | null>(null);
@@ -74,6 +74,15 @@ const rules: Record<string, Rule[]> = {
   hospitalName: [{ required: true, message: '请输入执业医院名称', trigger: 'blur' }],
   province: [{ required: true, message: '请输入所在省份', trigger: 'blur' }],
   city: [{ required: true, message: '请输入所在城市', trigger: 'blur' }],
+  specialtyTags: [
+    {
+      required: true,
+      type: 'array',
+      min: 1,
+      message: '请至少填写 1 个擅长领域标签',
+      trigger: 'change',
+    },
+  ],
   textConsultPoints: [{ required: true, message: '请设置文字咨询积分', trigger: 'change' }],
 };
 
@@ -120,11 +129,17 @@ watch(
 );
 
 function handleClose(): void {
+  if (submitting.value) {
+    return;
+  }
   emit('update:open', false);
 }
 
+/**
+ * 校验并提交在线专家资料至后台接口
+ */
 async function handleSubmit(): Promise<void> {
-  if (!formRef.value) {
+  if (!formRef.value || submitting.value) {
     return;
   }
   try {
@@ -133,28 +148,32 @@ async function handleSubmit(): Promise<void> {
     return;
   }
 
+  const payload: SaveExpertForm = {
+    name: formState.name.trim(),
+    avatarUrl: formState.avatarUrl.trim(),
+    title: formState.title,
+    department: formState.department,
+    hospitalName: formState.hospitalName.trim(),
+    province: formState.province.trim(),
+    city: formState.city.trim(),
+    specialtyTags: formState.specialtyTags.map((tag) => tag.trim()).filter(Boolean),
+    bio: formState.bio.trim(),
+    textConsultPoints: formState.textConsultPoints,
+    voiceEnabled: formState.voiceEnabled,
+    videoEnabled: formState.videoEnabled,
+    status: formState.status,
+  };
+
   submitting.value = true;
   try {
-    emit(
-      'save',
-      {
-        name: formState.name.trim(),
-        avatarUrl: formState.avatarUrl.trim(),
-        title: formState.title,
-        department: formState.department,
-        hospitalName: formState.hospitalName.trim(),
-        province: formState.province.trim(),
-        city: formState.city.trim(),
-        specialtyTags: formState.specialtyTags.map((tag) => tag.trim()).filter(Boolean),
-        bio: formState.bio.trim(),
-        textConsultPoints: formState.textConsultPoints,
-        voiceEnabled: formState.voiceEnabled,
-        videoEnabled: formState.videoEnabled,
-        status: formState.status,
-      },
-      props.editingExpert?.id ?? null
-    );
+    const editingId = props.editingExpert?.id ?? null;
+    const saved = editingId
+      ? await expertApi.updateExpert(editingId, payload)
+      : await expertApi.createExpert(payload);
+    emit('saved', saved, Boolean(editingId));
     emit('update:open', false);
+  } catch {
+    // 错误提示已由 axios 统一处理
   } finally {
     submitting.value = false;
   }
@@ -166,6 +185,8 @@ async function handleSubmit(): Promise<void> {
     :open="props.open"
     :title="isEdit ? `编辑专家 · ${props.editingExpert?.name}` : '新增在线专家'"
     width="640px"
+    :closable="!submitting"
+    :mask-closable="!submitting"
     :destroy-on-close="true"
     @close="handleClose"
   >
@@ -254,7 +275,7 @@ async function handleSubmit(): Promise<void> {
 
     <template #footer>
       <a-space class="drawer-footer-actions">
-        <a-button @click="handleClose">取消</a-button>
+        <a-button :disabled="submitting" @click="handleClose">取消</a-button>
         <a-button type="primary" :loading="submitting" @click="handleSubmit">保存专家信息</a-button>
       </a-space>
     </template>

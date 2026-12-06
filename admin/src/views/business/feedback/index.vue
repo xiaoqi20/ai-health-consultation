@@ -1,94 +1,42 @@
 <script setup lang="ts">
 /**
- * 运营与反馈处理页：按状态分段过滤用户反馈、鉴权预览附图占位并完成回复闭环
+ * 用户意见反馈管理页：真实联调后端分页查询、状态分段筛选与处理回复抽屉
  */
-import { computed, ref, shallowRef } from 'vue';
-import dayjs from 'dayjs';
-import { message, type TableColumnsType } from 'ant-design-vue';
+import { computed, onMounted, reactive, ref, shallowRef } from 'vue';
+import { message, type TableColumnsType, type TablePaginationConfig } from 'ant-design-vue';
 import { PaperClipOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import TableOperator from '/@/components/support/table-operator/index.vue';
-import { useStaticTable } from '/@/composables/useStaticTable';
 import { FEEDBACK_STATUS_META, type FeedbackStatus } from '/@/constants/business/medical-const';
-import type { AdminFeedback, HandleFeedbackForm } from '/@/api/business/feedback-api';
+import { feedbackApi, type AdminFeedback } from '/@/api/business/feedback-api';
 import FeedbackHandleDrawer from './components/feedback-handle-drawer.vue';
 
-/**
- * 构建静态反馈截图矢量占位图（无外网依赖，支持放大预览）
- *
- * @param label 图片说明文字
- * @returns SVG Data URI
- */
-function buildMockScreenshot(label: string): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320">
-    <rect width="320" height="320" rx="16" fill="#F3F6FB"/>
-    <rect x="28" y="28" width="264" height="52" rx="10" fill="#165DFF" fill-opacity="0.1"/>
-    <rect x="44" y="46" width="120" height="16" rx="6" fill="#165DFF" fill-opacity="0.45"/>
-    <rect x="28" y="96" width="264" height="164" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
-    <rect x="48" y="120" width="224" height="16" rx="4" fill="#CBD5E1"/>
-    <rect x="48" y="148" width="180" height="14" rx="4" fill="#E2E8F0"/>
-    <rect x="48" y="176" width="204" height="14" rx="4" fill="#E2E8F0"/>
-    <text x="160" y="294" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#4E5969">${label}</text>
-  </svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-}
-
-const INITIAL_FEEDBACKS: AdminFeedback[] = [
-  {
-    id: 301,
-    userId: 10012,
-    userPhoneMasked: '138****6219',
-    content: '微信小程序端查看血压趋势图时，最近 7 天和最近 30 天切换后横坐标日期偶尔略微挤在一起，希望能增大一点字号并留出边距。',
-    contact: 'wx_health_user01',
-    imagePreviews: [buildMockScreenshot('血压趋势截图 1'), buildMockScreenshot('横坐标示例 2')],
-    status: 'PENDING',
-    adminReply: '',
-    handledAt: null,
-    createdAt: '2026-12-04 16:40:12',
-  },
-  {
-    id: 302,
-    userId: 10008,
-    userPhoneMasked: '139****4055',
-    content: '上传化验单图片到健康资料库时，如果原图体积超过 8MB 希望在相册选择后直接给出更明确的压缩提示。',
-    contact: '139****4055',
-    imagePreviews: [buildMockScreenshot('上传提示界面截图')],
-    status: 'PROCESSING',
-    adminReply: '已记录该体验建议，正在核对小程序图片上传前压缩与体积提示逻辑。',
-    handledAt: '2026-12-04 14:20:00',
-    createdAt: '2026-12-04 11:15:30',
-  },
-  {
-    id: 303,
-    userId: 10003,
-    userPhoneMasked: '150****8821',
-    content: '连续包月会员赠送的 300 积分已经顺利到账，建议在积分明细页面增加一个按月份筛选的选项，方便核对流水。',
-    contact: '',
-    imagePreviews: [],
-    status: 'RESOLVED',
-    adminReply: '感谢您的肯定与建议，积分明细月度筛选已纳入后续版本优化清单，祝您生活愉快。',
-    handledAt: '2026-12-03 18:05:44',
-    createdAt: '2026-12-03 09:32:10',
-  },
-];
-
-const feedbackList = ref<AdminFeedback[]>(INITIAL_FEEDBACKS.map((item) => ({ ...item })));
+/** 列表加载状态 */
+const loading = shallowRef(false);
+/** 当前页反馈列表 */
+const feedbackList = ref<AdminFeedback[]>([]);
+/** 总条数 */
+const total = shallowRef(0);
+/** 状态分段筛选 */
 const statusFilter = shallowRef<'ALL' | FeedbackStatus>('ALL');
+/** 关键词 */
 const keyword = shallowRef('');
+
+/** 分页参数 */
+const queryForm = reactive({
+  pageNum: 1,
+  pageSize: 10,
+});
 
 const drawerOpen = shallowRef(false);
 const currentFeedback = ref<AdminFeedback | null>(null);
 
-/** 顶部状态分段统计 */
-const segmentedOptions = computed(() => {
-  const pendingCount = feedbackList.value.filter((item) => item.status === 'PENDING').length;
-  const processingCount = feedbackList.value.filter((item) => item.status === 'PROCESSING').length;
-  return [
-    { value: 'ALL', label: `全部 (${feedbackList.value.length})` },
-    { value: 'PENDING', label: `待处理 (${pendingCount})` },
-    { value: 'PROCESSING', label: `处理中 (${processingCount})` },
-    { value: 'RESOLVED', label: '已处理' },
-  ];
-});
+/** 顶部状态分段选项 */
+const segmentedOptions = [
+  { value: 'ALL', label: '全部工单' },
+  { value: 'PENDING', label: '待处理' },
+  { value: 'PROCESSING', label: '处理中' },
+  { value: 'RESOLVED', label: '已处理' },
+];
 
 const columns: TableColumnsType<AdminFeedback> = [
   { title: '提交用户', dataIndex: 'userPhoneMasked', key: 'user', width: 150 },
@@ -99,33 +47,68 @@ const columns: TableColumnsType<AdminFeedback> = [
   { title: '操作', key: 'action', width: 120, fixed: 'right' },
 ];
 
-const filteredFeedbacks = computed(() => {
-  const kw = keyword.value.trim().toLowerCase();
-  return feedbackList.value.filter((item) => {
-    const matchStatus = statusFilter.value === 'ALL' || item.status === statusFilter.value;
-    const matchKw =
-      !kw ||
-      item.content.toLowerCase().includes(kw) ||
-      item.userPhoneMasked.toLowerCase().includes(kw) ||
-      item.contact.toLowerCase().includes(kw);
-    return matchStatus && matchKw;
-  });
+/** AntDV 受控分页配置 */
+const pagination = computed<TablePaginationConfig>(() => ({
+  current: queryForm.pageNum,
+  pageSize: queryForm.pageSize,
+  total: total.value,
+  showSizeChanger: true,
+  pageSizeOptions: ['10', '20', '50'],
+  showTotal: (t: number) => `共 ${t} 条`,
+}));
+
+/**
+ * 从后端分页加载用户意见反馈列表
+ */
+async function fetchFeedbacks(): Promise<void> {
+  loading.value = true;
+  try {
+    const pageData = await feedbackApi.pageFeedbacks({
+      keyword: keyword.value,
+      status: statusFilter.value === 'ALL' ? undefined : statusFilter.value,
+      pageNum: queryForm.pageNum,
+      pageSize: queryForm.pageSize,
+    });
+    feedbackList.value = pageData.list;
+    total.value = pageData.total;
+    queryForm.pageNum = pageData.pageNum;
+  } catch {
+    // 错误提示已由 axios 统一处理
+  } finally {
+    loading.value = false;
+  }
+}
+
+onMounted(() => {
+  void fetchFeedbacks();
 });
 
-const { pagedList, pagination, handleTableChange, resetPage } = useStaticTable(filteredFeedbacks);
+function handleStatusChange(): void {
+  queryForm.pageNum = 1;
+  void fetchFeedbacks();
+}
 
 function handleSearch(): void {
-  resetPage();
+  queryForm.pageNum = 1;
+  void fetchFeedbacks();
 }
 
 function handleReset(): void {
   statusFilter.value = 'ALL';
   keyword.value = '';
-  resetPage();
+  queryForm.pageNum = 1;
+  void fetchFeedbacks();
 }
 
-function handleRefresh(): void {
+async function handleRefresh(): Promise<void> {
+  await fetchFeedbacks();
   message.success('已刷新反馈工单列表');
+}
+
+function handleTableChange(pag: TablePaginationConfig): void {
+  queryForm.pageNum = pag.current ?? 1;
+  queryForm.pageSize = pag.pageSize ?? 10;
+  void fetchFeedbacks();
 }
 
 function getFeedbackStatusMeta(status: FeedbackStatus) {
@@ -137,15 +120,12 @@ function openHandleDrawer(feedback: AdminFeedback): void {
   drawerOpen.value = true;
 }
 
-function handleSubmitFeedback(id: number, payload: HandleFeedbackForm): void {
-  const target = feedbackList.value.find((item) => item.id === id);
-  if (!target) {
-    return;
-  }
-  target.status = payload.status;
-  target.adminReply = payload.adminReply;
-  target.handledAt = dayjs().format('YYYY-MM-DD HH:mm:ss');
+/**
+ * 反馈处理完成后更新反馈状态并刷新列表
+ */
+async function handleFeedbackSaved(_updated: AdminFeedback): Promise<void> {
   message.success('已更新反馈处理状态与回复');
+  await fetchFeedbacks();
 }
 </script>
 
@@ -153,11 +133,11 @@ function handleSubmitFeedback(id: number, payload: HandleFeedbackForm): void {
   <div class="medical-page">
     <a-card :bordered="false" class="medical-filter-card">
       <div class="feedback-filter-bar">
-        <a-segmented v-model:value="statusFilter" :options="segmentedOptions" @change="resetPage" />
+        <a-segmented v-model:value="statusFilter" :options="segmentedOptions" @change="handleStatusChange" />
         <a-space>
           <a-input
             v-model:value="keyword"
-            placeholder="反馈内容 / 用户手机号"
+            placeholder="反馈内容 / 联系方式"
             allow-clear
             style="width: 220px"
             @press-enter="handleSearch"
@@ -186,24 +166,25 @@ function handleSubmitFeedback(id: number, payload: HandleFeedbackForm): void {
 
       <a-table
         row-key="id"
+        :loading="loading"
         :columns="columns"
-        :data-source="pagedList"
+        :data-source="feedbackList"
         :pagination="pagination"
         :scroll="{ x: 1080 }"
         @change="handleTableChange"
       >
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'user'">
-            <div class="medical-cell-title tabular-nums">{{ record.userPhoneMasked }}</div>
+            <div class="medical-cell-title tabular-nums">{{ record.userPhoneMasked || '-' }}</div>
             <div v-if="record.contact" class="medical-cell-sub">联系：{{ record.contact }}</div>
           </template>
 
           <template v-else-if="column.key === 'content'">
             <div class="feedback-summary-text">{{ record.content }}</div>
-            <div v-if="record.imagePreviews.length > 0" class="medical-cell-sub">
+            <div v-if="record.imageFileIds.length > 0" class="medical-cell-sub">
               <a-tag color="blue" class="attachment-tag">
                 <PaperClipOutlined />
-                {{ record.imagePreviews.length }} 张附图
+                {{ record.imageFileIds.length }} 张附图
               </a-tag>
             </div>
           </template>
@@ -236,7 +217,7 @@ function handleSubmitFeedback(id: number, payload: HandleFeedbackForm): void {
     <FeedbackHandleDrawer
       v-model:open="drawerOpen"
       :feedback="currentFeedback"
-      @handle="handleSubmitFeedback"
+      @handled="handleFeedbackSaved"
     />
   </div>
 </template>

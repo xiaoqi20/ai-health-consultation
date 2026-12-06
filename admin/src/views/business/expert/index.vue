@@ -1,12 +1,11 @@
 <script setup lang="ts">
 /**
- * 在线专家管理页：名片化列表展示、多维筛选与状态切换
+ * 在线专家管理页：支持多维筛选、真实后端分页、状态切换与专家资料维护
  */
-import { computed, reactive, ref, shallowRef } from 'vue';
-import { message, type TableColumnsType } from 'ant-design-vue';
+import { computed, onMounted, reactive, ref, shallowRef } from 'vue';
+import { message, type TableColumnsType, type TablePaginationConfig } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import TableOperator from '/@/components/support/table-operator/index.vue';
-import { useStaticTable } from '/@/composables/useStaticTable';
 import {
   CITY_OPTIONS,
   DEPARTMENT_OPTIONS,
@@ -14,115 +13,35 @@ import {
   EXPERT_STATUS_OPTIONS,
   type ExpertStatus,
 } from '/@/constants/business/medical-const';
-import type { AdminExpert, SaveExpertForm } from '/@/api/business/expert-api';
+import { expertApi, type AdminExpert } from '/@/api/business/expert-api';
 import ExpertFormDrawer from './components/expert-form-drawer.vue';
 
-/** 对齐数据库预置专家结构的静态预览数据 */
-const INITIAL_EXPERTS: AdminExpert[] = [
-  {
-    id: 1,
-    name: '张志明',
-    avatarUrl: '',
-    title: '主任医师',
-    department: '内科',
-    hospitalName: '北京协和医院',
-    province: '北京',
-    city: '北京',
-    rating: 4.95,
-    consultCount: 2860,
-    specialtyTags: ['高血压管理', '冠心病随访', '糖尿病慢病管理', '内分泌代谢'],
-    bio: '从事大内科与心血管慢病管理临床工作 15 年，擅长高血压分层评估、糖脂代谢异常综合干预及老年多病共存用药梳理。',
-    textConsultPoints: 10,
-    voiceEnabled: false,
-    videoEnabled: false,
-    status: 'ONLINE',
-  },
-  {
-    id: 2,
-    name: '李明远',
-    avatarUrl: '',
-    title: '副主任医师',
-    department: '外科',
-    hospitalName: '北京同仁医院',
-    province: '北京',
-    city: '北京',
-    rating: 4.88,
-    consultCount: 1850,
-    specialtyTags: ['微创外科', '创伤评估', '骨关节康复', '术后护理'],
-    bio: '从事普外科及微创外科临床工作 12 年，熟悉常见外伤处理、软组织挫伤护理及手术后居家恢复注意事项指导。',
-    textConsultPoints: 10,
-    voiceEnabled: false,
-    videoEnabled: false,
-    status: 'ONLINE',
-  },
-  {
-    id: 3,
-    name: '王雅琴',
-    avatarUrl: '',
-    title: '主任医师',
-    department: '妇产科',
-    hospitalName: '上海交通大学医学院附属瑞金医院',
-    province: '上海',
-    city: '上海',
-    rating: 4.93,
-    consultCount: 2340,
-    specialtyTags: ['孕产保健', '内分泌调理', '更年期健康管理'],
-    bio: '从事妇产科临床工作 16 年，熟悉女性周期健康科普、孕前体检报告解读与日常健康随访建议。',
-    textConsultPoints: 15,
-    voiceEnabled: false,
-    videoEnabled: false,
-    status: 'ONLINE',
-  },
-  {
-    id: 4,
-    name: '陈晓峰',
-    avatarUrl: '',
-    title: '副主任医师',
-    department: '心血管内科',
-    hospitalName: '中山大学附属第一医院',
-    province: '广东',
-    city: '广州',
-    rating: 4.91,
-    consultCount: 1620,
-    specialtyTags: ['血压波动分析', '心率监测指导', '居家康复'],
-    bio: '长期专注心血管健康管理，擅长解答血压心率日常异常波动的注意事项及就医指征评估。',
-    textConsultPoints: 10,
-    voiceEnabled: false,
-    videoEnabled: false,
-    status: 'OFFLINE',
-  },
-  {
-    id: 5,
-    name: '周敏',
-    avatarUrl: '',
-    title: '主治医师',
-    department: '全科医学科',
-    hospitalName: '浙江大学医学院附属第一医院',
-    province: '浙江',
-    city: '杭州',
-    rating: 4.86,
-    consultCount: 980,
-    specialtyTags: ['体检报告解读', '慢病日常管理', '科学饮食'],
-    bio: '提供综合常见指标初筛解读与分诊去向参考建议，帮助用户明确线下挂号科室方向。',
-    textConsultPoints: 8,
-    voiceEnabled: false,
-    videoEnabled: false,
-    status: 'DISABLED',
-  },
-];
+/** 列表加载状态 */
+const loading = shallowRef(false);
+/** 当前页专家数据 */
+const expertsList = ref<AdminExpert[]>([]);
+/** 总记录数 */
+const total = shallowRef(0);
+/** 正在切换状态的专家 ID 集合 */
+const togglingIds = ref<Set<number>>(new Set());
+/** 正在删除的专家 ID 集合 */
+const deletingIds = ref<Set<number>>(new Set());
 
-const expertsList = ref<AdminExpert[]>(INITIAL_EXPERTS.map((item) => ({ ...item, specialtyTags: [...item.specialtyTags] })));
-
+/** 分页与筛选参数 */
 const queryForm = reactive<{
   keyword: string;
   department?: string;
   city?: string;
   status?: ExpertStatus;
+  pageNum: number;
+  pageSize: number;
 }>({
   keyword: '',
   department: undefined,
   city: undefined,
   status: undefined,
+  pageNum: 1,
+  pageSize: 10,
 });
 
 const drawerOpen = shallowRef(false);
@@ -138,25 +57,47 @@ const columns: TableColumnsType<AdminExpert> = [
   { title: '操作', key: 'action', width: 210, fixed: 'right' },
 ];
 
-const filteredExperts = computed(() => {
-  const kw = queryForm.keyword.trim().toLowerCase();
-  return expertsList.value.filter((item) => {
-    const matchKw =
-      !kw ||
-      item.name.toLowerCase().includes(kw) ||
-      item.hospitalName.toLowerCase().includes(kw) ||
-      item.specialtyTags.some((tag) => tag.toLowerCase().includes(kw));
-    const matchDept = !queryForm.department || item.department === queryForm.department;
-    const matchCity = !queryForm.city || item.city === queryForm.city;
-    const matchStatus = !queryForm.status || item.status === queryForm.status;
-    return matchKw && matchDept && matchCity && matchStatus;
-  });
+/** 受控分页配置 */
+const pagination = computed<TablePaginationConfig>(() => ({
+  current: queryForm.pageNum,
+  pageSize: queryForm.pageSize,
+  total: total.value,
+  showSizeChanger: true,
+  pageSizeOptions: ['10', '20', '50'],
+  showTotal: (t: number) => `共 ${t} 位`,
+}));
+
+/**
+ * 从后端分页加载在线专家列表
+ */
+async function fetchExperts(): Promise<void> {
+  loading.value = true;
+  try {
+    const pageData = await expertApi.pageExperts({
+      keyword: queryForm.keyword,
+      department: queryForm.department,
+      city: queryForm.city,
+      status: queryForm.status,
+      pageNum: queryForm.pageNum,
+      pageSize: queryForm.pageSize,
+    });
+    expertsList.value = pageData.list;
+    total.value = pageData.total;
+    queryForm.pageNum = pageData.pageNum;
+  } catch {
+    // 错误提示已由 axios 统一处理
+  } finally {
+    loading.value = false;
+  }
+}
+
+onMounted(() => {
+  void fetchExperts();
 });
 
-const { pagedList, pagination, handleTableChange, resetPage } = useStaticTable(filteredExperts);
-
 function handleSearch(): void {
-  resetPage();
+  queryForm.pageNum = 1;
+  void fetchExperts();
 }
 
 function handleReset(): void {
@@ -164,11 +105,19 @@ function handleReset(): void {
   queryForm.department = undefined;
   queryForm.city = undefined;
   queryForm.status = undefined;
-  resetPage();
+  queryForm.pageNum = 1;
+  void fetchExperts();
 }
 
-function handleRefresh(): void {
+async function handleRefresh(): Promise<void> {
+  await fetchExperts();
   message.success('已刷新专家列表');
+}
+
+function handleTableChange(pag: TablePaginationConfig): void {
+  queryForm.pageNum = pag.current ?? 1;
+  queryForm.pageSize = pag.pageSize ?? 10;
+  void fetchExperts();
 }
 
 function openCreateDrawer(): void {
@@ -185,36 +134,80 @@ function getExpertStatusMeta(status: ExpertStatus) {
   return EXPERT_STATUS_META[status];
 }
 
-function handleStatusChange(expert: AdminExpert, nextStatus: ExpertStatus): void {
-  expert.status = nextStatus;
-  message.success(`专家「${expert.name}」状态已切换为${EXPERT_STATUS_META[nextStatus].label}`);
+function isToggling(id: number): boolean {
+  return togglingIds.value.has(id);
 }
 
-function handleDeleteExpert(id: number): void {
-  expertsList.value = expertsList.value.filter((item) => item.id !== id);
-  message.success('已移除该专家资料');
+function isDeleting(id: number): boolean {
+  return deletingIds.value.has(id);
 }
 
-function handleSaveExpert(payload: SaveExpertForm, editingId: number | null): void {
-  if (editingId !== null) {
-    const target = expertsList.value.find((item) => item.id === editingId);
-    if (!target) {
-      return;
-    }
-    Object.assign(target, payload);
-    message.success('专家资料已更新');
+/**
+ * 切换专家接诊状态
+ *
+ * @param expert 目标专家
+ * @param nextStatus 目标接诊状态
+ */
+async function handleStatusChange(expert: AdminExpert, nextStatus: ExpertStatus): Promise<void> {
+  if (expert.status === nextStatus || isToggling(expert.id)) {
     return;
   }
+  const nextSet = new Set(togglingIds.value);
+  nextSet.add(expert.id);
+  togglingIds.value = nextSet;
+  try {
+    await expertApi.updateExpertStatus(expert.id, nextStatus);
+    message.success(`专家「${expert.name}」状态已切换为${EXPERT_STATUS_META[nextStatus].label}`);
+    await fetchExperts();
+  } catch {
+    // 错误提示已由 axios 统一处理
+  } finally {
+    const doneSet = new Set(togglingIds.value);
+    doneSet.delete(expert.id);
+    togglingIds.value = doneSet;
+  }
+}
 
-  const nextId = expertsList.value.reduce((maxId, item) => Math.max(maxId, item.id), 0) + 1;
-  expertsList.value.unshift({
-    id: nextId,
-    ...payload,
-    rating: 5.0,
-    consultCount: 0,
-  });
-  resetPage();
-  message.success('已新增在线专家');
+/**
+ * 逻辑删除专家资料（若删除当前页最后一条则自动回退上一页）
+ *
+ * @param id 专家主键 ID
+ */
+async function handleDeleteExpert(id: number): Promise<void> {
+  if (isDeleting(id)) {
+    return;
+  }
+  const nextSet = new Set(deletingIds.value);
+  nextSet.add(id);
+  deletingIds.value = nextSet;
+  try {
+    await expertApi.deleteExpert(id);
+    message.success('已移除该专家资料');
+    if (expertsList.value.length === 1 && queryForm.pageNum > 1) {
+      queryForm.pageNum -= 1;
+    }
+    await fetchExperts();
+  } catch {
+    // 错误提示已由 axios 统一处理
+  } finally {
+    const doneSet = new Set(deletingIds.value);
+    doneSet.delete(id);
+    deletingIds.value = doneSet;
+  }
+}
+
+/**
+ * 新增或编辑抽屉保存成功后刷新列表
+ *
+ * @param saved 保存后的专家对象
+ * @param isEdit 是否为编辑模式
+ */
+async function handleExpertSaved(saved: AdminExpert, isEdit: boolean): Promise<void> {
+  message.success(isEdit ? `专家「${saved.name}」资料已更新` : `已新增在线专家「${saved.name}」`);
+  if (!isEdit) {
+    queryForm.pageNum = 1;
+  }
+  await fetchExperts();
 }
 </script>
 
@@ -225,7 +218,7 @@ function handleSaveExpert(payload: SaveExpertForm, editingId: number | null): vo
         <a-form-item label="关键词">
           <a-input
             v-model:value="queryForm.keyword"
-            placeholder="姓名 / 医院 / 擅长领域"
+            placeholder="姓名 / 医院 / 简介"
             allow-clear
             style="width: 200px"
             @press-enter="handleSearch"
@@ -288,8 +281,9 @@ function handleSaveExpert(payload: SaveExpertForm, editingId: number | null): vo
 
       <a-table
         row-key="id"
+        :loading="loading"
         :columns="columns"
-        :data-source="pagedList"
+        :data-source="expertsList"
         :pagination="pagination"
         :scroll="{ x: 1180 }"
         @change="handleTableChange"
@@ -297,7 +291,7 @@ function handleSaveExpert(payload: SaveExpertForm, editingId: number | null): vo
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'expertInfo'">
             <div class="expert-card-cell">
-              <a-avatar :size="38" class="expert-avatar">
+              <a-avatar :size="38" :src="record.avatarUrl || undefined" class="expert-avatar">
                 {{ record.name.slice(0, 1) }}
               </a-avatar>
               <div class="expert-meta">
@@ -327,7 +321,7 @@ function handleSaveExpert(payload: SaveExpertForm, editingId: number | null): vo
           </template>
 
           <template v-else-if="column.key === 'metrics'">
-            <div class="tabular-nums">{{ record.rating.toFixed(2) }} 分</div>
+            <div class="tabular-nums">{{ Number(record.rating).toFixed(2) }} 分</div>
             <div class="medical-cell-sub tabular-nums">{{ record.consultCount }} 次问诊</div>
           </template>
 
@@ -348,8 +342,8 @@ function handleSaveExpert(payload: SaveExpertForm, editingId: number | null): vo
             <div class="smart-table-operate">
               <a-button type="link" size="small" @click="openEditDrawer(record)">编辑</a-button>
               <a-divider type="vertical" />
-              <a-dropdown>
-                <a-button type="link" size="small">状态</a-button>
+              <a-dropdown :disabled="isToggling(record.id)">
+                <a-button type="link" size="small" :loading="isToggling(record.id)">状态</a-button>
                 <template #overlay>
                   <a-menu>
                     <a-menu-item key="ONLINE" @click="handleStatusChange(record, 'ONLINE')">设为在线接诊</a-menu-item>
@@ -365,7 +359,7 @@ function handleSaveExpert(payload: SaveExpertForm, editingId: number | null): vo
                 cancel-text="取消"
                 @confirm="handleDeleteExpert(record.id)"
               >
-                <a-button type="link" size="small" danger>删除</a-button>
+                <a-button type="link" size="small" danger :loading="isDeleting(record.id)">删除</a-button>
               </a-popconfirm>
             </div>
           </template>
@@ -373,7 +367,7 @@ function handleSaveExpert(payload: SaveExpertForm, editingId: number | null): vo
       </a-table>
     </a-card>
 
-    <ExpertFormDrawer v-model:open="drawerOpen" :editing-expert="editingExpert" @save="handleSaveExpert" />
+    <ExpertFormDrawer v-model:open="drawerOpen" :editing-expert="editingExpert" @saved="handleExpertSaved" />
   </div>
 </template>
 

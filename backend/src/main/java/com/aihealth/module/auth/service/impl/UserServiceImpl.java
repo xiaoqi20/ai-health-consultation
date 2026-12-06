@@ -13,7 +13,10 @@ import com.aihealth.module.auth.vo.UserMemberSnapshotVO;
 import com.aihealth.module.auth.vo.UserProfileVO;
 import com.aihealth.module.library.service.HealthLibraryService;
 import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -239,6 +242,32 @@ public class UserServiceImpl implements UserService {
         user.setMemberStatus(normalizedStatus);
         user.setMemberExpireAt(memberExpireAt);
         sysUserMapper.updateById(user);
+    }
+
+    /**
+     * 按用户 ID 集合批量查询脱敏手机号映射，避免跨模块直接访问用户数据访问器
+     *
+     * @param userIds 用户主键 ID 集合
+     * @return 用户 ID 到脱敏手机号的映射
+     * @author xiaoqi
+     * @date 2026-12-06
+     */
+    @Override
+    public Map<Long, String> getMaskedPhoneMapByIds(Collection<Long> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return Map.of();
+        }
+        List<SysUser> users = sysUserMapper.selectBatchIds(userIds);
+        if (users == null || users.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, String> result = new HashMap<>(users.size());
+        for (SysUser user : users) {
+            if (user.getId() != null) {
+                result.put(user.getId(), PhoneMaskUtil.mask(user.getPhone()));
+            }
+        }
+        return result;
     }
 
     /**

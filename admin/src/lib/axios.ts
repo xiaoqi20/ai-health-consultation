@@ -63,6 +63,7 @@ function normalizeNetworkError(error: unknown): Error {
       return new Error('登录状态已失效，请重新登录');
     }
     if (axiosError.response?.status === 403) {
+      message.error('无权执行该操作');
       return new Error('无权执行该操作');
     }
     if (axiosError.code === 'ECONNABORTED') {
@@ -155,6 +156,17 @@ export function putRequest<T>(url: string, data?: unknown): Promise<T> {
  */
 export function deleteRequest<T>(url: string, params?: Record<string, unknown>): Promise<T> {
   return request<T>({ url, method: 'delete', params });
+}
+
+/**
+ * 获取受 JWT 保护的二进制流（用于反馈附图等需鉴权的图片预览）
+ *
+ * @param url 接口路径（不含 /api 前缀）
+ * @param params 查询参数
+ * @returns 二进制文件流对象
+ */
+export function getBlobRequest(url: string, params?: Record<string, unknown>): Promise<Blob> {
+  return request<Blob>({ url, method: 'get', params, responseType: 'blob' });
 }
 
 /**

@@ -37,6 +37,8 @@ export const useUserStore = defineStore('userStore', () => {
   const isLogin = computed(() => Boolean(getToken.value));
   /** 当前管理员角色中文名 */
   const roleLabel = computed(() => ROLE_CODE_LABEL[admin.value?.roleCode ?? ''] ?? '管理员');
+  /** 当前登录账号是否为超级管理员 */
+  const isSuperAdmin = computed(() => admin.value?.roleCode === 'SUPER_ADMIN');
 
   /**
    * 写入登录成功后的令牌与管理员信息
@@ -71,5 +73,5 @@ export const useUserStore = defineStore('userStore', () => {
     localRemove(LocalStorageKeyConst.USER_INFO);
   }
 
-  return { token, admin, getToken, isLogin, roleLabel, setLoginInfo, setAdminInfo, logout };
+  return { token, admin, getToken, isLogin, roleLabel, isSuperAdmin, setLoginInfo, setAdminInfo, logout };
 });

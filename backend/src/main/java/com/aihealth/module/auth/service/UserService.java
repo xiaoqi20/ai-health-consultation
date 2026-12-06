@@ -5,6 +5,8 @@ import com.aihealth.module.auth.entity.SysUser;
 import com.aihealth.module.auth.vo.UserMemberSnapshotVO;
 import com.aihealth.module.auth.vo.UserProfileVO;
 import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.Map;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
@@ -109,4 +111,14 @@ public interface UserService {
      * @date 2026-12-03
      */
     void updateMemberStatus(Long currentUserId, String memberStatus, LocalDateTime memberExpireAt);
+
+    /**
+     * 按用户 ID 集合批量查询对应的脱敏手机号映射
+     *
+     * @param userIds 用户主键 ID 集合
+     * @return 用户 ID 到脱敏手机号的映射
+     * @author xiaoqi
+     * @date 2026-12-06
+     */
+    Map<Long, String> getMaskedPhoneMapByIds(Collection<Long> userIds);
 }

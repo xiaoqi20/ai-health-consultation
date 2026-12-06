@@ -1,12 +1,12 @@
 <script setup lang="ts">
 /**
- * 附近医院新增与编辑抽屉：含机构资料与 GCJ-02 经纬度坐标校验
+ * 附近医院新增与编辑抽屉：含机构资料与 GCJ-02 经纬度坐标校验并直连后端提交
  */
 import { computed, reactive, ref, shallowRef, watch } from 'vue';
 import type { FormInstance, Rule } from 'ant-design-vue/es/form';
 import { HOSPITAL_LEVEL_OPTIONS } from '/@/constants/business/medical-const';
 import { ENABLE_STATUS_OPTIONS, type EnableStatus } from '/@/constants/business/warning-rule-const';
-import type { AdminHospital, SaveHospitalForm } from '/@/api/business/hospital-api';
+import { hospitalApi, type AdminHospital, type SaveHospitalForm } from '/@/api/business/hospital-api';
 
 const props = withDefaults(
   defineProps<{
@@ -23,8 +23,8 @@ const props = withDefaults(
 const emit = defineEmits<{
   /** 同步显隐 */
   (event: 'update:open', value: boolean): void;
-  /** 保存医院信息 */
-  (event: 'save', payload: SaveHospitalForm, editingId: number | null): void;
+  /** 保存完成通知父页面刷新 */
+  (event: 'saved', hospital: AdminHospital, isEdit: boolean): void;
 }>();
 
 const formRef = ref<FormInstance | null>(null);
@@ -65,6 +65,18 @@ const rules: Record<string, Rule[]> = {
   address: [{ required: true, message: '请输入详细地址', trigger: 'blur' }],
   latitude: [{ required: true, type: 'number', min: -90, max: 90, message: '请输入合法纬度（-90~90）', trigger: 'change' }],
   longitude: [{ required: true, type: 'number', min: -180, max: 180, message: '请输入合法经度（-180~180）', trigger: 'change' }],
+  bookingUrl: [
+    {
+      validator: (_rule, value: string) => {
+        const trimmed = (value || '').trim();
+        if (!trimmed || trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+          return Promise.resolve();
+        }
+        return Promise.reject(new Error('挂号链接需以 http:// 或 https:// 开头'));
+      },
+      trigger: 'blur',
+    },
+  ],
 };
 
 watch(
@@ -82,8 +94,8 @@ watch(
       formState.address = h.address;
       formState.phone = h.phone;
       formState.businessHours = h.businessHours;
-      formState.latitude = h.latitude;
-      formState.longitude = h.longitude;
+      formState.latitude = Number(h.latitude);
+      formState.longitude = Number(h.longitude);
       formState.bookingUrl = h.bookingUrl;
       formState.status = h.status;
       formRef.value?.clearValidate();
@@ -106,11 +118,17 @@ watch(
 );
 
 function handleClose(): void {
+  if (submitting.value) {
+    return;
+  }
   emit('update:open', false);
 }
 
+/**
+ * 校验并提交医院信息到后台接口
+ */
 async function handleSubmit(): Promise<void> {
-  if (!formRef.value) {
+  if (!formRef.value || submitting.value) {
     return;
   }
   try {
@@ -119,26 +137,30 @@ async function handleSubmit(): Promise<void> {
     return;
   }
 
+  const payload: SaveHospitalForm = {
+    name: formState.name.trim(),
+    levelTag: formState.levelTag,
+    province: formState.province.trim(),
+    city: formState.city.trim(),
+    address: formState.address.trim(),
+    phone: formState.phone.trim(),
+    businessHours: formState.businessHours.trim(),
+    latitude: Number(formState.latitude ?? 0),
+    longitude: Number(formState.longitude ?? 0),
+    bookingUrl: formState.bookingUrl.trim(),
+    status: formState.status,
+  };
+
   submitting.value = true;
   try {
-    emit(
-      'save',
-      {
-        name: formState.name.trim(),
-        levelTag: formState.levelTag,
-        province: formState.province.trim(),
-        city: formState.city.trim(),
-        address: formState.address.trim(),
-        phone: formState.phone.trim(),
-        businessHours: formState.businessHours.trim(),
-        latitude: Number(formState.latitude ?? 0),
-        longitude: Number(formState.longitude ?? 0),
-        bookingUrl: formState.bookingUrl.trim(),
-        status: formState.status,
-      },
-      props.editingHospital?.id ?? null
-    );
+    const editingId = props.editingHospital?.id ?? null;
+    const saved = editingId
+      ? await hospitalApi.updateHospital(editingId, payload)
+      : await hospitalApi.createHospital(payload);
+    emit('saved', saved, Boolean(editingId));
     emit('update:open', false);
+  } catch {
+    // 错误提示已由 axios 统一处理
   } finally {
     submitting.value = false;
   }
@@ -150,6 +172,8 @@ async function handleSubmit(): Promise<void> {
     :open="props.open"
     :title="isEdit ? `编辑医院 · ${props.editingHospital?.name}` : '新增附近医院'"
     width="580px"
+    :closable="!submitting"
+    :mask-closable="!submitting"
     :destroy-on-close="true"
     @close="handleClose"
   >
@@ -233,7 +257,7 @@ async function handleSubmit(): Promise<void> {
 
     <template #footer>
       <a-space class="drawer-footer-actions">
-        <a-button @click="handleClose">取消</a-button>
+        <a-button :disabled="submitting" @click="handleClose">取消</a-button>
         <a-button type="primary" :loading="submitting" @click="handleSubmit">保存医院信息</a-button>
       </a-space>
     </template>

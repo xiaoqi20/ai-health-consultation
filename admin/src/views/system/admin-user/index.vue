@@ -1,13 +1,11 @@
 <script setup lang="ts">
 /**
- * 管理员账号管理页：角色配置、状态启停控制（禁止禁用自身）与密码重置
+ * 管理员账号管理页（仅 SUPER_ADMIN 可用）：真实联调分页检索、启停切换、角色授权与密码重置
  */
-import { computed, reactive, ref, shallowRef } from 'vue';
-import dayjs from 'dayjs';
-import { message, type TableColumnsType } from 'ant-design-vue';
+import { computed, onMounted, reactive, ref, shallowRef } from 'vue';
+import { message, type TableColumnsType, type TablePaginationConfig } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import TableOperator from '/@/components/support/table-operator/index.vue';
-import { useStaticTable } from '/@/composables/useStaticTable';
 import { useUserStore } from '/@/store/modules/system/user';
 import {
   ADMIN_ACCOUNT_STATUS_OPTIONS,
@@ -16,64 +14,42 @@ import {
   type AdminAccountStatus,
   type AdminRoleCode,
 } from '/@/constants/business/medical-const';
-import type {
-  AdminAccount,
-  CreateAdminAccountForm,
-  UpdateAdminAccountForm,
-} from '/@/api/system/admin-user-api';
+import { adminUserApi, type AdminAccount } from '/@/api/system/admin-user-api';
 import AdminUserModal from './components/admin-user-modal.vue';
 import ResetPasswordModal from './components/reset-password-modal.vue';
 
 const userStore = useUserStore();
 
-const INITIAL_ACCOUNTS: AdminAccount[] = [
-  {
-    id: 1,
-    username: 'admin',
-    realName: '超级管理员',
-    roleCode: 'SUPER_ADMIN',
-    status: 'ACTIVE',
-    lastLoginAt: '2026-12-04 18:28:39',
-    createdAt: '2026-12-01 00:00:00',
-  },
-  {
-    id: 2,
-    username: 'content_admin',
-    realName: '医学内容运营',
-    roleCode: 'CONTENT_ADMIN',
-    status: 'ACTIVE',
-    lastLoginAt: '2026-12-04 10:15:22',
-    createdAt: '2026-12-01 09:00:00',
-  },
-  {
-    id: 3,
-    username: 'reviewer_li',
-    realName: '李审校员',
-    roleCode: 'CONTENT_ADMIN',
-    status: 'DISABLED',
-    lastLoginAt: null,
-    createdAt: '2026-12-02 14:30:00',
-  },
-];
+/** 当前登录人是否为超级管理员 */
+const isSuperAdmin = computed(() => userStore.isSuperAdmin);
+/** 列表加载状态 */
+const loading = shallowRef(false);
+/** 当前页管理员列表 */
+const accountList = ref<AdminAccount[]>([]);
+/** 总条数 */
+const total = shallowRef(0);
+/** 正在切换状态的账号 ID 集合 */
+const togglingIds = ref<Set<number>>(new Set());
 
-const accountList = ref<AdminAccount[]>(INITIAL_ACCOUNTS.map((item) => ({ ...item })));
-
+/** 分页与筛选参数 */
 const queryForm = reactive<{
   keyword: string;
   roleCode?: AdminRoleCode;
   status?: AdminAccountStatus;
+  pageNum: number;
+  pageSize: number;
 }>({
   keyword: '',
   roleCode: undefined,
   status: undefined,
+  pageNum: 1,
+  pageSize: 10,
 });
 
 const editModalOpen = shallowRef(false);
 const editingAccount = ref<AdminAccount | null>(null);
 const resetPwdModalOpen = shallowRef(false);
 const resetTargetAccount = ref<AdminAccount | null>(null);
-
-const isSuperAdmin = computed(() => (userStore.admin?.roleCode ?? 'SUPER_ADMIN') === 'SUPER_ADMIN');
 
 const columns: TableColumnsType<AdminAccount> = [
   { title: '登录账号', dataIndex: 'username', key: 'username', width: 200 },
@@ -85,41 +61,87 @@ const columns: TableColumnsType<AdminAccount> = [
   { title: '操作', key: 'action', width: 175, fixed: 'right' },
 ];
 
-const filteredAccounts = computed(() => {
-  const kw = queryForm.keyword.trim().toLowerCase();
-  return accountList.value.filter((item) => {
-    const matchKw =
-      !kw || item.username.toLowerCase().includes(kw) || item.realName.toLowerCase().includes(kw);
-    const matchRole = !queryForm.roleCode || item.roleCode === queryForm.roleCode;
-    const matchStatus = !queryForm.status || item.status === queryForm.status;
-    return matchKw && matchRole && matchStatus;
-  });
-});
+/** AntDV 受控分页配置 */
+const pagination = computed<TablePaginationConfig>(() => ({
+  current: queryForm.pageNum,
+  pageSize: queryForm.pageSize,
+  total: total.value,
+  showSizeChanger: true,
+  pageSizeOptions: ['10', '20', '50'],
+  showTotal: (t: number) => `共 ${t} 位`,
+}));
 
-const { pagedList, pagination, handleTableChange, resetPage } = useStaticTable(filteredAccounts);
+/**
+ * 加载管理员账号分页列表（非超级管理员直接跳过请求）
+ */
+async function fetchAccounts(): Promise<void> {
+  if (!isSuperAdmin.value) {
+    return;
+  }
+  loading.value = true;
+  try {
+    const pageData = await adminUserApi.pageAccounts({
+      keyword: queryForm.keyword,
+      roleCode: queryForm.roleCode,
+      status: queryForm.status,
+      pageNum: queryForm.pageNum,
+      pageSize: queryForm.pageSize,
+    });
+    accountList.value = pageData.list;
+    total.value = pageData.total;
+    queryForm.pageNum = pageData.pageNum;
+  } catch {
+    // 错误提示已由 axios 统一处理
+  } finally {
+    loading.value = false;
+  }
+}
+
+onMounted(() => {
+  void fetchAccounts();
+});
 
 /**
  * 判断某一行是否为当前登录账号自身
+ *
+ * @param account 目标账号
+ * @returns 是否为当前登录本人
  */
 function isSelf(account: AdminAccount): boolean {
-  const currentUsername = userStore.admin?.username ?? 'admin';
+  const currentUsername = userStore.admin?.username;
   const currentId = userStore.admin?.adminId;
-  return account.username === currentUsername || (currentId !== undefined && account.id === currentId);
+  return (
+    (Boolean(currentUsername) && account.username === currentUsername) ||
+    (currentId !== undefined && account.id === currentId)
+  );
+}
+
+function isToggling(id: number): boolean {
+  return togglingIds.value.has(id);
 }
 
 function handleSearch(): void {
-  resetPage();
+  queryForm.pageNum = 1;
+  void fetchAccounts();
 }
 
 function handleReset(): void {
   queryForm.keyword = '';
   queryForm.roleCode = undefined;
   queryForm.status = undefined;
-  resetPage();
+  queryForm.pageNum = 1;
+  void fetchAccounts();
 }
 
-function handleRefresh(): void {
+async function handleRefresh(): Promise<void> {
+  await fetchAccounts();
   message.success('已刷新管理员列表');
+}
+
+function handleTableChange(pag: TablePaginationConfig): void {
+  queryForm.pageNum = pag.current ?? 1;
+  queryForm.pageSize = pag.pageSize ?? 10;
+  void fetchAccounts();
 }
 
 function openCreateModal(): void {
@@ -141,194 +163,200 @@ function getRoleMeta(roleCode: AdminRoleCode) {
   return ADMIN_ROLE_META[roleCode];
 }
 
-function handleToggleStatus(account: AdminAccount, checked: unknown): void {
+/**
+ * 行内切换指定管理员启停状态（自身禁止禁用）
+ *
+ * @param account 目标管理员
+ * @param checked 目标开关值
+ */
+async function handleToggleStatus(account: AdminAccount, checked: unknown): Promise<void> {
   if (isSelf(account)) {
     message.warning('禁止禁用当前登录账号自身');
     return;
   }
-  account.status = checked ? 'ACTIVE' : 'DISABLED';
-  message.success(`账号「${account.username}」已${account.status === 'ACTIVE' ? '启用' : '禁用'}`);
-}
-
-function handleCreateAccount(payload: CreateAdminAccountForm): void {
-  const duplicated = accountList.value.some((item) => item.username === payload.username);
-  if (duplicated) {
-    message.warning(`登录账号 ${payload.username} 已存在`);
+  if (isToggling(account.id)) {
     return;
   }
-  const nextId = accountList.value.reduce((maxId, item) => Math.max(maxId, item.id), 0) + 1;
-  accountList.value.unshift({
-    id: nextId,
-    username: payload.username,
-    realName: payload.realName,
-    roleCode: payload.roleCode,
-    status: payload.status,
-    lastLoginAt: null,
-    createdAt: dayjs().format('YYYY-MM-DD HH:mm:ss'),
-  });
-  resetPage();
-  message.success(`已创建管理员「${payload.username}」`);
+  const nextStatus: AdminAccountStatus = checked ? 'ACTIVE' : 'DISABLED';
+  const nextSet = new Set(togglingIds.value);
+  nextSet.add(account.id);
+  togglingIds.value = nextSet;
+  try {
+    await adminUserApi.updateAccount(account.id, {
+      realName: account.realName,
+      roleCode: account.roleCode,
+      status: nextStatus,
+    });
+    message.success(`账号「${account.username}」已${nextStatus === 'ACTIVE' ? '启用' : '禁用'}`);
+    await fetchAccounts();
+  } catch {
+    // 错误提示已由 axios 统一处理
+  } finally {
+    const doneSet = new Set(togglingIds.value);
+    doneSet.delete(account.id);
+    togglingIds.value = doneSet;
+  }
 }
 
-function handleUpdateAccount(id: number, payload: UpdateAdminAccountForm): void {
-  const target = accountList.value.find((item) => item.id === id);
-  if (!target) {
-    return;
+/**
+ * 新增或编辑弹窗保存成功后刷新列表
+ */
+async function handleAccountSaved(account: AdminAccount, isEdit: boolean): Promise<void> {
+  message.success(isEdit ? `管理员「${account.username}」资料已更新` : `已创建管理员「${account.username}」`);
+  if (!isEdit) {
+    queryForm.pageNum = 1;
   }
-  target.realName = payload.realName;
-  target.roleCode = payload.roleCode;
-  target.status = payload.status;
-  message.success('管理员资料已更新');
+  await fetchAccounts();
 }
 
-function handleConfirmResetPassword(id: number, _newPassword: string): void {
-  const target = accountList.value.find((item) => item.id === id);
-  if (!target) {
-    return;
-  }
-  message.success(`已重置账号「${target.username}」登录密码`);
+/**
+ * 重置密码成功后提示管理员
+ */
+function handlePasswordResetDone(account: AdminAccount): void {
+  message.success(`已重置账号「${account.username}」登录密码`);
 }
 </script>
 
 <template>
   <div class="medical-page">
-    <a-card :bordered="false" class="medical-filter-card">
-      <a-form layout="inline" class="medical-filter-form" :model="queryForm">
-        <a-form-item label="关键词">
-          <a-input
-            v-model:value="queryForm.keyword"
-            placeholder="登录账号 / 管理员姓名"
-            allow-clear
-            style="width: 210px"
-            @press-enter="handleSearch"
-          />
-        </a-form-item>
-        <a-form-item label="角色">
-          <a-select
-            v-model:value="queryForm.roleCode"
-            :options="ADMIN_ROLE_OPTIONS"
-            placeholder="全部角色"
-            allow-clear
-            style="width: 140px"
-          />
-        </a-form-item>
-        <a-form-item label="状态">
-          <a-select
-            v-model:value="queryForm.status"
-            :options="ADMIN_ACCOUNT_STATUS_OPTIONS"
-            placeholder="全部状态"
-            allow-clear
-            style="width: 130px"
-          />
-        </a-form-item>
-        <a-form-item>
-          <a-space>
-            <a-button type="primary" @click="handleSearch">
-              <template #icon><SearchOutlined /></template>
-              查询
-            </a-button>
-            <a-button @click="handleReset">
-              <template #icon><ReloadOutlined /></template>
-              重置
-            </a-button>
-          </a-space>
-        </a-form-item>
-      </a-form>
+    <a-card v-if="!isSuperAdmin" :bordered="false" class="medical-table-card">
+      <a-result
+        status="403"
+        title="仅超级管理员可访问"
+        sub-title="当前登录账号无权查看或维护后台管理员账号，如需开通请联系系统超级管理员。"
+      />
     </a-card>
 
-    <a-card :bordered="false" class="medical-table-card">
-      <div class="smart-table-btn-block">
-        <div class="smart-table-operate-block">
-          <a-button type="primary" :disabled="!isSuperAdmin" @click="openCreateModal">
-            <template #icon><PlusOutlined /></template>
-            新增管理员
-          </a-button>
-          <span v-if="!isSuperAdmin" class="role-hint">仅超级管理员可维护后台账号</span>
-        </div>
-        <div class="smart-table-setting-block">
-          <TableOperator :refresh="handleRefresh" />
-        </div>
-      </div>
-
-      <a-table
-        row-key="id"
-        :columns="columns"
-        :data-source="pagedList"
-        :pagination="pagination"
-        :scroll="{ x: 1080 }"
-        @change="handleTableChange"
-      >
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'username'">
-            <a-space :size="6">
-              <span class="medical-cell-title">{{ record.username }}</span>
-              <a-tag v-if="isSelf(record)" color="default" class="self-tag">当前</a-tag>
+    <template v-else>
+      <a-card :bordered="false" class="medical-filter-card">
+        <a-form layout="inline" class="medical-filter-form" :model="queryForm">
+          <a-form-item label="关键词">
+            <a-input
+              v-model:value="queryForm.keyword"
+              placeholder="登录账号 / 管理员姓名"
+              allow-clear
+              style="width: 210px"
+              @press-enter="handleSearch"
+            />
+          </a-form-item>
+          <a-form-item label="角色">
+            <a-select
+              v-model:value="queryForm.roleCode"
+              :options="ADMIN_ROLE_OPTIONS"
+              placeholder="全部角色"
+              allow-clear
+              style="width: 140px"
+            />
+          </a-form-item>
+          <a-form-item label="状态">
+            <a-select
+              v-model:value="queryForm.status"
+              :options="ADMIN_ACCOUNT_STATUS_OPTIONS"
+              placeholder="全部状态"
+              allow-clear
+              style="width: 130px"
+            />
+          </a-form-item>
+          <a-form-item>
+            <a-space>
+              <a-button type="primary" @click="handleSearch">
+                <template #icon><SearchOutlined /></template>
+                查询
+              </a-button>
+              <a-button @click="handleReset">
+                <template #icon><ReloadOutlined /></template>
+                重置
+              </a-button>
             </a-space>
+          </a-form-item>
+        </a-form>
+      </a-card>
+
+      <a-card :bordered="false" class="medical-table-card">
+        <div class="smart-table-btn-block">
+          <div class="smart-table-operate-block">
+            <a-button type="primary" @click="openCreateModal">
+              <template #icon><PlusOutlined /></template>
+              新增管理员
+            </a-button>
+          </div>
+          <div class="smart-table-setting-block">
+            <TableOperator :refresh="handleRefresh" />
+          </div>
+        </div>
+
+        <a-table
+          row-key="id"
+          :loading="loading"
+          :columns="columns"
+          :data-source="accountList"
+          :pagination="pagination"
+          :scroll="{ x: 1080 }"
+          @change="handleTableChange"
+        >
+          <template #bodyCell="{ column, record }">
+            <template v-if="column.key === 'username'">
+              <a-space :size="6">
+                <span class="medical-cell-title">{{ record.username }}</span>
+                <a-tag v-if="isSelf(record)" color="default" class="self-tag">当前</a-tag>
+              </a-space>
+            </template>
+
+            <template v-else-if="column.key === 'roleCode'">
+              <a-tag :color="getRoleMeta(record.roleCode).color">
+                {{ getRoleMeta(record.roleCode).label }}
+              </a-tag>
+            </template>
+
+            <template v-else-if="column.key === 'status'">
+              <a-tooltip :title="isSelf(record) ? '当前登录账号不可禁用自身' : ''">
+                <a-switch
+                  :checked="record.status === 'ACTIVE'"
+                  :disabled="isSelf(record)"
+                  :loading="isToggling(record.id)"
+                  checked-children="启用"
+                  un-checked-children="禁用"
+                  @change="(val: unknown) => handleToggleStatus(record, val)"
+                />
+              </a-tooltip>
+            </template>
+
+            <template v-else-if="column.key === 'lastLoginAt'">
+              <span class="tabular-nums">{{ record.lastLoginAt || '尚未登录' }}</span>
+            </template>
+
+            <template v-else-if="column.key === 'createdAt'">
+              <span class="tabular-nums">{{ record.createdAt }}</span>
+            </template>
+
+            <template v-else-if="column.key === 'action'">
+              <div class="smart-table-operate">
+                <a-button type="link" size="small" @click="openEditModal(record)">编辑</a-button>
+                <a-divider type="vertical" />
+                <a-button type="link" size="small" @click="openResetPasswordModal(record)">重置密码</a-button>
+              </div>
+            </template>
           </template>
+        </a-table>
+      </a-card>
 
-          <template v-else-if="column.key === 'roleCode'">
-            <a-tag :color="getRoleMeta(record.roleCode).color">
-              {{ getRoleMeta(record.roleCode).label }}
-            </a-tag>
-          </template>
+      <AdminUserModal
+        v-model:open="editModalOpen"
+        :editing-account="editingAccount"
+        :is-self-account="Boolean(editingAccount && isSelf(editingAccount))"
+        @saved="handleAccountSaved"
+      />
 
-          <template v-else-if="column.key === 'status'">
-            <a-tooltip :title="isSelf(record) ? '当前登录账号不可禁用自身' : ''">
-              <a-switch
-                :checked="record.status === 'ACTIVE'"
-                :disabled="isSelf(record) || !isSuperAdmin"
-                checked-children="启用"
-                un-checked-children="禁用"
-                @change="(val: unknown) => handleToggleStatus(record, val)"
-              />
-            </a-tooltip>
-          </template>
-
-          <template v-else-if="column.key === 'lastLoginAt'">
-            <span class="tabular-nums">{{ record.lastLoginAt || '尚未登录' }}</span>
-          </template>
-
-          <template v-else-if="column.key === 'createdAt'">
-            <span class="tabular-nums">{{ record.createdAt }}</span>
-          </template>
-
-          <template v-else-if="column.key === 'action'">
-            <div class="smart-table-operate">
-              <a-button type="link" size="small" :disabled="!isSuperAdmin" @click="openEditModal(record)">
-                编辑
-              </a-button>
-              <a-divider type="vertical" />
-              <a-button type="link" size="small" :disabled="!isSuperAdmin" @click="openResetPasswordModal(record)">
-                重置密码
-              </a-button>
-            </div>
-          </template>
-        </template>
-      </a-table>
-    </a-card>
-
-    <AdminUserModal
-      v-model:open="editModalOpen"
-      :editing-account="editingAccount"
-      :is-self-account="Boolean(editingAccount && isSelf(editingAccount))"
-      @create="handleCreateAccount"
-      @update="handleUpdateAccount"
-    />
-
-    <ResetPasswordModal
-      v-model:open="resetPwdModalOpen"
-      :target-account="resetTargetAccount"
-      @confirm="handleConfirmResetPassword"
-    />
+      <ResetPasswordModal
+        v-model:open="resetPwdModalOpen"
+        :target-account="resetTargetAccount"
+        @confirmed="handlePasswordResetDone"
+      />
+    </template>
   </div>
 </template>
 
 <style scoped lang="less">
-.role-hint {
-  font-size: 13px;
-  color: #86909c;
-}
-
 .self-tag {
   margin-inline-end: 0;
   font-size: 11px;

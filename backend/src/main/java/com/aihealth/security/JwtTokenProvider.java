@@ -119,16 +119,18 @@ public class JwtTokenProvider {
             return Optional.empty();
         }
         Claims claims = parsedClaims.get();
-        // 2、取出用户 ID、角色和账号标识
+        // 2、取出用户 ID、角色、细分角色编码和账号标识
         Object uidObj = claims.get(CLAIM_UID);
         String role = claims.get(CLAIM_ROLE, String.class);
+        String roleCode = claims.get(CLAIM_ROLE_CODE, String.class);
+        String normalizedRoleCode = (roleCode == null || roleCode.isBlank()) ? null : roleCode.trim();
         String subject = claims.getSubject();
         if (uidObj == null || role == null || role.isBlank()) {
             return Optional.empty();
         }
         // 3、封装成统一的 LoginUser 返回
         Long userId = uidObj instanceof Number num ? num.longValue() : Long.valueOf(uidObj.toString());
-        return Optional.of(new LoginUser(userId, subject == null ? "" : subject, role));
+        return Optional.of(new LoginUser(userId, subject == null ? "" : subject, role, normalizedRoleCode));
     }
 
     /**
