@@ -2,7 +2,6 @@ package com.aihealth.config;
 
 import com.aihealth.common.cache.HotspotCacheEvictSubscriber;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -11,7 +10,7 @@ import org.springframework.data.redis.listener.ChannelTopic;
 import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 
 /**
- * Redis 热点缓存 Pub/Sub 失效订阅容器配置（无 Redis 或关闭开关时自动跳过装配）
+ * Redis 热点缓存 Pub/Sub 失效订阅容器配置（关闭缓存开关时跳过装配，Redis 暂不可用时自动重连降级）
  *
  * @author xiaoqi
  * @date 2026-12-06
@@ -33,8 +32,8 @@ public class RedisCacheConfig {
      * @author xiaoqi
      * @date 2026-12-06
      */
+    // 不可改用 @ConditionalOnBean(RedisConnectionFactory)：普通配置类先于 Redis 自动配置求值，会导致订阅容器被整体跳过
     @Bean
-    @ConditionalOnBean(RedisConnectionFactory.class)
     @ConditionalOnProperty(prefix = "app.cache", name = "redis-enabled", havingValue = "true", matchIfMissing = true)
     public RedisMessageListenerContainer hotspotCacheMessageListenerContainer(
             RedisConnectionFactory connectionFactory,
