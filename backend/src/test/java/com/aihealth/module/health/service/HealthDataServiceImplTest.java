@@ -75,7 +75,7 @@ class HealthDataServiceImplTest {
         ObjectMapper objectMapper = new ObjectMapper();
         AppProperties appProperties = new AppProperties();
         appProperties.getCache().setRedisEnabled(false);
-        HotspotRedisClient redisClient = new HotspotRedisClient(redisTemplateProvider, appProperties, objectMapper);
+        HotspotRedisClient redisClient = new HotspotRedisClient(redisTemplateProvider, appProperties, objectMapper, Runnable::run);
         WarningRuleCache warningRuleCache = new WarningRuleCache(warningRuleMapper, redisClient, appProperties, objectMapper);
         healthDataService = new HealthDataServiceImpl(
                 metricRecordMapper,

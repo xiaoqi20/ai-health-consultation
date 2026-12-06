@@ -127,7 +127,7 @@ class ConsultServiceImplTest {
         ObjectMapper objectMapper = new ObjectMapper();
         AppProperties cacheProps = new AppProperties();
         cacheProps.getCache().setRedisEnabled(false);
-        HotspotRedisClient redisClient = new HotspotRedisClient(redisTemplateProvider, cacheProps, objectMapper);
+        HotspotRedisClient redisClient = new HotspotRedisClient(redisTemplateProvider, cacheProps, objectMapper, Runnable::run);
         DailyHealthTipCache dailyHealthTipCache = new DailyHealthTipCache(
                 dailyHealthTipMapper, redisClient, cacheProps, objectMapper);
         consultService = new ConsultServiceImpl(

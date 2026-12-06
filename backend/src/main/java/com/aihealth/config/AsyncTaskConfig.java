@@ -35,4 +35,26 @@ public class AsyncTaskConfig {
         executor.initialize();
         return executor;
     }
+
+    /**
+     * 构造热点缓存失效专用线程池，在写事务提交后异步执行 Redis 淘汰与失效广播
+     *
+     * @return 热点缓存失效任务执行器
+     * @author xiaoqi
+     * @date 2026-12-06
+     */
+    @Bean("hotspotEvictExecutor")
+    public Executor hotspotEvictExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(2);
+        executor.setQueueCapacity(500);
+        executor.setThreadNamePrefix("hotspot-evict-");
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(5);
+        // 队列满时回退为调用线程执行，确保缓存失效任务不被丢弃
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+        executor.initialize();
+        return executor;
+    }
 }

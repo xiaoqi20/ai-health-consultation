@@ -5,9 +5,11 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ThreadLocalRandom;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -31,6 +33,7 @@ public class HotspotRedisClient {
     private final ObjectProvider<StringRedisTemplate> redisTemplateProvider;
     private final AppProperties appProperties;
     private final ObjectMapper objectMapper;
+    private final Executor hotspotEvictExecutor;
     private final String instanceId;
 
     /**
@@ -39,17 +42,20 @@ public class HotspotRedisClient {
      * @param redisTemplateProvider StringRedisTemplate 延迟提供器（切片测试无 Redis 时可为空）
      * @param appProperties         系统业务配置属性
      * @param objectMapper          Jackson 3 JSON 序列化器
+     * @param hotspotEvictExecutor  热点缓存失效异步执行器
      * @author xiaoqi
      * @date 2026-12-06
      */
     public HotspotRedisClient(
             ObjectProvider<StringRedisTemplate> redisTemplateProvider,
             AppProperties appProperties,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            @Qualifier("hotspotEvictExecutor") Executor hotspotEvictExecutor
     ) {
         this.redisTemplateProvider = redisTemplateProvider;
         this.appProperties = appProperties;
         this.objectMapper = objectMapper;
+        this.hotspotEvictExecutor = hotspotEvictExecutor;
         this.instanceId = UUID.randomUUID().toString();
     }
 
@@ -162,7 +168,7 @@ public class HotspotRedisClient {
     }
 
     /**
-     * 在事务提交后执行清理动作；若当前未开启事务则立即执行
+     * 在事务提交后异步执行清理动作；若当前未开启事务则立即提交异步执行
      *
      * @param action 待执行的缓存清理回调
      * @author xiaoqi
@@ -172,17 +178,40 @@ public class HotspotRedisClient {
         if (action == null) {
             return;
         }
+        Runnable safeAction = () -> {
+            try {
+                action.run();
+            } catch (Exception ex) {
+                log.warn("热点缓存失效任务执行异常，将依赖 TTL 自动兜底，原因={}", ex.getMessage());
+            }
+        };
         if (TransactionSynchronizationManager.isActualTransactionActive()
                 && TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    action.run();
+                    submitEvictTask(safeAction);
                 }
             });
             return;
         }
-        action.run();
+        submitEvictTask(safeAction);
+    }
+
+    /**
+     * 将缓存失效任务提交到专用线程池，提交失败时回退为当前线程同步执行
+     *
+     * @param task 待执行的安全包装后的清理任务
+     * @author xiaoqi
+     * @date 2026-12-06
+     */
+    private void submitEvictTask(Runnable task) {
+        try {
+            hotspotEvictExecutor.execute(task);
+        } catch (RuntimeException ex) {
+            log.warn("提交热点缓存失效任务失败，已回退同步执行，原因={}", ex.getMessage());
+            task.run();
+        }
     }
 
     /**

@@ -132,7 +132,7 @@ public class WarningRuleCache implements HotspotCacheEvictHandler {
     }
 
     /**
-     * 写后主动失效 L2 Redis 缓存、清空本机 L1 快照并向集群广播失效消息（事务内自动延迟至提交后执行）
+     * 写后主动失效 L2 Redis 缓存、清空本机 L1 快照并向集群广播失效消息（事务提交后异步执行）
      *
      * @author xiaoqi
      * @date 2026-12-06

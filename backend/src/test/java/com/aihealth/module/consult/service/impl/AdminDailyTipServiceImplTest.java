@@ -69,7 +69,7 @@ class AdminDailyTipServiceImplTest {
         ObjectMapper objectMapper = new ObjectMapper();
         AppProperties appProperties = new AppProperties();
         appProperties.getCache().setRedisEnabled(false);
-        HotspotRedisClient redisClient = new HotspotRedisClient(redisTemplateProvider, appProperties, objectMapper);
+        HotspotRedisClient redisClient = new HotspotRedisClient(redisTemplateProvider, appProperties, objectMapper, Runnable::run);
         dailyHealthTipCache = new DailyHealthTipCache(dailyHealthTipMapper, redisClient, appProperties, objectMapper);
         adminDailyTipService = new AdminDailyTipServiceImpl(dailyHealthTipMapper, dailyHealthTipCache);
     }

@@ -84,7 +84,7 @@ class WarningRuleCacheTest {
         lenient().when(redisTemplateProvider.getIfAvailable()).thenReturn(stringRedisTemplate);
         lenient().when(stringRedisTemplate.opsForValue()).thenReturn(valueOperations);
 
-        HotspotRedisClient redisClient = new HotspotRedisClient(redisTemplateProvider, appProperties, objectMapper);
+        HotspotRedisClient redisClient = new HotspotRedisClient(redisTemplateProvider, appProperties, objectMapper, Runnable::run);
         warningRuleCache = new WarningRuleCache(warningRuleMapper, redisClient, appProperties, objectMapper, clock);
     }
 

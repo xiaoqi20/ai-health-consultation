@@ -42,7 +42,7 @@ class HotspotCacheEvictSubscriberTest {
     void setUp() {
         when(warningRuleHandler.cacheName()).thenReturn("warning-rules");
         when(dailyTipHandler.cacheName()).thenReturn("daily-tips");
-        hotspotRedisClient = new HotspotRedisClient(redisTemplateProvider, new AppProperties(), new ObjectMapper());
+        hotspotRedisClient = new HotspotRedisClient(redisTemplateProvider, new AppProperties(), new ObjectMapper(), Runnable::run);
         subscriber = new HotspotCacheEvictSubscriber(
                 hotspotRedisClient,
                 List.of(warningRuleHandler, dailyTipHandler)

@@ -84,7 +84,7 @@ class DailyHealthTipCacheTest {
         lenient().when(redisTemplateProvider.getIfAvailable()).thenReturn(stringRedisTemplate);
         lenient().when(stringRedisTemplate.opsForValue()).thenReturn(valueOperations);
 
-        HotspotRedisClient redisClient = new HotspotRedisClient(redisTemplateProvider, appProperties, objectMapper);
+        HotspotRedisClient redisClient = new HotspotRedisClient(redisTemplateProvider, appProperties, objectMapper, Runnable::run);
         dailyHealthTipCache = new DailyHealthTipCache(dailyHealthTipMapper, redisClient, appProperties, objectMapper, clock);
     }
 

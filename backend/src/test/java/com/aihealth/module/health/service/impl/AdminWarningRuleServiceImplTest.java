@@ -71,7 +71,7 @@ class AdminWarningRuleServiceImplTest {
         ObjectMapper objectMapper = new ObjectMapper();
         AppProperties appProperties = new AppProperties();
         appProperties.getCache().setRedisEnabled(false);
-        HotspotRedisClient redisClient = new HotspotRedisClient(redisTemplateProvider, appProperties, objectMapper);
+        HotspotRedisClient redisClient = new HotspotRedisClient(redisTemplateProvider, appProperties, objectMapper, Runnable::run);
         warningRuleCache = new WarningRuleCache(warningRuleMapper, redisClient, appProperties, objectMapper);
         adminWarningRuleService = new AdminWarningRuleServiceImpl(warningRuleMapper, warningRuleCache, objectMapper);
     }
