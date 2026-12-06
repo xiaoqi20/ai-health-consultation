@@ -9,13 +9,11 @@ import com.aihealth.module.consult.enums.DailyTipStatus;
 import com.aihealth.module.consult.enums.DailyTipType;
 import com.aihealth.module.consult.mapper.DailyHealthTipMapper;
 import com.aihealth.module.consult.service.AdminDailyTipService;
+import com.aihealth.module.consult.service.DailyHealthTipCache;
 import com.aihealth.module.consult.vo.AdminDailyTipVO;
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -33,6 +31,7 @@ public class AdminDailyTipServiceImpl implements AdminDailyTipService {
     private static final int DEFAULT_SORT_ORDER = 0;
 
     private final DailyHealthTipMapper dailyHealthTipMapper;
+    private final DailyHealthTipCache dailyHealthTipCache;
 
     /**
      * 分页查询每日小常识与推荐提问列表
@@ -65,34 +64,8 @@ public class AdminDailyTipServiceImpl implements AdminDailyTipService {
                 ? DailyTipStatus.fromCodeOrThrow(status).getCode()
                 : null;
 
-        // 2、构造分页查询条件，按排序权重升序与主键倒序排列
-        LambdaQueryWrapper<DailyHealthTip> wrapper = new LambdaQueryWrapper<>();
-        if (keyword != null && !keyword.isBlank()) {
-            String trimmedKeyword = keyword.trim();
-            wrapper.and(q -> q.like(DailyHealthTip::getTitle, trimmedKeyword)
-                    .or()
-                    .like(DailyHealthTip::getContent, trimmedKeyword)
-                    .or()
-                    .like(DailyHealthTip::getSource, trimmedKeyword));
-        }
-        if (validTipType != null) {
-            wrapper.eq(DailyHealthTip::getTipType, validTipType);
-        }
-        if (validStatus != null) {
-            wrapper.eq(DailyHealthTip::getStatus, validStatus);
-        }
-        wrapper.orderByAsc(DailyHealthTip::getSortOrder)
-                .orderByDesc(DailyHealthTip::getId);
-
-        // 3、执行分页查询并映射为管理端视图列表
-        Page<DailyHealthTip> page = dailyHealthTipMapper.selectPage(
-                new Page<>(safePageNum, safePageSize),
-                wrapper
-        );
-        List<AdminDailyTipVO> list = page.getRecords().stream()
-                .map(AdminDailyTipVO::from)
-                .toList();
-        return new PageVO<>(list, page.getTotal(), page.getCurrent(), page.getSize());
+        // 2、基于两级全量快照执行内存筛选与分页切片（避免 COUNT(*) 与重复查库）
+        return dailyHealthTipCache.pageTips(keyword, validTipType, validStatus, safePageNum, safePageSize);
     }
 
     /**
@@ -127,6 +100,7 @@ public class AdminDailyTipServiceImpl implements AdminDailyTipService {
         entity.setCreatedAt(now);
         entity.setUpdatedAt(now);
         dailyHealthTipMapper.insert(entity);
+        dailyHealthTipCache.evict();
         return AdminDailyTipVO.from(entity);
     }
 
@@ -173,7 +147,8 @@ public class AdminDailyTipServiceImpl implements AdminDailyTipService {
                         .set(DailyHealthTip::getUpdatedAt, now)
         );
 
-        // 4、同步最新字段到视图对象并返回
+        // 4、同步最新字段到视图对象并主动失效热点缓存
+        dailyHealthTipCache.evict();
         existing.setTipType(tipType.getCode());
         existing.setTitle(normalizedTitle);
         existing.setContent(normalizedContent);
@@ -205,6 +180,7 @@ public class AdminDailyTipServiceImpl implements AdminDailyTipService {
         existing.setStatus(targetStatus.getCode());
         existing.setUpdatedAt(now);
         dailyHealthTipMapper.updateById(existing);
+        dailyHealthTipCache.evict();
         return AdminDailyTipVO.from(existing);
     }
 
@@ -219,6 +195,7 @@ public class AdminDailyTipServiceImpl implements AdminDailyTipService {
     public void deleteTip(Long id) {
         requireTip(id);
         dailyHealthTipMapper.deleteById(id);
+        dailyHealthTipCache.evict();
     }
 
     /**

@@ -8,16 +8,18 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.aihealth.common.cache.HotspotRedisClient;
 import com.aihealth.common.exception.BusinessException;
 import com.aihealth.common.result.ErrorCode;
 import com.aihealth.common.result.PageVO;
+import com.aihealth.config.AppProperties;
 import com.aihealth.module.consult.dto.SaveDailyTipDTO;
 import com.aihealth.module.consult.entity.DailyHealthTip;
 import com.aihealth.module.consult.mapper.DailyHealthTipMapper;
+import com.aihealth.module.consult.service.DailyHealthTipCache;
 import com.aihealth.module.consult.vo.AdminDailyTipVO;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -29,6 +31,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 管理端每日小常识与推荐提问服务单元测试（覆盖分页查询、新增、显式清空日期编辑、启停与删除）
@@ -41,7 +46,10 @@ class AdminDailyTipServiceImplTest {
 
     @Mock
     private DailyHealthTipMapper dailyHealthTipMapper;
+    @Mock
+    private ObjectProvider<StringRedisTemplate> redisTemplateProvider;
 
+    private DailyHealthTipCache dailyHealthTipCache;
     private AdminDailyTipServiceImpl adminDailyTipService;
 
     /**
@@ -58,11 +66,16 @@ class AdminDailyTipServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        adminDailyTipService = new AdminDailyTipServiceImpl(dailyHealthTipMapper);
+        ObjectMapper objectMapper = new ObjectMapper();
+        AppProperties appProperties = new AppProperties();
+        appProperties.getCache().setRedisEnabled(false);
+        HotspotRedisClient redisClient = new HotspotRedisClient(redisTemplateProvider, appProperties, objectMapper);
+        dailyHealthTipCache = new DailyHealthTipCache(dailyHealthTipMapper, redisClient, appProperties, objectMapper);
+        adminDailyTipService = new AdminDailyTipServiceImpl(dailyHealthTipMapper, dailyHealthTipCache);
     }
 
     @Test
-    @DisplayName("分页查询应返回按期望字段格式化的运营内容列表")
+    @DisplayName("分页查询应通过缓存返回按期望字段格式化的运营内容列表")
     void shouldPageTips() {
         LocalDateTime now = LocalDateTime.of(2026, 12, 6, 8, 30, 0);
         DailyHealthTip tip = new DailyHealthTip();
@@ -78,12 +91,13 @@ class AdminDailyTipServiceImplTest {
         tip.setCreatedAt(now);
         tip.setUpdatedAt(now);
 
-        Page<DailyHealthTip> page = new Page<>(1, 10, 1);
-        page.setRecords(List.of(tip));
-        when(dailyHealthTipMapper.selectPage(any(Page.class), any())).thenReturn(page);
+        when(dailyHealthTipMapper.selectList(any())).thenReturn(List.of(tip));
 
         PageVO<AdminDailyTipVO> result = adminDailyTipService.pageTips("血压", "DAILY_TIP", "ENABLED", 1, 10);
+        // 二次查询应命中本地 L1 快照
+        adminDailyTipService.pageTips("血压", "DAILY_TIP", "ENABLED", 1, 10);
 
+        verify(dailyHealthTipMapper).selectList(any());
         assertThat(result.total()).isEqualTo(1L);
         assertThat(result.list()).hasSize(1);
         AdminDailyTipVO vo = result.list().get(0);

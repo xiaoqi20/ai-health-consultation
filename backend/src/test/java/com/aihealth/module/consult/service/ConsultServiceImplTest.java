@@ -11,6 +11,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.aihealth.common.cache.HotspotRedisClient;
 import com.aihealth.common.exception.BusinessException;
 import com.aihealth.common.result.ErrorCode;
 import com.aihealth.common.result.PageVO;
@@ -25,6 +26,7 @@ import com.aihealth.module.consult.mapper.ConsultMessageAttachmentMapper;
 import com.aihealth.module.consult.mapper.ConsultMessageMapper;
 import com.aihealth.module.consult.mapper.ConsultSessionMapper;
 import com.aihealth.module.consult.mapper.DailyHealthTipMapper;
+import com.aihealth.module.consult.service.DailyHealthTipCache;
 import com.aihealth.module.consult.service.impl.ConsultServiceImpl;
 import com.aihealth.module.consult.vo.ConsultHomeVO;
 import com.aihealth.module.consult.vo.ConsultMessageVO;
@@ -53,6 +55,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
@@ -83,6 +87,8 @@ class ConsultServiceImplTest {
     private HealthLibraryService healthLibraryService;
     @Mock
     private HealthDataService healthDataService;
+    @Mock
+    private ObjectProvider<StringRedisTemplate> redisTemplateProvider;
 
     private ConsultServiceImpl consultService;
 
@@ -118,16 +124,22 @@ class ConsultServiceImplTest {
             protected void doRollback(DefaultTransactionStatus status) {
             }
         });
+        ObjectMapper objectMapper = new ObjectMapper();
+        AppProperties cacheProps = new AppProperties();
+        cacheProps.getCache().setRedisEnabled(false);
+        HotspotRedisClient redisClient = new HotspotRedisClient(redisTemplateProvider, cacheProps, objectMapper);
+        DailyHealthTipCache dailyHealthTipCache = new DailyHealthTipCache(
+                dailyHealthTipMapper, redisClient, cacheProps, objectMapper);
         consultService = new ConsultServiceImpl(
                 consultSessionMapper,
                 consultMessageMapper,
                 attachmentMapper,
-                dailyHealthTipMapper,
+                dailyHealthTipCache,
                 healthProfileService,
                 healthLibraryService,
                 healthDataService,
                 gatewayClient,
-                new ObjectMapper(),
+                objectMapper,
                 transactionTemplate
         );
     }

@@ -71,16 +71,17 @@
 
 | 类别 | 精确路径（相对于 `backend/`，Java 类位于 `src/main/java/com/aihealth/`） |
 |---|---|
-| 启动与配置 | `AiHealthApplication.java`、`src/main/resources/application.yml`、`config/{AppProperties,AsyncTaskConfig,MyBatisPlusConfig,CorsConfig,OpenApiConfig,RestClientConfig}.java` |
+| 启动与配置 | `AiHealthApplication.java`、`src/main/resources/application.yml`、`config/{AppProperties,AsyncTaskConfig,MyBatisPlusConfig,RedisCacheConfig,CorsConfig,OpenApiConfig,RestClientConfig}.java` |
 | 统一响应与异常 | `common/result/{Result,ErrorCode,PageVO}.java`、`common/exception/{BusinessException,GlobalExceptionHandler}.java` |
+| 热点缓存基础设施 | `common/cache/{HotspotCacheEvictHandler,HotspotRedisClient,HotspotCacheEvictSubscriber}.java` |
 | 安全与鉴权 | `security/{SecurityConfig,JwtTokenProvider,JwtAuthenticationFilter,SecurityUserContext,TokenBlacklistStore}.java` |
 | 文件与工具 | `module/library/service/LocalFileStorageService.java`、`common/oss/AliyunOssService.java`、`common/util/{PhoneMaskUtil,BeanCopyUtil,DateTimeUtil}.java` |
 | 业务域 `auth` | `module/auth/controller/{AppAuthController,AppUserController,AdminAuthController}.java`（含 `service/{AuthService,UserService,AdminAuthService}`、`entity/{SysUser,SysAdmin}`、`mapper/`、`dto/{AdminLoginDTO,UpdateAdminProfileDTO,ChangeAdminPasswordDTO}.java`、`vo/{LoginVO,AdminLoginVO,AdminProfileVO}.java` 等） |
 | 业务域 `profile` | `module/profile/controller/AppHealthProfileController.java`（含对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `library` | `module/library/controller/AppHealthLibraryController.java`（含对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
-| 业务域 `consult` | `module/consult/controller/{AppConsultController,AdminDailyTipController}.java`（含 `client/AiConsultGatewayClient.java` 及对应 `service/`、`mapper/`、`entity/`、`enums/`、`dto/`、`vo/`） |
+| 业务域 `consult` | `module/consult/controller/{AppConsultController,AdminDailyTipController}.java`（含 `client/AiConsultGatewayClient.java`、`service/DailyHealthTipCache.java` 及对应 `service/`、`mapper/`、`entity/`、`enums/`、`dto/`、`vo/`） |
 | 业务域 `knowledge` | `module/knowledge/controller/AdminKnowledgeDocController.java`（含 `client/AiKnowledgeGatewayClient.java`、`service/{KnowledgeDocService,KnowledgeFileStorageService}`、`mapper/`、`entity/`、`enums/`、`dto/`、`vo/`） |
-| 业务域 `health` | `module/health/controller/{AppHealthController,AdminWarningRuleController}.java`（含 `enums/` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
+| 业务域 `health` | `module/health/controller/{AppHealthController,AdminWarningRuleController}.java`（含 `service/{WarningRuleCache,ParsedWarningCondition}.java`、`enums/` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `medication` | `module/medication/controller/AppMedicationController.java`（含 `enums/`、`MedicationReminderScheduler.java` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `device` | `module/device/controller/AppDeviceController.java`（含 `enums/` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `expert` | `module/expert/controller/{AppExpertController,AppHospitalController}.java`（含 `enums/` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |

@@ -9,8 +9,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.aihealth.common.cache.HotspotRedisClient;
 import com.aihealth.common.exception.BusinessException;
 import com.aihealth.common.result.ErrorCode;
+import com.aihealth.config.AppProperties;
 import com.aihealth.module.health.dto.CreateHealthMetricDTO;
 import com.aihealth.module.health.entity.HealthMetricRecord;
 import com.aihealth.module.health.entity.HealthWarningRecord;
@@ -36,6 +38,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -53,6 +57,8 @@ class HealthDataServiceImplTest {
     private HealthWarningRecordMapper warningRecordMapper;
     @Mock
     private HealthWarningRuleMapper warningRuleMapper;
+    @Mock
+    private ObjectProvider<StringRedisTemplate> redisTemplateProvider;
 
     private HealthDataServiceImpl healthDataService;
 
@@ -66,11 +72,15 @@ class HealthDataServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        ObjectMapper objectMapper = new ObjectMapper();
+        AppProperties appProperties = new AppProperties();
+        appProperties.getCache().setRedisEnabled(false);
+        HotspotRedisClient redisClient = new HotspotRedisClient(redisTemplateProvider, appProperties, objectMapper);
+        WarningRuleCache warningRuleCache = new WarningRuleCache(warningRuleMapper, redisClient, appProperties, objectMapper);
         healthDataService = new HealthDataServiceImpl(
                 metricRecordMapper,
                 warningRecordMapper,
-                warningRuleMapper,
-                new ObjectMapper()
+                warningRuleCache
         );
     }
 
@@ -206,10 +216,14 @@ class HealthDataServiceImplTest {
                 .triggeredAt(now)
                 .build();
         when(warningRecordMapper.selectById(301L)).thenReturn(ownUnread);
-        when(warningRuleMapper.selectById(2L)).thenReturn(HealthWarningRule.builder().id(2L).version("v1.0").build());
+        when(warningRuleMapper.selectList(any())).thenReturn(List.of(
+                HealthWarningRule.builder().id(2L).version("v1.2").status("ENABLED").metricType("BLOOD_PRESSURE").build()
+        ));
         when(metricRecordMapper.selectList(any())).thenReturn(List.of());
 
         HealthWarningDetailVO detail = healthDataService.getWarningDetail(101L, 301L);
+
+        assertThat(detail.ruleVersion()).isEqualTo("v1.2");
 
         assertThat(detail.warning().readStatus()).isEqualTo("READ");
         assertThat(detail.disclaimer()).contains("不能替代");

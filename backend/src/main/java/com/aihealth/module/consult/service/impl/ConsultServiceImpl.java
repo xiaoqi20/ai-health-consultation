@@ -11,13 +11,12 @@ import com.aihealth.module.consult.dto.ConsultAskDTO;
 import com.aihealth.module.consult.entity.ConsultMessage;
 import com.aihealth.module.consult.entity.ConsultMessageAttachment;
 import com.aihealth.module.consult.entity.ConsultSession;
-import com.aihealth.module.consult.entity.DailyHealthTip;
 import com.aihealth.module.consult.enums.ConsultSessionType;
 import com.aihealth.module.consult.mapper.ConsultMessageAttachmentMapper;
 import com.aihealth.module.consult.mapper.ConsultMessageMapper;
 import com.aihealth.module.consult.mapper.ConsultSessionMapper;
-import com.aihealth.module.consult.mapper.DailyHealthTipMapper;
 import com.aihealth.module.consult.service.ConsultService;
+import com.aihealth.module.consult.service.DailyHealthTipCache;
 import com.aihealth.module.consult.vo.ConsultAttachmentVO;
 import com.aihealth.module.consult.vo.ConsultHomeVO;
 import com.aihealth.module.consult.vo.ConsultMessageVO;
@@ -62,15 +61,6 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 public class ConsultServiceImpl implements ConsultService {
 
-    /** 标识每日药物小常识卡片 */
-    private static final String TIP_TYPE_DAILY = "DAILY_TIP";
-
-    /** 标识首页推荐提问标签 */
-    private static final String TIP_TYPE_PROMPT = "QUICK_PROMPT";
-
-    /** 标识已启用的运营内容 */
-    private static final String TIP_STATUS_ENABLED = "ENABLED";
-
     /** 单次提问最多允许关联的资料与附件总数 */
     private static final int MAX_TOTAL_ATTACHMENTS = 5;
 
@@ -92,7 +82,7 @@ public class ConsultServiceImpl implements ConsultService {
     private final ConsultSessionMapper consultSessionMapper;
     private final ConsultMessageMapper consultMessageMapper;
     private final ConsultMessageAttachmentMapper attachmentMapper;
-    private final DailyHealthTipMapper dailyHealthTipMapper;
+    private final DailyHealthTipCache dailyHealthTipCache;
     private final HealthProfileService healthProfileService;
     private final HealthLibraryService healthLibraryService;
     private final HealthDataService healthDataService;
@@ -104,7 +94,7 @@ public class ConsultServiceImpl implements ConsultService {
             ConsultSessionMapper consultSessionMapper,
             ConsultMessageMapper consultMessageMapper,
             ConsultMessageAttachmentMapper attachmentMapper,
-            DailyHealthTipMapper dailyHealthTipMapper,
+            DailyHealthTipCache dailyHealthTipCache,
             HealthProfileService healthProfileService,
             HealthLibraryService healthLibraryService,
             HealthDataService healthDataService,
@@ -115,7 +105,7 @@ public class ConsultServiceImpl implements ConsultService {
         this.consultSessionMapper = consultSessionMapper;
         this.consultMessageMapper = consultMessageMapper;
         this.attachmentMapper = attachmentMapper;
-        this.dailyHealthTipMapper = dailyHealthTipMapper;
+        this.dailyHealthTipCache = dailyHealthTipCache;
         this.healthProfileService = healthProfileService;
         this.healthLibraryService = healthLibraryService;
         this.healthDataService = healthDataService;
@@ -134,36 +124,13 @@ public class ConsultServiceImpl implements ConsultService {
      */
     @Override
     public ConsultHomeVO getHome(Long currentUserId) {
-        LocalDate today = LocalDate.now();
-        List<DailyHealthTip> dailyTips = dailyHealthTipMapper.selectList(
-                new LambdaQueryWrapper<DailyHealthTip>()
-                        .eq(DailyHealthTip::getTipType, TIP_TYPE_DAILY)
-                        .eq(DailyHealthTip::getStatus, TIP_STATUS_ENABLED)
-                        .and(w -> w.isNull(DailyHealthTip::getPublishDate)
-                                .or()
-                                .le(DailyHealthTip::getPublishDate, today))
-                        .orderByDesc(DailyHealthTip::getPublishDate, DailyHealthTip::getId)
-                        .last("LIMIT 1")
-        );
+        DailyTipVO dailyTipVO = dailyHealthTipCache.getTodayDailyTip(LocalDate.now())
+                .orElse(FALLBACK_DAILY_TIP);
 
-        DailyTipVO dailyTipVO = dailyTips.isEmpty()
-                ? FALLBACK_DAILY_TIP
-                : DailyTipVO.from(dailyTips.get(0));
-
-        List<DailyHealthTip> promptTips = dailyHealthTipMapper.selectList(
-                new LambdaQueryWrapper<DailyHealthTip>()
-                        .eq(DailyHealthTip::getTipType, TIP_TYPE_PROMPT)
-                        .eq(DailyHealthTip::getStatus, TIP_STATUS_ENABLED)
-                        .orderByAsc(DailyHealthTip::getSortOrder, DailyHealthTip::getId)
-                        .last("LIMIT 6")
-        );
-
-        List<String> quickPrompts = promptTips.isEmpty()
+        List<String> cachedPrompts = dailyHealthTipCache.getEnabledQuickPrompts();
+        List<String> quickPrompts = cachedPrompts.isEmpty()
                 ? FALLBACK_QUICK_PROMPTS
-                : promptTips.stream()
-                        .map(DailyHealthTip::getTitle)
-                        .filter(t -> t != null && !t.isBlank())
-                        .toList();
+                : cachedPrompts;
 
         HealthArchiveVO archive = healthProfileService.getHealthArchive(currentUserId);
         boolean aiReadAuthorized = archive.basicInfo() != null && archive.basicInfo().aiReadAuthorized();

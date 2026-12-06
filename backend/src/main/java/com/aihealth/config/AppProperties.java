@@ -33,6 +33,9 @@ public class AppProperties {
     /** 用药提醒定时扫描与微信订阅配置 */
     private Medication medication = new Medication();
 
+    /** 热点配置两级缓存与 Redis 广播配置 */
+    private Cache cache = new Cache();
+
     /**
      * JWT 签名密钥和过期时间配置
      *
@@ -149,5 +152,26 @@ public class AppProperties {
         private long remindScanIntervalMs = 60000L;
         /** 微信服务号或小程序用药提醒模板编号（为空时记录本地模拟提醒） */
         private String wxTemplateId = "";
+    }
+
+    /**
+     * 热点配置两级缓存（L1 本地快照 + L2 Redis）配置
+     *
+     * @author xiaoqi
+     * @date 2026-12-06
+     */
+    @Getter
+    @Setter
+    public static class Cache {
+        /** 是否启用 Redis 作为热点配置 L2 缓存及失效广播通道 */
+        private boolean redisEnabled = true;
+        /** L1 本地不可变快照有效时长（秒），默认 3 分钟 */
+        private long l1TtlSeconds = 180L;
+        /** L2 Redis 缓存基础有效时长（秒），默认 30 分钟 */
+        private long l2TtlSeconds = 1800L;
+        /** L2 Redis 缓存过期随机抖动上限（秒），用于防缓存雪崩 */
+        private long l2TtlJitterSeconds = 60L;
+        /** 多实例 L1 失效同步广播频道名称 */
+        private String evictChannel = "aihealth:hotspot:evict";
     }
 }

@@ -23,8 +23,8 @@
 
 | 动作 | 精确命令 |
 |---|---|
-| 启本地 MySQL | `docker compose up -d mysql`（映射 `127.0.0.1:3307`，`Asia/Shanghai`） |
-| 启 MySQL + Milvus | `docker compose --profile ai up -d`（Milvus `127.0.0.1:19530`） |
+| 启本地 MySQL / Redis | `docker compose up -d mysql redis`（MySQL `127.0.0.1:3307`，Redis `127.0.0.1:6379`，`Asia/Shanghai`） |
+| 启全部含 Milvus | `docker compose --profile ai up -d`（含 MySQL + Redis + Milvus `127.0.0.1:19530`） |
 | 停容器（保留卷） | `docker compose --profile ai down` |
 | 后端编译/单测 | `mvn -f backend/pom.xml test` |
 | AI 服务同步/检查 | `uv --directory ai-service sync` / `uv --directory ai-service run pytest` |

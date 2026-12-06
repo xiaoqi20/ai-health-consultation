@@ -12,15 +12,15 @@ import com.aihealth.module.health.enums.RuleStatus;
 import com.aihealth.module.health.enums.WarningRiskLevel;
 import com.aihealth.module.health.mapper.HealthWarningRuleMapper;
 import com.aihealth.module.health.service.AdminWarningRuleService;
+import com.aihealth.module.health.service.ParsedWarningCondition;
+import com.aihealth.module.health.service.WarningRuleCache;
 import com.aihealth.module.health.vo.HealthWarningRuleVO;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
@@ -30,7 +30,6 @@ import tools.jackson.databind.ObjectMapper;
  * @author xiaoqi
  * @date 2026-12-06
  */
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AdminWarningRuleServiceImpl implements AdminWarningRuleService {
@@ -39,6 +38,7 @@ public class AdminWarningRuleServiceImpl implements AdminWarningRuleService {
     private static final String DEFAULT_VERSION = "v1.0";
 
     private final HealthWarningRuleMapper warningRuleMapper;
+    private final WarningRuleCache warningRuleCache;
     private final ObjectMapper objectMapper;
 
     /**
@@ -77,36 +77,15 @@ public class AdminWarningRuleServiceImpl implements AdminWarningRuleService {
                 ? RuleStatus.fromCodeOrThrow(status).getCode()
                 : null;
 
-        // 2、构造分页查询条件，按更新时间与主键倒序排列
-        LambdaQueryWrapper<HealthWarningRule> wrapper = new LambdaQueryWrapper<>();
-        if (keyword != null && !keyword.isBlank()) {
-            String trimmedKeyword = keyword.trim();
-            wrapper.and(q -> q.like(HealthWarningRule::getRuleCode, trimmedKeyword)
-                    .or()
-                    .like(HealthWarningRule::getTitleTemplate, trimmedKeyword)
-                    .or()
-                    .like(HealthWarningRule::getAdviceTemplate, trimmedKeyword));
-        }
-        if (validMetricType != null) {
-            wrapper.eq(HealthWarningRule::getMetricType, validMetricType);
-        }
-        if (validRiskLevel != null) {
-            wrapper.eq(HealthWarningRule::getRiskLevel, validRiskLevel);
-        }
-        if (validStatus != null) {
-            wrapper.eq(HealthWarningRule::getStatus, validStatus);
-        }
-        wrapper.orderByDesc(HealthWarningRule::getUpdatedAt, HealthWarningRule::getId);
-
-        // 3、执行分页并将条件 JSON 反序列化为结构化视图对象
-        Page<HealthWarningRule> page = warningRuleMapper.selectPage(
-                new Page<>(safePageNum, safePageSize),
-                wrapper
+        // 2、基于两级预解析快照执行内存筛选与分页切片（避免 COUNT(*) 与重复反序列化）
+        return warningRuleCache.pageRules(
+                keyword,
+                validMetricType,
+                validRiskLevel,
+                validStatus,
+                safePageNum,
+                safePageSize
         );
-        List<HealthWarningRuleVO> list = page.getRecords().stream()
-                .map(rule -> HealthWarningRuleVO.from(rule, parseConditionExpr(rule.getConditionExpr())))
-                .toList();
-        return new PageVO<>(list, page.getTotal(), page.getCurrent(), page.getSize());
     }
 
     /**
@@ -154,6 +133,7 @@ public class AdminWarningRuleServiceImpl implements AdminWarningRuleService {
                 .updatedAt(now)
                 .build();
         warningRuleMapper.insert(rule);
+        warningRuleCache.evict();
         return HealthWarningRuleVO.from(rule, normalizedCondition);
     }
 
@@ -197,6 +177,7 @@ public class AdminWarningRuleServiceImpl implements AdminWarningRuleService {
         }
         existing.setUpdatedAt(now);
         warningRuleMapper.updateById(existing);
+        warningRuleCache.evict();
         return HealthWarningRuleVO.from(existing, normalizedCondition);
     }
 
@@ -225,7 +206,11 @@ public class AdminWarningRuleServiceImpl implements AdminWarningRuleService {
         }
         existing.setUpdatedAt(now);
         warningRuleMapper.updateById(existing);
-        return HealthWarningRuleVO.from(existing, parseConditionExpr(existing.getConditionExpr()));
+        warningRuleCache.evict();
+        return HealthWarningRuleVO.from(
+                existing,
+                ParsedWarningCondition.fromJson(existing.getConditionExpr(), objectMapper).toDto()
+        );
     }
 
     /**
@@ -381,27 +366,6 @@ public class AdminWarningRuleServiceImpl implements AdminWarningRuleService {
             return objectMapper.writeValueAsString(condition);
         } catch (Exception ex) {
             throw new BusinessException(ErrorCode.INTERNAL_ERROR, "触发条件表达式序列化失败");
-        }
-    }
-
-    /**
-     * 将存储的 JSON 字符串解析为结构化阈值条件对象，异常时安全降级为空对象
-     *
-     * @param conditionJson 条件表达式 JSON 字符串
-     * @return 结构化阈值条件对象
-     * @author xiaoqi
-     * @date 2026-12-06
-     */
-    private WarningConditionExprDTO parseConditionExpr(String conditionJson) {
-        if (conditionJson == null || conditionJson.isBlank()) {
-            return new WarningConditionExprDTO();
-        }
-        try {
-            WarningConditionExprDTO parsed = objectMapper.readValue(conditionJson, WarningConditionExprDTO.class);
-            return parsed == null ? new WarningConditionExprDTO() : parsed;
-        } catch (Exception ex) {
-            log.warn("解析健康预警条件表达式失败，已降级为空表达式，内容长度={}", conditionJson.length());
-            return new WarningConditionExprDTO();
         }
     }
 

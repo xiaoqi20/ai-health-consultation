@@ -8,18 +8,20 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.aihealth.common.cache.HotspotRedisClient;
 import com.aihealth.common.exception.BusinessException;
 import com.aihealth.common.result.ErrorCode;
 import com.aihealth.common.result.PageVO;
+import com.aihealth.config.AppProperties;
 import com.aihealth.module.health.dto.CreateWarningRuleDTO;
 import com.aihealth.module.health.dto.UpdateWarningRuleDTO;
 import com.aihealth.module.health.dto.WarningConditionExprDTO;
 import com.aihealth.module.health.entity.HealthWarningRule;
 import com.aihealth.module.health.mapper.HealthWarningRuleMapper;
+import com.aihealth.module.health.service.WarningRuleCache;
 import com.aihealth.module.health.vo.HealthWarningRuleVO;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -31,6 +33,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -44,7 +48,10 @@ class AdminWarningRuleServiceImplTest {
 
     @Mock
     private HealthWarningRuleMapper warningRuleMapper;
+    @Mock
+    private ObjectProvider<StringRedisTemplate> redisTemplateProvider;
 
+    private WarningRuleCache warningRuleCache;
     private AdminWarningRuleServiceImpl adminWarningRuleService;
 
     /**
@@ -61,11 +68,16 @@ class AdminWarningRuleServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        adminWarningRuleService = new AdminWarningRuleServiceImpl(warningRuleMapper, new ObjectMapper());
+        ObjectMapper objectMapper = new ObjectMapper();
+        AppProperties appProperties = new AppProperties();
+        appProperties.getCache().setRedisEnabled(false);
+        HotspotRedisClient redisClient = new HotspotRedisClient(redisTemplateProvider, appProperties, objectMapper);
+        warningRuleCache = new WarningRuleCache(warningRuleMapper, redisClient, appProperties, objectMapper);
+        adminWarningRuleService = new AdminWarningRuleServiceImpl(warningRuleMapper, warningRuleCache, objectMapper);
     }
 
     @Test
-    @DisplayName("分页查询应正确反序列化阈值条件 JSON 并返回标准分页结果")
+    @DisplayName("分页查询应通过缓存正确反序列化阈值条件 JSON 并返回标准分页结果")
     void shouldPageRulesAndDeserializeConditionExpr() {
         LocalDateTime now = LocalDateTime.of(2026, 12, 6, 9, 0, 0);
         HealthWarningRule entity = HealthWarningRule.builder()
@@ -84,14 +96,15 @@ class AdminWarningRuleServiceImplTest {
                 .updatedAt(now)
                 .build();
 
-        Page<HealthWarningRule> page = new Page<>(1, 10, 1);
-        page.setRecords(List.of(entity));
-        when(warningRuleMapper.selectPage(any(Page.class), any())).thenReturn(page);
+        when(warningRuleMapper.selectList(any())).thenReturn(List.of(entity));
 
         PageVO<HealthWarningRuleVO> result = adminWarningRuleService.pageRules(
                 "血压", "BLOOD_PRESSURE", "HIGH", "ENABLED", 1, 10
         );
+        // 二次翻页或条件查询应直接命中本地 L1 快照，不再重复查询数据库
+        adminWarningRuleService.pageRules("血压", "BLOOD_PRESSURE", "HIGH", "ENABLED", 1, 10);
 
+        verify(warningRuleMapper).selectList(any());
         assertThat(result.total()).isEqualTo(1L);
         assertThat(result.list()).hasSize(1);
         HealthWarningRuleVO vo = result.list().get(0);

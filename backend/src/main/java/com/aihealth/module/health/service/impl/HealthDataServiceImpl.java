@@ -7,14 +7,13 @@ import com.aihealth.common.util.DateTimeUtil;
 import com.aihealth.module.health.dto.CreateHealthMetricDTO;
 import com.aihealth.module.health.entity.HealthMetricRecord;
 import com.aihealth.module.health.entity.HealthWarningRecord;
-import com.aihealth.module.health.entity.HealthWarningRule;
 import com.aihealth.module.health.enums.HealthMetricType;
 import com.aihealth.module.health.enums.MetricSourceType;
 import com.aihealth.module.health.enums.WarningRiskLevel;
 import com.aihealth.module.health.mapper.HealthMetricRecordMapper;
 import com.aihealth.module.health.mapper.HealthWarningRecordMapper;
-import com.aihealth.module.health.mapper.HealthWarningRuleMapper;
 import com.aihealth.module.health.service.HealthDataService;
+import com.aihealth.module.health.service.WarningRuleCache;
 import com.aihealth.module.health.vo.CreateHealthMetricResultVO;
 import com.aihealth.module.health.vo.HealthMetricRecordVO;
 import com.aihealth.module.health.vo.HealthTrendSeriesVO;
@@ -42,8 +41,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 
 /**
  * 健康指标数据、趋势分析与预警服务实现类
@@ -55,9 +52,6 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 @RequiredArgsConstructor
 public class HealthDataServiceImpl implements HealthDataService {
-
-    /** 标识已启用的预警规则 */
-    private static final String RULE_STATUS_ENABLED = "ENABLED";
 
     /** 标识未读预警状态 */
     private static final String READ_STATUS_UNREAD = "UNREAD";
@@ -79,8 +73,7 @@ public class HealthDataServiceImpl implements HealthDataService {
 
     private final HealthMetricRecordMapper metricRecordMapper;
     private final HealthWarningRecordMapper warningRecordMapper;
-    private final HealthWarningRuleMapper warningRuleMapper;
-    private final ObjectMapper objectMapper;
+    private final WarningRuleCache warningRuleCache;
 
     /**
      * 获取当前用户的实时健康指标概览与最近测量流水
@@ -336,8 +329,7 @@ public class HealthDataServiceImpl implements HealthDataService {
             record.setReadStatus(READ_STATUS_READ);
         }
 
-        HealthWarningRule rule = warningRuleMapper.selectById(record.getRuleId());
-        String ruleVersion = rule != null && rule.getVersion() != null ? rule.getVersion() : "v1.0";
+        String ruleVersion = warningRuleCache.resolveRuleVersion(record.getRuleId());
 
         HealthWarningVO warningVO = HealthWarningVO.from(record);
         HealthTrendVO trend = getTrend(currentUserId, record.getMetricType(), 30);
@@ -522,19 +514,16 @@ public class HealthDataServiceImpl implements HealthDataService {
             HealthMetricRecord record,
             LocalDateTime now
     ) {
-        List<HealthWarningRule> rules = warningRuleMapper.selectList(
-                new LambdaQueryWrapper<HealthWarningRule>()
-                        .eq(HealthWarningRule::getMetricType, metricType.name())
-                        .eq(HealthWarningRule::getStatus, RULE_STATUS_ENABLED)
-        );
+        // 1、直接从预解析缓存读取按风险等级 HIGH > MEDIUM > LOW 排好序的启用规则
+        List<WarningRuleCache.CompiledWarningRule> rules = warningRuleCache.getEnabledRulesByMetric(metricType);
         if (rules.isEmpty()) {
             return null;
         }
 
-        // 若同一数值命中多条规则，按 HIGH > MEDIUM > LOW 选最高风险规则生成一条预警
-        HealthWarningRule matchedRule = rules.stream()
-                .filter(rule -> matchesCondition(rule.getConditionExpr(), record))
-                .max(Comparator.comparingInt(rule -> WarningRiskLevel.fromCode(rule.getRiskLevel()).getPriority()))
+        // 2、由于列表已按风险等级降序排列，命中的第一条规则即为最高风险规则，可直接短路返回
+        WarningRuleCache.CompiledWarningRule matchedRule = rules.stream()
+                .filter(rule -> rule.condition().matches(record.getValuePrimary(), record.getValueSecondary()))
+                .findFirst()
                 .orElse(null);
 
         if (matchedRule == null) {
@@ -545,62 +534,10 @@ public class HealthDataServiceImpl implements HealthDataService {
                 metricType, record.getValuePrimary(), record.getValueSecondary());
         String triggerValue = display + " " + metricType.getUnit();
 
-        HealthWarningRecord warning = HealthWarningRecord.fromRule(userId, matchedRule, record, triggerValue, now);
+        HealthWarningRecord warning = HealthWarningRecord.fromRule(
+                userId, matchedRule.toRuleEntity(), record, triggerValue, now);
         warningRecordMapper.insert(warning);
         return warning;
-    }
-
-    private boolean matchesCondition(String conditionJson, HealthMetricRecord record) {
-        if (conditionJson == null || conditionJson.isBlank()) {
-            return false;
-        }
-        try {
-            JsonNode root = objectMapper.readTree(conditionJson);
-            String logic = root.path("logic").asString("AND");
-            List<Boolean> checks = new ArrayList<>();
-
-            BigDecimal primary = record.getValuePrimary();
-            BigDecimal secondary = record.getValueSecondary();
-
-            if (root.hasNonNull("primaryGte")) {
-                checks.add(primary.compareTo(readThreshold(root.get("primaryGte"))) >= 0);
-            }
-            if (root.hasNonNull("primaryGt")) {
-                checks.add(primary.compareTo(readThreshold(root.get("primaryGt"))) > 0);
-            }
-            if (root.hasNonNull("primaryLte")) {
-                checks.add(primary.compareTo(readThreshold(root.get("primaryLte"))) <= 0);
-            }
-            if (root.hasNonNull("primaryLt")) {
-                checks.add(primary.compareTo(readThreshold(root.get("primaryLt"))) < 0);
-            }
-            if (secondary != null && root.hasNonNull("secondaryGte")) {
-                checks.add(secondary.compareTo(readThreshold(root.get("secondaryGte"))) >= 0);
-            }
-            if (secondary != null && root.hasNonNull("secondaryGt")) {
-                checks.add(secondary.compareTo(readThreshold(root.get("secondaryGt"))) > 0);
-            }
-            if (secondary != null && root.hasNonNull("secondaryLte")) {
-                checks.add(secondary.compareTo(readThreshold(root.get("secondaryLte"))) <= 0);
-            }
-            if (secondary != null && root.hasNonNull("secondaryLt")) {
-                checks.add(secondary.compareTo(readThreshold(root.get("secondaryLt"))) < 0);
-            }
-
-            if (checks.isEmpty()) {
-                return false;
-            }
-            return "OR".equalsIgnoreCase(logic)
-                    ? checks.stream().anyMatch(Boolean::booleanValue)
-                    : checks.stream().allMatch(Boolean::booleanValue);
-        } catch (Exception ex) {
-            log.warn("解析预警规则阈值条件失败，已跳过该规则匹配: {}", ex.getMessage());
-            return false;
-        }
-    }
-
-    private BigDecimal readThreshold(JsonNode node) {
-        return node.isNumber() ? node.decimalValue() : new BigDecimal(node.asString());
     }
 
     private List<HealthTrendSeriesVO> buildTrendSeries(
