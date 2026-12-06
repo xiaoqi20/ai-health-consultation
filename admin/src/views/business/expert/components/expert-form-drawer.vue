@@ -69,6 +69,18 @@ const isEdit = computed(() => Boolean(props.editingExpert));
 
 const rules: Record<string, Rule[]> = {
   name: [{ required: true, message: '请输入专家姓名', trigger: 'blur' }],
+  avatarUrl: [
+    {
+      validator: (_rule, value: string) => {
+        const trimmed = (value || '').trim();
+        if (!trimmed || trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('/')) {
+          return Promise.resolve();
+        }
+        return Promise.reject(new Error('头像地址需以 http://、https:// 或 / 开头'));
+      },
+      trigger: 'blur',
+    },
+  ],
   title: [{ required: true, message: '请选择职称', trigger: 'change' }],
   department: [{ required: true, message: '请选择所属科室', trigger: 'change' }],
   hospitalName: [{ required: true, message: '请输入执业医院名称', trigger: 'blur' }],
@@ -235,6 +247,19 @@ async function handleSubmit(): Promise<void> {
         </a-col>
       </a-row>
 
+      <a-form-item label="专家头像地址（可选）" name="avatarUrl" extra="支持公开网络图片 URL（https://...）或站内相对路径，留空则显示姓名首字头像">
+        <div class="avatar-input-row">
+          <a-input
+            v-model:value="formState.avatarUrl"
+            placeholder="https://example.com/avatar.jpg"
+            allow-clear
+          />
+          <a-avatar :size="36" :src="formState.avatarUrl.trim() || undefined" class="avatar-preview">
+            {{ (formState.name.trim() || '专').slice(0, 1) }}
+          </a-avatar>
+        </div>
+      </a-form-item>
+
       <a-form-item label="擅长领域标签（输入后按回车确认）" name="specialtyTags">
         <a-select
           v-model:value="formState.specialtyTags"
@@ -283,6 +308,19 @@ async function handleSubmit(): Promise<void> {
 </template>
 
 <style scoped lang="less">
+.avatar-input-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.avatar-preview {
+  flex-shrink: 0;
+  background-color: #165dff;
+  color: #ffffff;
+  font-weight: 600;
+}
+
 .drawer-footer-actions {
   display: flex;
   justify-content: flex-end;

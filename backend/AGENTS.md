@@ -88,7 +88,7 @@
 | 业务域 `subscription` | `module/subscription/controller/{AppSubscriptionController,AppPointsController}.java`（含对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `feedback` | `module/feedback/controller/{AppFeedbackController,AdminFeedbackController}.java`（含 `enums/FeedbackStatus`、`service/{FeedbackService,AdminFeedbackService}`、`mapper/UserFeedbackMapper`、`entity/UserFeedback`、`dto/{CreateFeedbackDTO,HandleFeedbackDTO}`、`vo/{FeedbackFileVO,UserFeedbackVO,AdminFeedbackVO}`） |
 | 业务域 `dashboard` | `module/dashboard/controller/AdminDashboardController.java`、`service/{DashboardService,impl/DashboardServiceImpl}.java`、`mapper/DashboardStatMapper.java`、`vo/DashboardOverviewVO.java` |
-| Flyway 迁移脚本 | `src/main/resources/db/migration/{V1__init_p0,V2__init_p1,V3__init_p2,V4__seed_health_warning_rules,V5__seed_device_catalog,V6__seed_xiaomi_band_9_pro,V7__seed_experts_and_hospitals,V8__seed_default_admins,V9__seed_daily_health_tips}.sql` |
+| Flyway 迁移脚本 | `src/main/resources/db/migration/{V1__init_p0,V2__init_p1,V3__init_p2,V4__seed_health_warning_rules,V5__seed_device_catalog,V6__seed_xiaomi_band_9_pro,V7__seed_experts_and_hospitals,V8__seed_default_admins,V9__seed_daily_health_tips,V10__update_expert_avatars}.sql` |
 
 ---
 

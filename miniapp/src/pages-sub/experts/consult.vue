@@ -244,7 +244,13 @@ async function handleSend(text?: string, retryMessageId?: number): Promise<void>
       >
         <!-- 医生名片卡片（1:1 复刻原型 53） -->
         <view class="eh-doc-card">
-          <view class="eh-avatar">{{ detail.expert.initial }}</view>
+          <image
+            v-if="detail.expert.avatarUrl"
+            class="eh-avatar-img"
+            :src="detail.expert.avatarUrl"
+            mode="aspectFill"
+          />
+          <view v-else class="eh-avatar">{{ detail.expert.initial }}</view>
           <view class="eh-doc-card-mid">
             <view class="eh-doc-card-name">{{ detail.expert.name }}</view>
             <view class="eh-doc-card-role">
@@ -300,7 +306,13 @@ async function handleSend(text?: string, retryMessageId?: number): Promise<void>
             </view>
 
             <view v-else-if="msg.senderRole === 'EXPERT'" class="eh-msg-row">
-              <view class="eh-avatar-sm">{{ detail.expert.initial }}</view>
+              <image
+                v-if="detail.expert.avatarUrl"
+                class="eh-avatar-sm-img"
+                :src="detail.expert.avatarUrl"
+                mode="aspectFill"
+              />
+              <view v-else class="eh-avatar-sm">{{ detail.expert.initial }}</view>
               <view class="eh-bubble doctor">{{ msg.content }}</view>
             </view>
 
@@ -469,10 +481,19 @@ async function handleSend(text?: string, retryMessageId?: number): Promise<void>
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03);
 }
 
-.eh-avatar {
+.eh-avatar,
+.eh-avatar-img {
   width: 56px;
   height: 56px;
   border-radius: 50%;
+  flex: none;
+}
+
+.eh-avatar-img {
+  display: block;
+}
+
+.eh-avatar {
   background: #c9cdd4;
   color: #ffffff;
   font-size: 20px;
@@ -480,7 +501,6 @@ async function handleSend(text?: string, retryMessageId?: number): Promise<void>
   display: flex;
   align-items: center;
   justify-content: center;
-  flex: none;
 }
 
 .eh-doc-card-mid {
@@ -595,10 +615,19 @@ async function handleSend(text?: string, retryMessageId?: number): Promise<void>
   justify-content: flex-end;
 }
 
-.eh-avatar-sm {
+.eh-avatar-sm,
+.eh-avatar-sm-img {
   width: 38px;
   height: 38px;
   border-radius: 50%;
+  flex: none;
+}
+
+.eh-avatar-sm-img {
+  display: block;
+}
+
+.eh-avatar-sm {
   background: #c9cdd4;
   color: #ffffff;
   font-size: 15px;
@@ -606,7 +635,6 @@ async function handleSend(text?: string, retryMessageId?: number): Promise<void>
   display: flex;
   align-items: center;
   justify-content: center;
-  flex: none;
 }
 
 .eh-bubble {
