@@ -38,7 +38,7 @@ admin/
 
 ### 现有核心入口速查索引（按需定位，免全局扫描）
 
-> 当前 `admin/` 已完成 Phase 5.1 前端改造：前端静态医疗路由菜单 + 管理员账号密码登录 + 工作台运营概览；请求统一适配 `Authorization: Bearer <token>` 与 `{ code, msg, data }`，已移除国密加解密、图形验证码与动态菜单依赖。5.2~5.4 的医疗业务页将在 `src/views/business/` 下逐步替换占位页。
+> 当前 `admin/` 已完成 Phase 5.1~5.3 前端改造与后端联调：静态医疗路由菜单 + 管理员账号密码登录 + 工作台概览 + RAG 医学知识库（`knowledge`）+ 健康预警规则（`warning-rule`）+ 每日小常识与推荐提问（`daily-tip`）均已切换真实 `/api/admin/**` 接口。5.4 其余医疗业务页将在 `src/views/business/` 下继续切换真实联调。
 
 | 类别 | 精确路径（相对于 `admin/`） |
 |---|---|
@@ -48,9 +48,10 @@ admin/
 | 登录态 | `src/store/modules/system/user.ts` |
 | 登录与工作台 | `src/views/system/login/index.vue`、`src/views/system/home/index.vue`、`src/views/system/account/{index,password}.vue` |
 | 系统接口 | `src/api/system/{login-api,dashboard-api}.ts` |
+| 已联调业务页 | `src/views/business/{knowledge,warning-rule,daily-tip}/`（对应 `src/api/business/{knowledge-api,warning-rule-api,daily-tip-api}.ts`） |
 | 通用组件 | `src/components/support/{brand-logo,echart-box,file-upload,table-operator,placeholder-page}/index.vue` |
 | 布局 | `src/layout/index.vue`、`src/layout/components/{SideMenu,HeaderBar,MultiTabBar}.vue` |
-| 业务占位页 | `src/views/business/{knowledge,warning-rule,daily-tip,expert,hospital,feedback}/index.vue`、`src/views/system/admin-user/index.vue` |
+| 业务占位/静态页 | `src/views/business/{expert,hospital,feedback}/index.vue`、`src/views/system/admin-user/index.vue` |
 
 - 后续修改单个医疗业务模块时，直接定位 `src/api/business/<domain>-api.ts`、`src/views/business/<domain>/` 与 `src/constants/business/` 对应文件，不扫描 `node_modules/`、`dist/` 或无关系统菜单代码。
 

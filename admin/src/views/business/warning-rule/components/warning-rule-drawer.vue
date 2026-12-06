@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 健康预警规则配置抽屉：提供可视化阈值条件积木编辑与实时中文预览
+ * 健康预警规则配置抽屉：提供可视化阈值条件积木编辑、实时中文预览与真实后端保存
  */
 import { computed, reactive, ref, shallowRef, watch } from 'vue';
 import { message } from 'ant-design-vue';
@@ -19,8 +19,22 @@ import {
   type WarningMetricType,
   type WarningRiskLevel,
 } from '/@/constants/business/warning-rule-const';
-import type { HealthWarningRule, SaveWarningRuleForm } from '/@/api/business/warning-rule-api';
+import {
+  warningRuleApi,
+  type HealthWarningRule,
+} from '/@/api/business/warning-rule-api';
 import WarningConditionDisplay from './warning-condition-display.vue';
+
+/** 各指标合理生理校验范围（与后端 HealthMetricType 保持一致） */
+const METRIC_RANGE_LIMITS: Record<
+  WarningMetricType,
+  { minPrimary: number; maxPrimary: number; minSecondary?: number; maxSecondary?: number }
+> = {
+  BLOOD_PRESSURE: { minPrimary: 50, maxPrimary: 260, minSecondary: 30, maxSecondary: 160 },
+  HEART_RATE: { minPrimary: 30, maxPrimary: 240 },
+  BLOOD_GLUCOSE: { minPrimary: 1.0, maxPrimary: 35.0 },
+  BLOOD_OXYGEN: { minPrimary: 50, maxPrimary: 100 },
+};
 
 const props = withDefaults(
   defineProps<{
@@ -37,8 +51,8 @@ const props = withDefaults(
 const emit = defineEmits<{
   /** 同步抽屉显隐 */
   (event: 'update:open', value: boolean): void;
-  /** 保存规则 */
-  (event: 'save', payload: SaveWarningRuleForm, editingId: number | null): void;
+  /** 保存成功通知父列表刷新 */
+  (event: 'saved', rule: HealthWarningRule, isEdit: boolean): void;
 }>();
 
 const formRef = ref<FormInstance | null>(null);
@@ -77,8 +91,21 @@ const formState = reactive<{
 
 const isEdit = computed(() => Boolean(props.editingRule));
 
+/** 抽屉标题 */
+const drawerTitle = computed(() => {
+  if (!isEdit.value) {
+    return '新增健康预警规则';
+  }
+  return props.editingRule?.titleTemplate
+    ? `编辑预警规则 · ${props.editingRule.titleTemplate}`
+    : '编辑健康预警规则';
+});
+
 /** 当前指标的元数据（单位、主副值名称） */
 const currentMetricMeta = computed(() => WARNING_METRIC_META[formState.metricType]);
+
+/** 当前指标的生理阈值输入边界 */
+const currentRangeLimits = computed(() => METRIC_RANGE_LIMITS[formState.metricType]);
 
 /** 根据当前可视化字段组装为标准 conditionExpr 对象 */
 const builtConditionExpr = computed<WarningConditionExpr>(() => {
@@ -101,21 +128,30 @@ const rules: Record<string, Rule[]> = {
   ruleCode: [
     { required: true, message: '请输入规则唯一编码', trigger: 'blur' },
     {
-      pattern: /^[A-Z0-9_]+$/,
-      message: '编码仅支持大写字母、数字与下划线（如 BP_HIGH_MEDIUM）',
+      pattern: /^[A-Za-z0-9_]+$/,
+      message: '编码仅支持字母、数字与下划线（如 BP_HIGH_MEDIUM）',
       trigger: 'blur',
     },
   ],
   metricType: [{ required: true, message: '请选择监测指标', trigger: 'change' }],
   riskLevel: [{ required: true, message: '请选择风险级别', trigger: 'change' }],
-  titleTemplate: [{ required: true, message: '请输入预警标题模板', trigger: 'blur' }],
-  adviceTemplate: [{ required: true, message: '请输入健康提示与就医建议模板', trigger: 'blur' }],
+  titleTemplate: [
+    { required: true, message: '请输入预警标题模板', trigger: 'blur' },
+    { max: 128, message: '预警标题模板长度不能超过 128 个字符', trigger: 'blur' },
+  ],
+  adviceTemplate: [
+    { required: true, message: '请输入健康提示与就医建议模板', trigger: 'blur' },
+    { max: 1000, message: '健康建议模板长度不能超过 1000 个字符', trigger: 'blur' },
+  ],
 };
 
 /**
  * 切换指标类型时重置合理默认值
+ *
+ * @param value 监测指标值
  */
-function handleMetricChange(metric: WarningMetricType): void {
+function handleMetricChange(value: unknown): void {
+  const metric = (value as WarningMetricType) || 'BLOOD_PRESSURE';
   if (metric === 'BLOOD_PRESSURE') {
     formState.primaryOp = 'gte';
     formState.primaryValue = 140;
@@ -181,17 +217,20 @@ watch(
 );
 
 /**
- * 关闭抽屉
+ * 关闭抽屉（提交期间阻止关闭）
  */
 function handleClose(): void {
+  if (submitting.value) {
+    return;
+  }
   emit('update:open', false);
 }
 
 /**
- * 校验并提交规则表单
+ * 校验并提交规则表单到后端
  */
 async function handleSubmit(): Promise<void> {
-  if (!formRef.value) {
+  if (!formRef.value || submitting.value) {
     return;
   }
   try {
@@ -200,25 +239,40 @@ async function handleSubmit(): Promise<void> {
     return;
   }
 
+  const limits = currentRangeLimits.value;
   if (formState.primaryValue === null || Number.isNaN(formState.primaryValue)) {
     message.warning(`请填写${currentMetricMeta.value.primaryLabel}触发阈值`);
     return;
   }
-  if (
-    currentMetricMeta.value.hasSecondary &&
-    formState.secondaryEnabled &&
-    (formState.secondaryValue === null || Number.isNaN(formState.secondaryValue))
-  ) {
-    message.warning(`请填写${currentMetricMeta.value.secondaryLabel ?? '副值'}触发阈值或关闭副值条件`);
+  if (formState.primaryValue < limits.minPrimary || formState.primaryValue > limits.maxPrimary) {
+    message.warning(
+      `${currentMetricMeta.value.primaryLabel}阈值需在 ${limits.minPrimary}~${limits.maxPrimary} ${currentMetricMeta.value.unit} 之间`
+    );
     return;
+  }
+
+  if (currentMetricMeta.value.hasSecondary && formState.secondaryEnabled) {
+    if (formState.secondaryValue === null || Number.isNaN(formState.secondaryValue)) {
+      message.warning(`请填写${currentMetricMeta.value.secondaryLabel ?? '副值'}触发阈值或关闭副值条件`);
+      return;
+    }
+    if (
+      typeof limits.minSecondary === 'number' &&
+      typeof limits.maxSecondary === 'number' &&
+      (formState.secondaryValue < limits.minSecondary || formState.secondaryValue > limits.maxSecondary)
+    ) {
+      message.warning(
+        `${currentMetricMeta.value.secondaryLabel ?? '副值'}阈值需在 ${limits.minSecondary}~${limits.maxSecondary} ${currentMetricMeta.value.unit} 之间`
+      );
+      return;
+    }
   }
 
   submitting.value = true;
   try {
-    emit(
-      'save',
-      {
-        ruleCode: formState.ruleCode.trim(),
+    let savedRule: HealthWarningRule;
+    if (props.editingRule) {
+      savedRule = await warningRuleApi.updateRule(props.editingRule.id, {
         metricType: formState.metricType,
         riskLevel: formState.riskLevel,
         conditionExpr: builtConditionExpr.value,
@@ -226,10 +280,23 @@ async function handleSubmit(): Promise<void> {
         adviceTemplate: formState.adviceTemplate.trim(),
         version: formState.version.trim() || 'v1.0',
         status: formState.status,
-      },
-      props.editingRule?.id ?? null
-    );
+      });
+    } else {
+      savedRule = await warningRuleApi.createRule({
+        ruleCode: formState.ruleCode.trim().toUpperCase(),
+        metricType: formState.metricType,
+        riskLevel: formState.riskLevel,
+        conditionExpr: builtConditionExpr.value,
+        titleTemplate: formState.titleTemplate.trim(),
+        adviceTemplate: formState.adviceTemplate.trim(),
+        version: formState.version.trim() || 'v1.0',
+        status: formState.status,
+      });
+    }
+    emit('saved', savedRule, Boolean(props.editingRule));
     emit('update:open', false);
+  } catch {
+    // 错误提示已由 axios 统一处理，此处保留表单便于用户修改
   } finally {
     submitting.value = false;
   }
@@ -239,8 +306,10 @@ async function handleSubmit(): Promise<void> {
 <template>
   <a-drawer
     :open="props.open"
-    :title="isEdit ? `编辑预警规则 · ${props.editingRule?.ruleCode}` : '新增健康预警规则'"
+    :title="drawerTitle"
     width="640px"
+    :closable="!submitting"
+    :mask-closable="!submitting"
     :destroy-on-close="true"
     @close="handleClose"
   >
@@ -288,7 +357,9 @@ async function handleSubmit(): Promise<void> {
       <div class="condition-builder">
         <div class="builder-header">
           <span class="builder-title">触发阈值条件配置</span>
-          <span class="builder-unit">单位：{{ currentMetricMeta.unit }}</span>
+          <span class="builder-unit">
+            单位：{{ currentMetricMeta.unit }}（有效区间 {{ currentRangeLimits.minPrimary }}~{{ currentRangeLimits.maxPrimary }}）
+          </span>
         </div>
 
         <div class="condition-row">
@@ -296,10 +367,11 @@ async function handleSubmit(): Promise<void> {
           <a-select v-model:value="formState.primaryOp" :options="THRESHOLD_OPERATOR_OPTIONS" style="width: 165px" />
           <a-input-number
             v-model:value="formState.primaryValue"
-            :min="0"
+            :min="currentRangeLimits.minPrimary"
+            :max="currentRangeLimits.maxPrimary"
             :step="formState.metricType === 'BLOOD_GLUCOSE' ? 0.1 : 1"
             :addon-after="currentMetricMeta.unit"
-            style="width: 180px"
+            style="width: 185px"
           />
         </div>
 
@@ -324,10 +396,11 @@ async function handleSubmit(): Promise<void> {
             <a-select v-model:value="formState.secondaryOp" :options="THRESHOLD_OPERATOR_OPTIONS" style="width: 165px" />
             <a-input-number
               v-model:value="formState.secondaryValue"
-              :min="0"
+              :min="currentRangeLimits.minSecondary ?? 0"
+              :max="currentRangeLimits.maxSecondary ?? 300"
               :step="1"
               :addon-after="currentMetricMeta.unit"
-              style="width: 180px"
+              style="width: 185px"
             />
           </div>
         </template>
@@ -359,7 +432,7 @@ async function handleSubmit(): Promise<void> {
 
     <template #footer>
       <a-space class="drawer-footer-actions">
-        <a-button @click="handleClose">取消</a-button>
+        <a-button :disabled="submitting" @click="handleClose">取消</a-button>
         <a-button type="primary" :loading="submitting" @click="handleSubmit">保存规则</a-button>
       </a-space>
     </template>

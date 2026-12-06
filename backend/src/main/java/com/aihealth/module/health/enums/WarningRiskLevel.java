@@ -1,5 +1,7 @@
 package com.aihealth.module.health.enums;
 
+import com.aihealth.common.exception.BusinessException;
+import com.aihealth.common.result.ErrorCode;
 import lombok.Getter;
 
 /**
@@ -28,6 +30,8 @@ public enum WarningRiskLevel {
      *
      * @param code 风险等级编码
      * @return 风险等级枚举
+     * @author xiaoqi
+     * @date 2026-12-01
      */
     public static WarningRiskLevel fromCode(String code) {
         if (code == null || code.isBlank()) {
@@ -39,5 +43,25 @@ public enum WarningRiskLevel {
             }
         }
         return LOW;
+    }
+
+    /**
+     * 严格按编码解析风险等级枚举，非法或空编码直接抛出参数异常
+     *
+     * @param code 风险等级编码
+     * @return 风险等级枚举
+     * @author xiaoqi
+     * @date 2026-12-06
+     */
+    public static WarningRiskLevel fromCodeOrThrow(String code) {
+        if (code == null || code.isBlank()) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "风险级别不能为空");
+        }
+        for (WarningRiskLevel item : values()) {
+            if (item.name().equalsIgnoreCase(code.trim())) {
+                return item;
+            }
+        }
+        throw new BusinessException(ErrorCode.BAD_REQUEST, "不支持的风险级别：" + code);
     }
 }

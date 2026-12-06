@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 每日健康小常识 / 问一问推荐提问新增与编辑弹窗
+ * 每日健康小常识 / 问一问推荐提问新增与编辑弹窗（真实对接后端管理接口）
  */
 import { computed, reactive, ref, shallowRef, watch } from 'vue';
 import type { Dayjs } from 'dayjs';
@@ -8,7 +8,11 @@ import dayjs from 'dayjs';
 import type { FormInstance, Rule } from 'ant-design-vue/es/form';
 import type { DailyTipType } from '/@/constants/business/medical-const';
 import { ENABLE_STATUS_OPTIONS, type EnableStatus } from '/@/constants/business/warning-rule-const';
-import type { DailyHealthTip, SaveDailyTipForm } from '/@/api/business/daily-tip-api';
+import {
+  dailyTipApi,
+  type DailyHealthTip,
+  type SaveDailyTipForm,
+} from '/@/api/business/daily-tip-api';
 
 const props = withDefaults(
   defineProps<{
@@ -27,8 +31,8 @@ const props = withDefaults(
 const emit = defineEmits<{
   /** 同步显隐 */
   (event: 'update:open', value: boolean): void;
-  /** 保存提交 */
-  (event: 'save', payload: SaveDailyTipForm, editingId: number | null): void;
+  /** 保存成功通知父页面刷新 */
+  (event: 'saved', item: DailyHealthTip, isEdit: boolean): void;
 }>();
 
 const formRef = ref<FormInstance | null>(null);
@@ -66,7 +70,10 @@ const rules: Record<string, Rule[]> = {
     { required: true, message: '请输入标题或推荐提问文案', trigger: 'blur' },
     { max: 128, message: '长度不能超过 128 个字符', trigger: 'blur' },
   ],
-  content: [{ required: true, message: '请填写正文或提问补充说明', trigger: 'blur' }],
+  content: [
+    { required: true, message: '请填写正文或提问补充说明', trigger: 'blur' },
+    { max: 2000, message: '长度不能超过 2000 个字符', trigger: 'blur' },
+  ],
   sortOrder: [{ required: true, message: '请填写排序权重', trigger: 'change' }],
 };
 
@@ -102,11 +109,14 @@ watch(
 );
 
 function handleCancel(): void {
+  if (submitting.value) {
+    return;
+  }
   emit('update:open', false);
 }
 
 async function handleSubmit(): Promise<void> {
-  if (!formRef.value) {
+  if (!formRef.value || submitting.value) {
     return;
   }
   try {
@@ -115,25 +125,28 @@ async function handleSubmit(): Promise<void> {
     return;
   }
 
+  const payload: SaveDailyTipForm = {
+    tipType: formState.tipType,
+    title: formState.title.trim(),
+    content: formState.content.trim(),
+    source: formState.source.trim(),
+    publishDate:
+      isDailyTip.value && formState.publishDateValue
+        ? formState.publishDateValue.format('YYYY-MM-DD')
+        : null,
+    sortOrder: formState.sortOrder,
+    status: formState.status,
+  };
+
   submitting.value = true;
   try {
-    emit(
-      'save',
-      {
-        tipType: formState.tipType,
-        title: formState.title.trim(),
-        content: formState.content.trim(),
-        source: formState.source.trim(),
-        publishDate:
-          isDailyTip.value && formState.publishDateValue
-            ? formState.publishDateValue.format('YYYY-MM-DD')
-            : null,
-        sortOrder: formState.sortOrder,
-        status: formState.status,
-      },
-      props.editingItem?.id ?? null
-    );
+    const savedItem = props.editingItem
+      ? await dailyTipApi.updateTip(props.editingItem.id, payload)
+      : await dailyTipApi.createTip(payload);
+    emit('saved', savedItem, Boolean(props.editingItem));
     emit('update:open', false);
+  } catch {
+    // 错误提示已由 axios 统一弹出
   } finally {
     submitting.value = false;
   }
@@ -146,6 +159,8 @@ async function handleSubmit(): Promise<void> {
     :title="modalTitle"
     width="560px"
     :confirm-loading="submitting"
+    :closable="!submitting"
+    :mask-closable="!submitting"
     :destroy-on-close="true"
     @ok="handleSubmit"
     @cancel="handleCancel"

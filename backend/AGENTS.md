@@ -78,16 +78,16 @@
 | 业务域 `auth` | `module/auth/controller/{AppAuthController,AppUserController,AdminAuthController}.java`（含 `service/{AuthService,UserService,AdminAuthService}`、`entity/{SysUser,SysAdmin}`、`mapper/`、`dto/{AdminLoginDTO,UpdateAdminProfileDTO,ChangeAdminPasswordDTO}.java`、`vo/{LoginVO,AdminLoginVO,AdminProfileVO}.java` 等） |
 | 业务域 `profile` | `module/profile/controller/AppHealthProfileController.java`（含对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `library` | `module/library/controller/AppHealthLibraryController.java`（含对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
-| 业务域 `consult` | `module/consult/controller/AppConsultController.java`（含 `client/AiConsultGatewayClient.java` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
+| 业务域 `consult` | `module/consult/controller/{AppConsultController,AdminDailyTipController}.java`（含 `client/AiConsultGatewayClient.java` 及对应 `service/`、`mapper/`、`entity/`、`enums/`、`dto/`、`vo/`） |
 | 业务域 `knowledge` | `module/knowledge/controller/AdminKnowledgeDocController.java`（含 `client/AiKnowledgeGatewayClient.java`、`service/{KnowledgeDocService,KnowledgeFileStorageService}`、`mapper/`、`entity/`、`enums/`、`dto/`、`vo/`） |
-| 业务域 `health` | `module/health/controller/AppHealthController.java`（含 `enums/` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
+| 业务域 `health` | `module/health/controller/{AppHealthController,AdminWarningRuleController}.java`（含 `enums/` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `medication` | `module/medication/controller/AppMedicationController.java`（含 `enums/`、`MedicationReminderScheduler.java` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `device` | `module/device/controller/AppDeviceController.java`（含 `enums/` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `expert` | `module/expert/controller/{AppExpertController,AppHospitalController}.java`（含 `enums/` 及对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `subscription` | `module/subscription/controller/{AppSubscriptionController,AppPointsController}.java`（含对应 `service/`、`mapper/`、`entity/`、`dto/`、`vo/`） |
 | 业务域 `feedback` | `module/feedback/controller/AppFeedbackController.java`（含 `service/{FeedbackService,impl/FeedbackServiceImpl}`、`mapper/UserFeedbackMapper`、`entity/UserFeedback`、`dto/CreateFeedbackDTO`、`vo/{FeedbackFileVO,UserFeedbackVO}`） |
 | 业务域 `dashboard` | `module/dashboard/controller/AdminDashboardController.java`、`service/{DashboardService,impl/DashboardServiceImpl}.java`、`mapper/DashboardStatMapper.java`、`vo/DashboardOverviewVO.java` |
-| Flyway 迁移脚本 | `src/main/resources/db/migration/{V1__init_p0,V2__init_p1,V3__init_p2,V4__seed_health_warning_rules,V5__seed_device_catalog,V6__seed_xiaomi_band_9_pro,V7__seed_experts_and_hospitals,V8__seed_default_admins}.sql` |
+| Flyway 迁移脚本 | `src/main/resources/db/migration/{V1__init_p0,V2__init_p1,V3__init_p2,V4__seed_health_warning_rules,V5__seed_device_catalog,V6__seed_xiaomi_band_9_pro,V7__seed_experts_and_hospitals,V8__seed_default_admins,V9__seed_daily_health_tips}.sql` |
 
 ---
 

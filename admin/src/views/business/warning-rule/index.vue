@@ -1,13 +1,11 @@
 <script setup lang="ts">
 /**
- * 健康预警规则配置页：支持指标与风险筛选、自然语言条件解读与可视化阈值编辑
+ * 健康预警规则配置页：支持真实后端分页检索、结构化条件展示与在线启停
  */
-import { computed, reactive, ref, shallowRef } from 'vue';
-import dayjs from 'dayjs';
-import { message, Modal, type TableColumnsType } from 'ant-design-vue';
+import { computed, onMounted, reactive, ref, shallowRef } from 'vue';
+import { message, Modal, type TableColumnsType, type TablePaginationConfig } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import TableOperator from '/@/components/support/table-operator/index.vue';
-import { useStaticTable } from '/@/composables/useStaticTable';
 import {
   ENABLE_STATUS_OPTIONS,
   WARNING_METRIC_META,
@@ -18,110 +16,34 @@ import {
   type WarningMetricType,
   type WarningRiskLevel,
 } from '/@/constants/business/warning-rule-const';
-import type { HealthWarningRule, SaveWarningRuleForm } from '/@/api/business/warning-rule-api';
+import { warningRuleApi, type HealthWarningRule } from '/@/api/business/warning-rule-api';
 import WarningRuleDrawer from './components/warning-rule-drawer.vue';
 import WarningConditionDisplay from './components/warning-condition-display.vue';
 
-/** 对齐数据库预置种子的 6 条预警规则静态数据集 */
-const INITIAL_RULES: HealthWarningRule[] = [
-  {
-    id: 1,
-    ruleCode: 'BP_HIGH_HIGH',
-    metricType: 'BLOOD_PRESSURE',
-    riskLevel: 'HIGH',
-    conditionExpr: { primaryGte: 160, secondaryGte: 100, logic: 'OR' },
-    titleTemplate: '血压明显升高提示',
-    adviceTemplate:
-      '本次测得血压显著高于常规参考区间，建议静坐休息 10 分钟后复测；如持续偏高或伴有头痛、胸闷等不适，请及时前往医疗机构由执业医师评估。',
-    version: 'v1.0',
-    status: 'ENABLED',
-    effectiveAt: '2026-12-01 00:00:00',
-    updatedAt: '2026-12-01 00:00:00',
-  },
-  {
-    id: 2,
-    ruleCode: 'BP_HIGH_MEDIUM',
-    metricType: 'BLOOD_PRESSURE',
-    riskLevel: 'MEDIUM',
-    conditionExpr: { primaryGte: 140, secondaryGte: 90, logic: 'OR' },
-    titleTemplate: '血压偏高关注提示',
-    adviceTemplate:
-      '本次测得血压高于常规参考范围，建议保持规律作息与连续监测，避免情绪波动或剧烈运动后立即测量，必要时线下咨询医生。',
-    version: 'v1.0',
-    status: 'ENABLED',
-    effectiveAt: '2026-12-01 00:00:00',
-    updatedAt: '2026-12-01 00:00:00',
-  },
-  {
-    id: 3,
-    ruleCode: 'HR_HIGH_MEDIUM',
-    metricType: 'HEART_RATE',
-    riskLevel: 'MEDIUM',
-    conditionExpr: { primaryGt: 100 },
-    titleTemplate: '静息心率偏快提示',
-    adviceTemplate:
-      '本次测得心率高于常见静息参考区间（60~100 次/分），建议在安静状态下休息片刻后复测；若静息状态持续偏快或感心悸不适，请及时就医。',
-    version: 'v1.0',
-    status: 'ENABLED',
-    effectiveAt: '2026-12-01 00:00:00',
-    updatedAt: '2026-12-01 00:00:00',
-  },
-  {
-    id: 4,
-    ruleCode: 'HR_LOW_MEDIUM',
-    metricType: 'HEART_RATE',
-    riskLevel: 'MEDIUM',
-    conditionExpr: { primaryLt: 50 },
-    titleTemplate: '心率偏慢关注提示',
-    adviceTemplate:
-      '本次测得心率低于常见参考区间，如您非长期耐力运动人群或伴有头晕、乏力等症状，建议及时前往医院完善心电图等相关检查。',
-    version: 'v1.0',
-    status: 'ENABLED',
-    effectiveAt: '2026-12-01 00:00:00',
-    updatedAt: '2026-12-01 00:00:00',
-  },
-  {
-    id: 5,
-    ruleCode: 'BG_HIGH_MEDIUM',
-    metricType: 'BLOOD_GLUCOSE',
-    riskLevel: 'MEDIUM',
-    conditionExpr: { primaryGte: 7.0 },
-    titleTemplate: '血糖偏高关注提示',
-    adviceTemplate:
-      '本次血糖测量值偏高，建议结合空腹或餐后状态持续记录变化趋势，均衡饮食并遵循医生建议开展日常监测与复查。',
-    version: 'v1.0',
-    status: 'ENABLED',
-    effectiveAt: '2026-12-01 00:00:00',
-    updatedAt: '2026-12-01 00:00:00',
-  },
-  {
-    id: 6,
-    ruleCode: 'SPO2_LOW_HIGH',
-    metricType: 'BLOOD_OXYGEN',
-    riskLevel: 'HIGH',
-    conditionExpr: { primaryLt: 94 },
-    titleTemplate: '血氧饱和度偏低提示',
-    adviceTemplate:
-      '本次血氧饱和度低于 94%，建议检查测量手指温暖与贴合情况后重新规范测量；若确认偏低或伴有胸闷、呼吸不畅，请立即就医。',
-    version: 'v1.0',
-    status: 'ENABLED',
-    effectiveAt: '2026-12-01 00:00:00',
-    updatedAt: '2026-12-01 00:00:00',
-  },
-];
+/** 列表加载状态 */
+const loading = shallowRef(false);
+/** 当前页预警规则数据 */
+const rulesList = ref<HealthWarningRule[]>([]);
+/** 总条数 */
+const total = shallowRef(0);
+/** 正在切换启停状态的规则 ID 集合 */
+const togglingIds = ref<Set<number>>(new Set());
 
-const rulesList = ref<HealthWarningRule[]>(INITIAL_RULES.map((item) => ({ ...item })));
-
+/** 筛选与分页查询条件 */
 const queryForm = reactive<{
   keyword: string;
   metricType?: WarningMetricType;
   riskLevel?: WarningRiskLevel;
   status?: EnableStatus;
+  pageNum: number;
+  pageSize: number;
 }>({
   keyword: '',
   metricType: undefined,
   riskLevel: undefined,
   status: undefined,
+  pageNum: 1,
+  pageSize: 10,
 });
 
 const drawerOpen = shallowRef(false);
@@ -138,25 +60,47 @@ const columns: TableColumnsType<HealthWarningRule> = [
   { title: '操作', key: 'action', width: 165, fixed: 'right' },
 ];
 
-const filteredRules = computed(() => {
-  const kw = queryForm.keyword.trim().toLowerCase();
-  return rulesList.value.filter((item) => {
-    const matchKw =
-      !kw ||
-      item.ruleCode.toLowerCase().includes(kw) ||
-      item.titleTemplate.toLowerCase().includes(kw) ||
-      item.adviceTemplate.toLowerCase().includes(kw);
-    const matchMetric = !queryForm.metricType || item.metricType === queryForm.metricType;
-    const matchRisk = !queryForm.riskLevel || item.riskLevel === queryForm.riskLevel;
-    const matchStatus = !queryForm.status || item.status === queryForm.status;
-    return matchKw && matchMetric && matchRisk && matchStatus;
-  });
+/** AntDV 受控分页配置 */
+const pagination = computed<TablePaginationConfig>(() => ({
+  current: queryForm.pageNum,
+  pageSize: queryForm.pageSize,
+  total: total.value,
+  showSizeChanger: true,
+  pageSizeOptions: ['10', '20', '50'],
+  showTotal: (t: number) => `共 ${t} 条`,
+}));
+
+/**
+ * 加载健康预警规则分页列表
+ */
+async function fetchRules(): Promise<void> {
+  loading.value = true;
+  try {
+    const pageData = await warningRuleApi.pageRules({
+      keyword: queryForm.keyword,
+      metricType: queryForm.metricType,
+      riskLevel: queryForm.riskLevel,
+      status: queryForm.status,
+      pageNum: queryForm.pageNum,
+      pageSize: queryForm.pageSize,
+    });
+    rulesList.value = pageData.list;
+    total.value = pageData.total;
+    queryForm.pageNum = pageData.pageNum;
+  } catch {
+    // 错误提示已由 axios 统一弹窗
+  } finally {
+    loading.value = false;
+  }
+}
+
+onMounted(() => {
+  void fetchRules();
 });
 
-const { pagedList, pagination, handleTableChange, resetPage } = useStaticTable(filteredRules);
-
 function handleSearch(): void {
-  resetPage();
+  queryForm.pageNum = 1;
+  void fetchRules();
 }
 
 function handleReset(): void {
@@ -164,11 +108,19 @@ function handleReset(): void {
   queryForm.metricType = undefined;
   queryForm.riskLevel = undefined;
   queryForm.status = undefined;
-  resetPage();
+  queryForm.pageNum = 1;
+  void fetchRules();
 }
 
-function handleRefresh(): void {
+async function handleRefresh(): Promise<void> {
+  await fetchRules();
   message.success('已刷新预警规则列表');
+}
+
+function handleTableChange(pag: TablePaginationConfig): void {
+  queryForm.pageNum = pag.current ?? 1;
+  queryForm.pageSize = pag.pageSize ?? 10;
+  void fetchRules();
 }
 
 function openCreateDrawer(): void {
@@ -194,66 +146,51 @@ function openAdvicePreview(rule: HealthWarningRule): void {
 }
 
 function getMetricLabel(metricType: WarningMetricType): string {
-  return WARNING_METRIC_META[metricType].label;
+  return WARNING_METRIC_META[metricType]?.label ?? metricType;
 }
 
 function getRiskMeta(riskLevel: WarningRiskLevel) {
-  return WARNING_RISK_META[riskLevel];
+  return WARNING_RISK_META[riskLevel] ?? { label: riskLevel, color: 'default' };
+}
+
+function isToggling(id: number): boolean {
+  return togglingIds.value.has(id);
 }
 
 /**
- * 行内启停状态切换
+ * 行内启停状态切换（调用后端接口持久化）
  */
-function handleToggleStatus(rule: HealthWarningRule, checked: unknown): void {
-  rule.status = checked ? 'ENABLED' : 'DISABLED';
-  rule.updatedAt = dayjs().format('YYYY-MM-DD HH:mm:ss');
-  message.success(`规则「${rule.titleTemplate}」已${rule.status === 'ENABLED' ? '启用' : '停用'}`);
-}
-
-/**
- * 保存新增或编辑的预警规则
- */
-function handleSaveRule(payload: SaveWarningRuleForm, editingId: number | null): void {
-  const now = dayjs().format('YYYY-MM-DD HH:mm:ss');
-  if (editingId !== null) {
-    const target = rulesList.value.find((item) => item.id === editingId);
-    if (!target) {
-      return;
+async function handleToggleStatus(rule: HealthWarningRule, checked: unknown): Promise<void> {
+  if (togglingIds.value.has(rule.id)) {
+    return;
+  }
+  const targetStatus: EnableStatus = checked ? 'ENABLED' : 'DISABLED';
+  togglingIds.value = new Set(togglingIds.value).add(rule.id);
+  try {
+    const updated = await warningRuleApi.updateStatus(rule.id, targetStatus);
+    const index = rulesList.value.findIndex((item) => item.id === rule.id);
+    if (index !== -1) {
+      rulesList.value[index] = updated;
     }
-    target.metricType = payload.metricType;
-    target.riskLevel = payload.riskLevel;
-    target.conditionExpr = payload.conditionExpr;
-    target.titleTemplate = payload.titleTemplate;
-    target.adviceTemplate = payload.adviceTemplate;
-    target.version = payload.version;
-    target.status = payload.status;
-    target.updatedAt = now;
-    message.success('预警规则已更新');
-    return;
+    message.success(`规则「${updated.titleTemplate}」已${updated.status === 'ENABLED' ? '启用' : '停用'}`);
+  } catch {
+    // 失败时保持原状态，错误提示由 axios 统一弹出
+  } finally {
+    const next = new Set(togglingIds.value);
+    next.delete(rule.id);
+    togglingIds.value = next;
   }
+}
 
-  const duplicated = rulesList.value.some((item) => item.ruleCode === payload.ruleCode);
-  if (duplicated) {
-    message.warning(`规则编码 ${payload.ruleCode} 已存在`);
-    return;
+/**
+ * 新增或编辑成功回调：刷新列表并给出提示
+ */
+function handleRuleSaved(savedRule: HealthWarningRule, isEdit: boolean): void {
+  if (!isEdit) {
+    queryForm.pageNum = 1;
   }
-
-  const nextId = rulesList.value.reduce((maxId, item) => Math.max(maxId, item.id), 0) + 1;
-  rulesList.value.unshift({
-    id: nextId,
-    ruleCode: payload.ruleCode,
-    metricType: payload.metricType,
-    riskLevel: payload.riskLevel,
-    conditionExpr: payload.conditionExpr,
-    titleTemplate: payload.titleTemplate,
-    adviceTemplate: payload.adviceTemplate,
-    version: payload.version,
-    status: payload.status,
-    effectiveAt: now,
-    updatedAt: now,
-  });
-  resetPage();
-  message.success('已新增健康预警规则');
+  message.success(isEdit ? `预警规则「${savedRule.titleTemplate}」已更新` : `已新增预警规则「${savedRule.titleTemplate}」`);
+  void fetchRules();
 }
 </script>
 
@@ -327,8 +264,9 @@ function handleSaveRule(payload: SaveWarningRuleForm, editingId: number | null):
 
       <a-table
         row-key="id"
+        :loading="loading"
         :columns="columns"
-        :data-source="pagedList"
+        :data-source="rulesList"
         :pagination="pagination"
         :scroll="{ x: 1120 }"
         @change="handleTableChange"
@@ -355,6 +293,7 @@ function handleSaveRule(payload: SaveWarningRuleForm, editingId: number | null):
           <template v-else-if="column.key === 'status'">
             <a-switch
               :checked="record.status === 'ENABLED'"
+              :loading="isToggling(record.id)"
               checked-children="启用"
               un-checked-children="停用"
               @change="(val: unknown) => handleToggleStatus(record, val)"
@@ -376,6 +315,6 @@ function handleSaveRule(payload: SaveWarningRuleForm, editingId: number | null):
       </a-table>
     </a-card>
 
-    <WarningRuleDrawer v-model:open="drawerOpen" :editing-rule="editingRule" @save="handleSaveRule" />
+    <WarningRuleDrawer v-model:open="drawerOpen" :editing-rule="editingRule" @saved="handleRuleSaved" />
   </div>
 </template>

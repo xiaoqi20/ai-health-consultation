@@ -1,97 +1,40 @@
 <script setup lang="ts">
 /**
- * 每日小常识与推荐提问管理页：采用顶部分类 Tabs 动态切换两类运营内容列表
+ * 每日小常识与推荐提问管理页：采用顶部分类 Tabs 动态切换并真实联调后台分页接口
  */
-import { computed, reactive, ref, shallowRef } from 'vue';
-import dayjs from 'dayjs';
-import { message, type TableColumnsType } from 'ant-design-vue';
+import { computed, onMounted, reactive, ref, shallowRef } from 'vue';
+import { message, type TableColumnsType, type TablePaginationConfig } from 'ant-design-vue';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import TableOperator from '/@/components/support/table-operator/index.vue';
-import { useStaticTable } from '/@/composables/useStaticTable';
 import type { DailyTipType } from '/@/constants/business/medical-const';
 import { ENABLE_STATUS_OPTIONS, type EnableStatus } from '/@/constants/business/warning-rule-const';
-import type { DailyHealthTip, SaveDailyTipForm } from '/@/api/business/daily-tip-api';
+import { dailyTipApi, type DailyHealthTip } from '/@/api/business/daily-tip-api';
 import DailyTipModal from './components/daily-tip-modal.vue';
 
-/** 对齐小程序端问一问首页展示口径的初始演示数据集 */
-const INITIAL_TIPS: DailyHealthTip[] = [
-  {
-    id: 1,
-    tipType: 'DAILY_TIP',
-    title: '合理用药小贴士：避免同类退热镇痛药叠加使用',
-    content: '服用复方感冒药或解热镇痛药前请仔细核对成分表，避免重复摄入相同成分增加胃肠或肝肾负担。',
-    source: '科普资料库（健康参考）',
-    publishDate: '2026-12-04',
-    sortOrder: 1,
-    status: 'ENABLED',
-    updatedAt: '2026-12-04 08:30:00',
-  },
-  {
-    id: 2,
-    tipType: 'DAILY_TIP',
-    title: '居家血压测量前请静坐 5~10 分钟保持平稳心态',
-    content: '测压前 30 分钟内避免饮用浓茶、咖啡或剧烈运动，袖带高度应与心脏齐平，连续两次间隔 1~2 分钟取平均值。',
-    source: '国家基层高血压防治科普指南',
-    publishDate: '2026-12-03',
-    sortOrder: 2,
-    status: 'ENABLED',
-    updatedAt: '2026-12-03 10:15:00',
-  },
-  {
-    id: 3,
-    tipType: 'DAILY_TIP',
-    title: '秋冬换季室内通风与呼吸道日常防护提醒',
-    content: '建议每日开窗通风 2 次、每次 15~30 分钟，保持室内湿度 40%~60%；出现持续发热或胸闷请及时线下就医。',
-    source: '社区健康宣教中心',
-    publishDate: '2026-12-02',
-    sortOrder: 3,
-    status: 'DISABLED',
-    updatedAt: '2026-12-02 16:00:00',
-  },
-  {
-    id: 11,
-    tipType: 'QUICK_PROMPT',
-    title: '出现咽喉不适时居家护理需要注意什么？',
-    content: '引导用户补充咽痛持续天数、是否伴随发热吞咽困难等信息，提供温和生活护理建议及就医指征提示。',
-    source: '',
-    publishDate: null,
-    sortOrder: 1,
-    status: 'ENABLED',
-    updatedAt: '2026-12-04 09:00:00',
-  },
-  {
-    id: 12,
-    tipType: 'QUICK_PROMPT',
-    title: '如何看懂血常规检查单里的常见指标？',
-    content: '引导结合白细胞、血红蛋白与血小板参考范围做通俗指标解释，提醒异常指标交由就诊医生结合症状判读。',
-    source: '',
-    publishDate: null,
-    sortOrder: 2,
-    status: 'ENABLED',
-    updatedAt: '2026-12-04 09:00:00',
-  },
-  {
-    id: 13,
-    tipType: 'QUICK_PROMPT',
-    title: '日常测量家庭血压有哪些规范步骤？',
-    content: '汇总测前静息准备、坐姿与袖带佩戴细节，帮助患者获得稳定可靠的血压监测记录。',
-    source: '',
-    publishDate: null,
-    sortOrder: 3,
-    status: 'ENABLED',
-    updatedAt: '2026-12-04 09:00:00',
-  },
-];
-
-const tipsList = ref<DailyHealthTip[]>(INITIAL_TIPS.map((item) => ({ ...item })));
+/** 列表加载状态 */
+const loading = shallowRef(false);
+/** 当前页内容数据 */
+const tipsList = ref<DailyHealthTip[]>([]);
+/** 总条数 */
+const total = shallowRef(0);
+/** 当前激活 Tab（每日小常识 / 推荐提问） */
 const activeTipType = shallowRef<DailyTipType>('DAILY_TIP');
+/** 正在切换启停状态的条目 ID 集合 */
+const togglingIds = ref<Set<number>>(new Set());
+/** 正在删除的条目 ID 集合 */
+const deletingIds = ref<Set<number>>(new Set());
 
+/** 筛选与分页查询条件 */
 const queryForm = reactive<{
   keyword: string;
   status?: EnableStatus;
+  pageNum: number;
+  pageSize: number;
 }>({
   keyword: '',
   status: undefined,
+  pageNum: 1,
+  pageSize: 10,
 });
 
 const modalOpen = shallowRef(false);
@@ -120,40 +63,69 @@ const activeColumns = computed<TableColumnsType<DailyHealthTip>>(() => {
   ];
 });
 
-const filteredTips = computed(() => {
-  const kw = queryForm.keyword.trim().toLowerCase();
-  return tipsList.value
-    .filter((item) => {
-      const matchType = item.tipType === activeTipType.value;
-      const matchKw =
-        !kw ||
-        item.title.toLowerCase().includes(kw) ||
-        item.content.toLowerCase().includes(kw) ||
-        item.source.toLowerCase().includes(kw);
-      const matchStatus = !queryForm.status || item.status === queryForm.status;
-      return matchType && matchKw && matchStatus;
-    })
-    .sort((a, b) => a.sortOrder - b.sortOrder);
+/** AntDV 受控分页配置 */
+const pagination = computed<TablePaginationConfig>(() => ({
+  current: queryForm.pageNum,
+  pageSize: queryForm.pageSize,
+  total: total.value,
+  showSizeChanger: true,
+  pageSizeOptions: ['10', '20', '50'],
+  showTotal: (t: number) => `共 ${t} 条`,
+}));
+
+/**
+ * 加载运营内容分页列表
+ */
+async function fetchTips(): Promise<void> {
+  loading.value = true;
+  try {
+    const pageData = await dailyTipApi.pageTips({
+      keyword: queryForm.keyword,
+      tipType: activeTipType.value,
+      status: queryForm.status,
+      pageNum: queryForm.pageNum,
+      pageSize: queryForm.pageSize,
+    });
+    tipsList.value = pageData.list;
+    total.value = pageData.total;
+    queryForm.pageNum = pageData.pageNum;
+  } catch {
+    // 错误提示已由 axios 统一处理
+  } finally {
+    loading.value = false;
+  }
+}
+
+onMounted(() => {
+  void fetchTips();
 });
 
-const { pagedList, pagination, handleTableChange, resetPage } = useStaticTable(filteredTips);
-
 function handleTabChange(): void {
-  resetPage();
+  queryForm.pageNum = 1;
+  void fetchTips();
 }
 
 function handleSearch(): void {
-  resetPage();
+  queryForm.pageNum = 1;
+  void fetchTips();
 }
 
 function handleReset(): void {
   queryForm.keyword = '';
   queryForm.status = undefined;
-  resetPage();
+  queryForm.pageNum = 1;
+  void fetchTips();
 }
 
-function handleRefresh(): void {
+async function handleRefresh(): Promise<void> {
+  await fetchTips();
   message.success('已刷新内容列表');
+}
+
+function handleTableChange(pag: TablePaginationConfig): void {
+  queryForm.pageNum = pag.current ?? 1;
+  queryForm.pageSize = pag.pageSize ?? 10;
+  void fetchTips();
 }
 
 function openCreateModal(): void {
@@ -166,51 +138,75 @@ function openEditModal(item: DailyHealthTip): void {
   modalOpen.value = true;
 }
 
-function handleToggleStatus(item: DailyHealthTip, checked: unknown): void {
-  item.status = checked ? 'ENABLED' : 'DISABLED';
-  item.updatedAt = dayjs().format('YYYY-MM-DD HH:mm:ss');
-  message.success(`已${item.status === 'ENABLED' ? '启用' : '停用'}该条目`);
+function isToggling(id: number): boolean {
+  return togglingIds.value.has(id);
 }
 
-function handleDeleteItem(id: number): void {
-  tipsList.value = tipsList.value.filter((item) => item.id !== id);
-  message.success('已删除该内容条目');
+function isDeleting(id: number): boolean {
+  return deletingIds.value.has(id);
 }
 
-function handleSaveItem(payload: SaveDailyTipForm, editingId: number | null): void {
-  const now = dayjs().format('YYYY-MM-DD HH:mm:ss');
-  if (editingId !== null) {
-    const target = tipsList.value.find((item) => item.id === editingId);
-    if (!target) {
-      return;
-    }
-    target.tipType = payload.tipType;
-    target.title = payload.title;
-    target.content = payload.content;
-    target.source = payload.source;
-    target.publishDate = payload.publishDate;
-    target.sortOrder = payload.sortOrder;
-    target.status = payload.status;
-    target.updatedAt = now;
-    message.success('内容已更新');
+/**
+ * 行内切换启停状态
+ */
+async function handleToggleStatus(item: DailyHealthTip, checked: unknown): Promise<void> {
+  if (togglingIds.value.has(item.id)) {
     return;
   }
+  const targetStatus: EnableStatus = checked ? 'ENABLED' : 'DISABLED';
+  togglingIds.value = new Set(togglingIds.value).add(item.id);
+  try {
+    const updated = await dailyTipApi.updateStatus(item.id, targetStatus);
+    const index = tipsList.value.findIndex((row) => row.id === item.id);
+    if (index !== -1) {
+      tipsList.value[index] = updated;
+    }
+    message.success(`已${updated.status === 'ENABLED' ? '启用' : '停用'}该条目`);
+  } catch {
+    // 失败保持原状态，由 axios 统一提示
+  } finally {
+    const next = new Set(togglingIds.value);
+    next.delete(item.id);
+    togglingIds.value = next;
+  }
+}
 
-  const nextId = tipsList.value.reduce((maxId, item) => Math.max(maxId, item.id), 0) + 1;
-  tipsList.value.unshift({
-    id: nextId,
-    tipType: payload.tipType,
-    title: payload.title,
-    content: payload.content,
-    source: payload.source,
-    publishDate: payload.publishDate,
-    sortOrder: payload.sortOrder,
-    status: payload.status,
-    updatedAt: now,
-  });
-  activeTipType.value = payload.tipType;
-  resetPage();
-  message.success('已新增运营内容');
+/**
+ * 删除指定内容条目
+ */
+async function handleDeleteItem(id: number): Promise<void> {
+  if (deletingIds.value.has(id)) {
+    return;
+  }
+  deletingIds.value = new Set(deletingIds.value).add(id);
+  try {
+    await dailyTipApi.deleteTip(id);
+    message.success('已删除该内容条目');
+    if (tipsList.value.length === 1 && queryForm.pageNum > 1) {
+      queryForm.pageNum -= 1;
+    }
+    await fetchTips();
+  } catch {
+    // 错误由 axios 统一弹出
+  } finally {
+    const next = new Set(deletingIds.value);
+    next.delete(id);
+    deletingIds.value = next;
+  }
+}
+
+/**
+ * 新增或编辑弹窗保存成功后刷新列表
+ */
+function handleItemSaved(savedItem: DailyHealthTip, isEdit: boolean): void {
+  if (savedItem.tipType !== activeTipType.value) {
+    activeTipType.value = savedItem.tipType;
+    queryForm.pageNum = 1;
+  } else if (!isEdit) {
+    queryForm.pageNum = 1;
+  }
+  message.success(isEdit ? '内容已更新' : '已新增运营内容');
+  void fetchTips();
 }
 </script>
 
@@ -268,8 +264,9 @@ function handleSaveItem(payload: SaveDailyTipForm, editingId: number | null): vo
 
       <a-table
         row-key="id"
+        :loading="loading"
         :columns="activeColumns"
-        :data-source="pagedList"
+        :data-source="tipsList"
         :pagination="pagination"
         :scroll="{ x: 1000 }"
         @change="handleTableChange"
@@ -290,6 +287,7 @@ function handleSaveItem(payload: SaveDailyTipForm, editingId: number | null): vo
           <template v-else-if="column.key === 'status'">
             <a-switch
               :checked="record.status === 'ENABLED'"
+              :loading="isToggling(record.id)"
               checked-children="启用"
               un-checked-children="停用"
               @change="(val: unknown) => handleToggleStatus(record, val)"
@@ -310,7 +308,7 @@ function handleSaveItem(payload: SaveDailyTipForm, editingId: number | null): vo
                 cancel-text="取消"
                 @confirm="handleDeleteItem(record.id)"
               >
-                <a-button type="link" size="small" danger>删除</a-button>
+                <a-button type="link" size="small" danger :loading="isDeleting(record.id)">删除</a-button>
               </a-popconfirm>
             </div>
           </template>
@@ -322,7 +320,7 @@ function handleSaveItem(payload: SaveDailyTipForm, editingId: number | null): vo
       v-model:open="modalOpen"
       :default-tip-type="activeTipType"
       :editing-item="editingItem"
-      @save="handleSaveItem"
+      @saved="handleItemSaved"
     />
   </div>
 </template>
