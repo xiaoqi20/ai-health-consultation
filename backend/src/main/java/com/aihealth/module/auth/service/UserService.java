@@ -1,7 +1,10 @@
 package com.aihealth.module.auth.service;
 
+import com.aihealth.module.auth.dto.UpdatePasswordDTO;
 import com.aihealth.module.auth.dto.UpdateUserProfileDTO;
+import com.aihealth.module.auth.dto.WechatBindDTO;
 import com.aihealth.module.auth.entity.SysUser;
+import com.aihealth.module.auth.vo.SendSmsVO;
 import com.aihealth.module.auth.vo.UserMemberSnapshotVO;
 import com.aihealth.module.auth.vo.UserProfileVO;
 import java.time.LocalDateTime;
@@ -121,4 +124,47 @@ public interface UserService {
      * @date 2026-12-06
      */
     Map<Long, String> getMaskedPhoneMapByIds(Collection<Long> userIds);
+
+    /**
+     * 为当前已登录用户发送设置或修改密码用的短信验证码（CHANGE_PASSWORD 场景）
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @param clientIp      客户端 IP 地址
+     * @return 过期时间、冷却时间及本地调试验证码
+     * @author xiaoqi
+     * @date 2026-12-08
+     */
+    SendSmsVO sendChangePasswordSmsCode(Long currentUserId, String clientIp);
+
+    /**
+     * 设置或修改当前登录用户的登录密码，成功后立即吊销当前会话令牌
+     *
+     * @param currentUserId       当前登录用户 ID
+     * @param dto                 设置或修改密码参数
+     * @param authorizationHeader 当前请求携带的 Authorization 头
+     * @author xiaoqi
+     * @date 2026-12-07
+     */
+    void updateCurrentUserPassword(Long currentUserId, UpdatePasswordDTO dto, String authorizationHeader);
+
+    /**
+     * 为当前登录用户绑定微信账号
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @param dto           微信绑定凭证参数
+     * @return 更新后的最新个人资料视图
+     * @author xiaoqi
+     * @date 2026-12-07
+     */
+    UserProfileVO bindCurrentUserWechat(Long currentUserId, WechatBindDTO dto);
+
+    /**
+     * 解绑当前登录用户的微信账号
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @return 更新后的最新个人资料视图
+     * @author xiaoqi
+     * @date 2026-12-07
+     */
+    UserProfileVO unbindCurrentUserWechat(Long currentUserId);
 }

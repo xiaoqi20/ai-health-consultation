@@ -37,6 +37,13 @@ class Settings(BaseSettings):
     @param rag_chunk_overlap 医学文档切片重叠字符数
     @param rag_top_k 混合检索压缩召回条数
     @param llm_timeout_seconds 对话模型单次调用超时秒数
+    @param asr_provider 语音识别服务模式（mock 或 dashscope_realtime，独立于对话模型配置）
+    @param asr_api_key 云端实时语音识别访问密钥
+    @param asr_model 云端实时语音识别模型名称
+    @param asr_ws_url 云端实时语音识别 WebSocket 地址（留空使用官方默认）
+    @param asr_vocabulary_id 云端预设医疗热词表标识（可选）
+    @param asr_max_concurrency 单实例并行流式语音识别会话上限
+    @param asr_session_max_seconds 单次语音识别会话最大时长秒数
     @param log_level 应用日志输出级别
     @author xiaoqi
     @date 2026-12-04
@@ -121,6 +128,27 @@ class Settings(BaseSettings):
         description="对话模型单次调用超时秒数",
     )
 
+    asr_provider: str = Field(
+        default="mock",
+        description="语音识别提供模式：mock（离线模拟）/ dashscope_realtime（百炼实时语音识别）",
+    )
+    asr_api_key: str = Field(default="", description="云端实时语音识别访问密钥（独立于对话模型密钥）")
+    asr_model: str = Field(default="fun-asr-realtime", description="云端实时语音识别模型名称")
+    asr_ws_url: str = Field(default="", description="云端实时语音识别端点（留空走官方默认端点）")
+    asr_vocabulary_id: str = Field(default="", description="云端实时语音识别医疗热词表 ID（可选）")
+    asr_max_concurrency: int = Field(
+        default=8,
+        ge=1,
+        le=64,
+        description="单实例并行流式语音识别会话上限",
+    )
+    asr_session_max_seconds: int = Field(
+        default=60,
+        ge=5,
+        le=120,
+        description="单次语音识别会话最大时长秒数",
+    )
+
     log_level: str = Field(default="INFO", description="应用日志输出级别")
 
     @property
@@ -173,6 +201,32 @@ class Settings(BaseSettings):
             and bool(self.embedding_api_key.strip())
             and bool(self.embedding_base_url.strip())
         )
+
+    @property
+    def use_mock_asr(self) -> bool:
+        """
+        当前是否应使用离线模拟语音识别模式（与对话模型解耦，未显式开启云语音且配置密钥时一律走 mock）
+
+        @return 使用模拟模式返回 True，具备云语音配置时返回 False
+        @author xiaoqi
+        @date 2026-12-07
+        """
+        normalized = self.asr_provider.strip().lower()
+        return normalized in {"", "mock"} or not bool(self.asr_api_key.strip())
+
+    @property
+    def effective_asr_ws_url(self) -> str:
+        """
+        获取生效的云实时语音识别 WebSocket 服务端点
+
+        @return 实时语音识别 WebSocket URL
+        @author xiaoqi
+        @date 2026-12-07
+        """
+        custom_url = self.asr_ws_url.strip()
+        if custom_url:
+            return custom_url
+        return "wss://dashscope.aliyuncs.com/api-ws/v1/inference"
 
 
 @lru_cache

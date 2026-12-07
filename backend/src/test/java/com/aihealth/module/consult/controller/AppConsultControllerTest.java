@@ -21,6 +21,7 @@ import com.aihealth.module.consult.vo.ConsultReplyVO;
 import com.aihealth.module.consult.vo.ConsultSessionVO;
 import com.aihealth.module.consult.vo.ConsultSummaryCardVO;
 import com.aihealth.module.consult.vo.DailyTipVO;
+import com.aihealth.module.consult.vo.VoiceTranscribeVO;
 import com.aihealth.module.library.vo.HealthFileVO;
 import com.aihealth.security.JwtAuthenticationFilter;
 import com.aihealth.security.JwtTokenProvider;
@@ -170,5 +171,19 @@ class AppConsultControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0));
         verify(consultService).deleteSession(101L, 1001L);
+
+        when(consultService.transcribeVoice(eq(101L), any(), eq(3)))
+                .thenReturn(new VoiceTranscribeVO("空腹血糖偏高怎么办", 3, "mock", true));
+        MockMultipartFile wavFile = new MockMultipartFile(
+                "file", "voice.wav", "audio/wav", new byte[] {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E'}
+        );
+        mockMvc.perform(multipart("/api/app/consult/voice/transcribe")
+                        .file(wavFile)
+                        .param("durationSec", "3")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.text").value("空腹血糖偏高怎么办"))
+                .andExpect(jsonPath("$.data.degraded").value(true));
     }
 }

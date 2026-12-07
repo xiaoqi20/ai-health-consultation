@@ -49,4 +49,20 @@ public interface SysUserMapper extends BaseMapper<SysUser> {
               AND status = 'ACTIVE'
             """)
     int addPointsBalance(@Param("userId") Long userId, @Param("points") int points);
+
+    /**
+     * 显式清空指定用户的微信绑定标识（写入 NULL 避免空字符串触发唯一索引冲突）
+     *
+     * @param userId 患者用户 ID
+     * @return 受影响行数
+     * @author xiaoqi
+     * @date 2026-12-07
+     */
+    @Update("""
+            UPDATE sys_user
+            SET wx_openid = NULL
+            WHERE id = #{userId}
+              AND deleted = 0
+            """)
+    int clearWxOpenidByUserId(@Param("userId") Long userId);
 }

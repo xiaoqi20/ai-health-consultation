@@ -18,6 +18,7 @@ import com.aihealth.common.result.PageVO;
 import com.aihealth.config.AppProperties;
 import com.aihealth.module.consult.client.AiConsultGatewayClient;
 import com.aihealth.module.consult.client.AiConsultGatewayRequest;
+import com.aihealth.module.consult.client.AiVoiceGatewayClient;
 import com.aihealth.module.consult.dto.ConsultAskDTO;
 import com.aihealth.module.consult.entity.ConsultMessage;
 import com.aihealth.module.consult.entity.ConsultMessageAttachment;
@@ -33,6 +34,7 @@ import com.aihealth.module.consult.vo.ConsultHomeVO;
 import com.aihealth.module.consult.vo.ConsultMessageVO;
 import com.aihealth.module.consult.vo.ConsultReplyVO;
 import com.aihealth.module.consult.vo.ConsultSessionVO;
+import com.aihealth.module.consult.vo.VoiceTranscribeVO;
 import com.aihealth.module.health.service.HealthDataService;
 import com.aihealth.module.library.service.HealthLibraryService;
 import com.aihealth.module.library.vo.HealthDocVO;
@@ -60,6 +62,7 @@ import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
@@ -92,8 +95,12 @@ class ConsultServiceImplTest {
     private HealthDataService healthDataService;
     @Mock
     private ObjectProvider<StringRedisTemplate> redisTemplateProvider;
+    @Mock
+    private AiVoiceGatewayClient aiVoiceGatewayClient;
 
     private AiConsultGatewayClient gatewayClient;
+    private VoiceRateLimiter voiceRateLimiter;
+    private AudioMetaInspector audioMetaInspector;
 
     private ConsultServiceImpl consultService;
 
@@ -135,6 +142,8 @@ class ConsultServiceImplTest {
         HotspotRedisClient redisClient = new HotspotRedisClient(redisTemplateProvider, cacheProps, objectMapper, Runnable::run);
         DailyHealthTipCache dailyHealthTipCache = new DailyHealthTipCache(
                 dailyHealthTipMapper, redisClient, cacheProps, objectMapper);
+        voiceRateLimiter = new VoiceRateLimiter();
+        audioMetaInspector = new AudioMetaInspector();
         consultService = new ConsultServiceImpl(
                 consultSessionMapper,
                 consultMessageMapper,
@@ -145,7 +154,10 @@ class ConsultServiceImplTest {
                 healthDataService,
                 gatewayClient,
                 objectMapper,
-                transactionTemplate
+                transactionTemplate,
+                voiceRateLimiter,
+                audioMetaInspector,
+                aiVoiceGatewayClient
         );
     }
 
@@ -393,5 +405,39 @@ class ConsultServiceImplTest {
         assertThat(reply.summaryCard().references())
                 .extracting("sourceType")
                 .contains("PROFILE");
+    }
+
+    @Test
+    @DisplayName("整段语音转写应完成内存校验并透传调用 ai-service 网关返回结果")
+    void shouldInspectAndForwardVoiceTranscribeInMemory() {
+        byte[] wav = new byte[44 + 32000];
+        System.arraycopy("RIFF".getBytes(), 0, wav, 0, 4);
+        wav[4] = (byte) ((wav.length - 8) & 0xFF);
+        wav[5] = (byte) (((wav.length - 8) >> 8) & 0xFF);
+        wav[6] = (byte) (((wav.length - 8) >> 16) & 0xFF);
+        wav[7] = (byte) (((wav.length - 8) >> 24) & 0xFF);
+        System.arraycopy("WAVEfmt ".getBytes(), 0, wav, 8, 8);
+        wav[16] = 16;
+        wav[20] = 1;
+        wav[22] = 1;
+        wav[24] = (byte) (16000 & 0xFF);
+        wav[25] = (byte) ((16000 >> 8) & 0xFF);
+        wav[28] = (byte) (32000 & 0xFF);
+        wav[29] = (byte) ((32000 >> 8) & 0xFF);
+        wav[32] = 2;
+        wav[34] = 16;
+        System.arraycopy("data".getBytes(), 0, wav, 36, 4);
+        wav[40] = (byte) (32000 & 0xFF);
+        wav[41] = (byte) ((32000 >> 8) & 0xFF);
+
+        MockMultipartFile file = new MockMultipartFile("file", "query.wav", "audio/wav", wav);
+        when(aiVoiceGatewayClient.transcribe(any(), eq("query.wav"), eq(1)))
+                .thenReturn(new VoiceTranscribeVO("二甲双胍可以饭后服用吗？", 1, "mock", true));
+
+        VoiceTranscribeVO result = consultService.transcribeVoice(101L, file, 1);
+
+        assertThat(result.text()).contains("二甲双胍");
+        assertThat(result.durationSec()).isEqualTo(1);
+        assertThat(result.degraded()).isTrue();
     }
 }

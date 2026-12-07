@@ -1,4 +1,19 @@
-import type { AgreementInfoVO, LoginResponse, SendSmsRequest, SendSmsResponse, SmsLoginRequest } from '@/types/auth'
+import type {
+  AgreementInfoVO,
+  LoginResponse,
+  PasswordLoginRequest,
+  RegisterRequest,
+  ResetPasswordRequest,
+  SendSmsRequest,
+  SendSmsResponse,
+  SmsLoginRequest,
+  UpdatePasswordRequest,
+  VerifyResetPasswordRequest,
+  WechatBindLoginRequest,
+  WechatBindRequest,
+  WechatLoginRequest,
+  WechatLoginResponse,
+} from '@/types/auth'
 import type { ApiResult, HttpMethod, PageResult } from '@/types/common'
 import type {
   ConsultAskRequest,
@@ -110,6 +125,8 @@ let mockProfile: UserProfileVO = {
   avatarUrl: '/static/avatar.png',
   memberStatus: 'FREE',
   pointsBalance: 0,
+  hasPassword: false,
+  wxBound: false,
   libraryTags: [
     { docType: 'OUTPATIENT', label: '门诊病历', count: 0 },
     { docType: 'INPATIENT', label: '住院病历', count: 0 },
@@ -724,6 +741,74 @@ export async function handleMockRequest<T, D = Record<string, unknown>>(
     return ok(null as unknown as T)
   }
 
+  if (method === 'POST' && url === '/api/app/auth/register') {
+    const body = (data ?? {}) as unknown as RegisterRequest
+    mockProfile = { ...mockProfile, phoneMasked: maskPhone(body.phone), hasPassword: true }
+    const res: LoginResponse = {
+      token: `mock-jwt-${body.phone}-${Date.now()}`,
+      expiresIn: 86400,
+      isNewUser: true,
+      user: mockProfile,
+    }
+    return ok(res as unknown as T)
+  }
+
+  if (method === 'POST' && url === '/api/app/auth/login/password') {
+    const body = (data ?? {}) as unknown as PasswordLoginRequest
+    mockProfile = { ...mockProfile, phoneMasked: maskPhone(body.phone), hasPassword: true }
+    const res: LoginResponse = {
+      token: `mock-jwt-${body.phone}-${Date.now()}`,
+      expiresIn: 86400,
+      isNewUser: false,
+      user: mockProfile,
+    }
+    return ok(res as unknown as T)
+  }
+
+  if (method === 'POST' && url === '/api/app/auth/password/reset/verify') {
+    const body = (data ?? {}) as unknown as VerifyResetPasswordRequest
+    return ok({ resetTicket: `mock-reset-${body.phone}`, expiresIn: 300 } as unknown as T)
+  }
+
+  if (method === 'POST' && url === '/api/app/auth/password/reset') {
+    const body = (data ?? {}) as unknown as ResetPasswordRequest
+    if (body.newPassword) {
+      mockProfile = { ...mockProfile, hasPassword: true }
+    }
+    return ok(null as unknown as T)
+  }
+
+  if (method === 'POST' && url === '/api/app/auth/login/wechat') {
+    const body = (data ?? {}) as unknown as WechatLoginRequest
+    const res: WechatLoginResponse = mockProfile.wxBound
+      ? {
+          needBindPhone: false,
+          loginData: {
+            token: `mock-jwt-wx-${Date.now()}`,
+            expiresIn: 86400,
+            isNewUser: false,
+            user: mockProfile,
+          },
+        }
+      : {
+          needBindPhone: true,
+          bindTicket: `mock-bind-${body.code}`,
+        }
+    return ok(res as unknown as T)
+  }
+
+  if (method === 'POST' && url === '/api/app/auth/login/wechat/bind') {
+    const body = (data ?? {}) as unknown as WechatBindLoginRequest
+    mockProfile = { ...mockProfile, phoneMasked: maskPhone(body.phone), wxBound: true }
+    const res: LoginResponse = {
+      token: `mock-jwt-${body.phone}-${Date.now()}`,
+      expiresIn: 86400,
+      isNewUser: false,
+      user: mockProfile,
+    }
+    return ok(res as unknown as T)
+  }
+
   if (method === 'GET' && url === '/api/app/auth/agreements') {
     const agreements: AgreementInfoVO[] = [
       {
@@ -774,6 +859,46 @@ export async function handleMockRequest<T, D = Record<string, unknown>>(
       avatarUrl: filePath,
     }
     return ok({ ...mockProfile } as unknown as T)
+  }
+
+  if (method === 'POST' && url === '/api/app/user/password/sms/send') {
+    const randomCode = String(Math.floor(100000 + Math.random() * 900000))
+    const res: SendSmsResponse = {
+      expireSeconds: 300,
+      cooldownSeconds: 60,
+      mockCode: randomCode,
+    }
+    return ok(res as unknown as T)
+  }
+
+  if (method === 'PUT' && url === '/api/app/user/password') {
+    const body = (data ?? {}) as unknown as UpdatePasswordRequest
+    if (body.newPassword) {
+      mockProfile = { ...mockProfile, hasPassword: true }
+    }
+    return ok(null as unknown as T)
+  }
+
+  if (method === 'POST' && url === '/api/app/user/wechat/bind') {
+    const body = (data ?? {}) as unknown as WechatBindRequest
+    if (body.code) {
+      mockProfile = { ...mockProfile, wxBound: true }
+    }
+    return ok({ ...mockProfile } as unknown as T)
+  }
+
+  if (method === 'DELETE' && url === '/api/app/user/wechat/bind') {
+    mockProfile = { ...mockProfile, wxBound: false }
+    return ok({ ...mockProfile } as unknown as T)
+  }
+
+  if (method === 'POST' && url === '/api/app/consult/voice/transcribe') {
+    return ok({
+      text: '最近空腹血糖偏高，请问二甲双胍需要调整剂量吗？',
+      durationSec: 3,
+      provider: 'mock',
+      degraded: true,
+    } as unknown as T)
   }
 
   if (method === 'GET' && url === '/api/app/consult/home') {

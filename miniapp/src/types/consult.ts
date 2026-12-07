@@ -137,3 +137,19 @@ export function getSessionTypeLabel(type: ConsultSessionType | string): string {
 export function getSourceTypeLabel(type: ConsultSourceType | string): string {
   return SOURCE_TYPE_LABEL_MAP[type as ConsultSourceType] || '健康参考'
 }
+
+/** 整段语音转写返回视图（对应后端 VoiceTranscribeVO） */
+export interface VoiceTranscribeResultVO {
+  text: string
+  durationSec: number
+  provider: string
+  degraded: boolean
+}
+
+/** 流式语音 WebSocket 下行事件 */
+export type VoiceStreamEvent =
+  | { type: 'ready'; provider?: string; degraded?: boolean }
+  | { type: 'partial'; segmentId?: number; text?: string }
+  | { type: 'final'; segmentId?: number; text?: string }
+  | { type: 'done'; text?: string; provider?: string; degraded?: boolean }
+  | { type: 'error'; code?: string; message?: string; fallback?: string }

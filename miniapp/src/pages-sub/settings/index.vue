@@ -1,7 +1,14 @@
 <script setup lang="ts">
+import { onShow } from '@dcloudio/uni-app'
 import { computed, ref } from 'vue'
 import { logout } from '@/api/auth'
-import { updateUserProfile, uploadUserAvatar } from '@/api/user'
+import {
+  bindCurrentUserWechat,
+  getCurrentUser,
+  unbindCurrentUserWechat,
+  updateUserProfile,
+  uploadUserAvatar,
+} from '@/api/user'
 import AppNavBar from '@/components/AppNavBar.vue'
 import { useUserStore } from '@/store/user'
 import { ICON_ARROW_RIGHT_GRAY } from '@/utils/icons'
@@ -19,8 +26,18 @@ const showNicknameDialog = ref<boolean>(false)
 const nicknameDraft = ref<string>('')
 const saving = ref<boolean>(false)
 const uploadingAvatar = ref<boolean>(false)
+const wxOperating = ref<boolean>(false)
 
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024
+
+onShow(async () => {
+  try {
+    const latest = await getCurrentUser()
+    userStore.updateProfile(latest)
+  } catch {
+    // 刷新失败时保留本地已缓存的用户信息
+  }
+})
 
 function handleChooseAvatar(): void {
   if (uploadingAvatar.value) return
@@ -83,6 +100,72 @@ async function saveNickname(): Promise<void> {
   }
 }
 
+function goChangePassword(): void {
+  uni.navigateTo({ url: '/pages-sub/settings/change-password' })
+}
+
+async function getWxBindCode(): Promise<string | null> {
+  // #ifdef MP-WEIXIN
+  return await new Promise<string | null>((resolve) => {
+    uni.login({
+      provider: 'weixin',
+      success(res) {
+        if (res.code) {
+          resolve(res.code)
+        } else {
+          uni.showToast({ title: '未获取到微信授权凭证，请重试', icon: 'none' })
+          resolve(null)
+        }
+      },
+      fail() {
+        uni.showToast({ title: '已取消微信授权', icon: 'none' })
+        resolve(null)
+      },
+    })
+  })
+  // #endif
+
+  // #ifndef MP-WEIXIN
+  return `h5_mock_wx_bind_${profile.value?.userId || 'user'}`
+  // #endif
+}
+
+function handleWechatBindAction(): void {
+  if (wxOperating.value) return
+  if (profile.value?.wxBound) {
+    uni.showModal({
+      title: '解绑微信账号',
+      content: '解绑后将无法使用该微信快捷登录，仍可使用手机号登录，确定解绑吗？',
+      confirmColor: '#165DFF',
+      async success(res) {
+        if (!res.confirm) return
+        wxOperating.value = true
+        try {
+          const updated = await unbindCurrentUserWechat()
+          userStore.updateProfile(updated)
+          uni.showToast({ title: '已解绑微信账号', icon: 'success' })
+        } finally {
+          wxOperating.value = false
+        }
+      },
+    })
+    return
+  }
+
+  void (async () => {
+    const code = await getWxBindCode()
+    if (!code) return
+    wxOperating.value = true
+    try {
+      const updated = await bindCurrentUserWechat({ code })
+      userStore.updateProfile(updated)
+      uni.showToast({ title: '微信账号绑定成功', icon: 'success' })
+    } finally {
+      wxOperating.value = false
+    }
+  })()
+}
+
 function handleLogout(): void {
   uni.showModal({
     title: '提示',
@@ -107,26 +190,49 @@ function handleLogout(): void {
     <AppNavBar title="设置" :show-back="true" />
 
     <view class="settings-body">
-      <view class="settings-card">
-        <button class="btn-reset settings-row" @click="handleChooseAvatar">
-          <text class="settings-row-label">头像</text>
-          <view class="settings-row-right">
-            <image
-              class="settings-avatar"
-              :src="profile?.avatarUrl || '/static/avatar.png'"
-              mode="aspectFill"
-            />
-            <image class="settings-arrow" :src="ICON_ARROW_RIGHT_GRAY" mode="aspectFit" />
-          </view>
-        </button>
+      <view>
+        <view class="settings-card">
+          <button class="btn-reset settings-row" @click="handleChooseAvatar">
+            <text class="settings-row-label">头像</text>
+            <view class="settings-row-right">
+              <image
+                class="settings-avatar"
+                :src="profile?.avatarUrl || '/static/avatar.png'"
+                mode="aspectFill"
+              />
+              <image class="settings-arrow" :src="ICON_ARROW_RIGHT_GRAY" mode="aspectFit" />
+            </view>
+          </button>
 
-        <button class="btn-reset settings-row has-divider" @click="openNicknameDialog">
-          <text class="settings-row-label">昵称</text>
-          <view class="settings-row-right">
-            <text class="settings-row-val">{{ profile?.nickname || '未设置昵称' }}</text>
-            <image class="settings-arrow" :src="ICON_ARROW_RIGHT_GRAY" mode="aspectFit" />
-          </view>
-        </button>
+          <button class="btn-reset settings-row has-divider" @click="openNicknameDialog">
+            <text class="settings-row-label">昵称</text>
+            <view class="settings-row-right">
+              <text class="settings-row-val">{{ profile?.nickname || '未设置昵称' }}</text>
+              <image class="settings-arrow" :src="ICON_ARROW_RIGHT_GRAY" mode="aspectFit" />
+            </view>
+          </button>
+        </view>
+
+        <view class="settings-section-title">账号安全</view>
+        <view class="settings-card">
+          <button class="btn-reset settings-row" @click="goChangePassword">
+            <text class="settings-row-label">{{ profile?.hasPassword ? '修改密码' : '设置密码' }}</text>
+            <view class="settings-row-right">
+              <text class="settings-row-val">{{ profile?.hasPassword ? '已设置' : '未设置' }}</text>
+              <image class="settings-arrow" :src="ICON_ARROW_RIGHT_GRAY" mode="aspectFit" />
+            </view>
+          </button>
+
+          <button class="btn-reset settings-row has-divider" @click="handleWechatBindAction">
+            <text class="settings-row-label">微信账号</text>
+            <view class="settings-row-right">
+              <text class="settings-row-val" :class="{ bound: profile?.wxBound }">
+                {{ wxOperating ? '处理中...' : profile?.wxBound ? '已绑定' : '未绑定' }}
+              </text>
+              <image class="settings-arrow" :src="ICON_ARROW_RIGHT_GRAY" mode="aspectFit" />
+            </view>
+          </button>
+        </view>
       </view>
 
       <view class="settings-logout-wrap">
@@ -174,6 +280,16 @@ function handleLogout(): void {
   flex-direction: column;
   justify-content: space-between;
   padding: 14px 16px 32px;
+}
+
+.settings-section-title {
+  margin: 18px 4px 8px;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.settings-row-val.bound {
+  color: var(--primary);
 }
 
 .settings-card {

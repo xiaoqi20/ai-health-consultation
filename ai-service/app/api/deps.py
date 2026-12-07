@@ -18,6 +18,7 @@ from app.services.document_parser import DocumentParser
 from app.services.embeddings import EmbeddingService
 from app.services.llm_client import LlmClientService
 from app.services.milvus_store import MilvusStore
+from app.services.voice_asr import VoiceAsrService
 
 
 @dataclass(slots=True)
@@ -31,6 +32,7 @@ class AppContainer:
     @param llm_client 对话大模型客户端服务
     @param document_parser 医学文档解析与切片服务
     @param consult_graph 已编译的 LangGraph 问诊状态图
+    @param voice_asr_service 语音流式与整段转写服务
     @author xiaoqi
     @date 2026-12-04
     """
@@ -41,6 +43,7 @@ class AppContainer:
     llm_client: LlmClientService
     document_parser: DocumentParser
     consult_graph: CompiledStateGraph
+    voice_asr_service: VoiceAsrService
 
 
 def create_container(settings: Settings) -> AppContainer:
@@ -61,13 +64,14 @@ def create_container(settings: Settings) -> AppContainer:
         chunk_overlap=settings.rag_chunk_overlap,
     )
 
-    # 2、组装并编译五节点医疗 RAG 状态图
+    # 2、组装并编译五节点医疗 RAG 状态图与语音识别服务
     consult_graph = build_consult_graph(
         milvus_store=milvus_store,
         embedding_service=embedding_service,
         llm_client=llm_client,
         settings=settings,
     )
+    voice_asr_service = VoiceAsrService(settings)
     return AppContainer(
         settings=settings,
         milvus_store=milvus_store,
@@ -75,6 +79,7 @@ def create_container(settings: Settings) -> AppContainer:
         llm_client=llm_client,
         document_parser=document_parser,
         consult_graph=consult_graph,
+        voice_asr_service=voice_asr_service,
     )
 
 
@@ -162,6 +167,20 @@ def get_consult_graph(
     @date 2026-12-04
     """
     return container.consult_graph
+
+
+def get_voice_asr_service(
+    container: Annotated[AppContainer, Depends(get_container)],
+) -> VoiceAsrService:
+    """
+    注入语音识别服务
+
+    @param container 应用级依赖容器
+    @return VoiceAsrService 实例
+    @author xiaoqi
+    @date 2026-12-07
+    """
+    return container.voice_asr_service
 
 
 # 导出内部鉴权依赖函数别名供路由声明使用

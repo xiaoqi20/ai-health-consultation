@@ -16,6 +16,25 @@ from app.core.config import Settings, get_settings
 INTERNAL_TOKEN_HEADER = "X-Internal-Token"
 
 
+def is_valid_internal_token(settings: Settings, provided_token: str | None) -> tuple[bool, int, str]:
+    """
+    纯令牌校验函数，供 HTTP 路由依赖与 WebSocket 握手鉴权共同复用
+
+    @param settings 全局运行时配置
+    @param provided_token 调用方传入的内部鉴权令牌
+    @return (是否通过, 建议 HTTP 状态码, 拒绝原因)
+    @author xiaoqi
+    @date 2026-12-07
+    """
+    expected_token = settings.ai_internal_token.strip()
+    token = (provided_token or "").strip()
+    if not expected_token or not token:
+        return False, status.HTTP_401_UNAUTHORIZED, "缺少或未配置有效的内部服务鉴权令牌"
+    if not hmac.compare_digest(token, expected_token):
+        return False, status.HTTP_403_FORBIDDEN, "内部服务鉴权令牌校验不通过"
+    return True, status.HTTP_200_OK, ""
+
+
 async def verify_internal_token(
     settings: Annotated[Settings, Depends(get_settings)],
     x_internal_token: Annotated[str | None, Header(alias=INTERNAL_TOKEN_HEADER)] = None,
@@ -29,22 +48,7 @@ async def verify_internal_token(
     @author xiaoqi
     @date 2026-12-04
     """
-    # 1、规范化服务端预期密钥与请求头传入令牌
-    expected_token = settings.ai_internal_token.strip()
-    provided_token = (x_internal_token or "").strip()
-
-    # 2、服务端未配置或请求头缺失令牌时拒绝访问
-    if not expected_token or not provided_token:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="缺少或未配置有效的内部服务鉴权令牌",
-        )
-
-    # 3、使用常量时间比较校验令牌有效性，防止时序攻击
-    if not hmac.compare_digest(provided_token, expected_token):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="内部服务鉴权令牌校验不通过",
-        )
-
-    return provided_token
+    ok, error_status, detail = is_valid_internal_token(settings, x_internal_token)
+    if not ok:
+        raise HTTPException(status_code=error_status, detail=detail)
+    return (x_internal_token or "").strip()

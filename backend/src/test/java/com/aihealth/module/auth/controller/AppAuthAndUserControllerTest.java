@@ -3,9 +3,11 @@ package com.aihealth.module.auth.controller;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -167,5 +169,38 @@ class AppAuthAndUserControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.avatarUrl").value(expectedUrl));
+    }
+
+    @Test
+    @DisplayName("Phase 3.3 扩展白名单接口与账号安全接口应正确鉴权与路由")
+    void shouldExposePhase33AuthAndSecurityEndpoints() throws Exception {
+        mockMvc.perform(post("/api/app/auth/login/password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phone\":\"13800138000\",\"password\":\"Health2026\",\"agreedTerms\":true,\"termsVersion\":\"v1.0\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0));
+
+        mockMvc.perform(put("/api/app/user/password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"mode\":\"SET_BY_SMS\",\"smsCode\":\"123456\",\"newPassword\":\"Health2026\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(40100));
+
+        String token = jwtTokenProvider.generateToken(101L, "138****8000", "ROLE_USER");
+        when(userService.sendChangePasswordSmsCode(eq(101L), any())).thenReturn(new SendSmsVO(300, 60, "654321"));
+        mockMvc.perform(post("/api/app/user/password/sms/send")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.mockCode").value("654321"));
+
+        when(userService.unbindCurrentUserWechat(101L)).thenReturn(new UserProfileVO(
+                101L, "138****8000", "健康用户8000", "", "FREE", 0, List.of(), true, false
+        ));
+        mockMvc.perform(delete("/api/app/user/wechat/bind")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.wxBound").value(false));
     }
 }

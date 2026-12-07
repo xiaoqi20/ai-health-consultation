@@ -2,18 +2,25 @@ package com.aihealth.module.auth.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.aihealth.common.exception.BusinessException;
 import com.aihealth.common.oss.AliyunOssService;
+import com.aihealth.config.AppProperties;
+import com.aihealth.module.auth.dto.UpdatePasswordDTO;
 import com.aihealth.module.auth.dto.UpdateUserProfileDTO;
+import com.aihealth.module.auth.dto.WechatBindDTO;
 import com.aihealth.module.auth.entity.SysUser;
+import com.aihealth.module.auth.enums.SmsScene;
 import com.aihealth.module.auth.mapper.SysUserMapper;
 import com.aihealth.module.auth.service.impl.UserServiceImpl;
 import com.aihealth.module.auth.vo.LibraryTagSummaryVO;
 import com.aihealth.module.auth.vo.UserProfileVO;
 import com.aihealth.module.library.service.HealthLibraryService;
+import com.aihealth.security.JwtTokenProvider;
+import com.aihealth.security.TokenBlacklistStore;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -22,6 +29,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 用户个人信息服务单元测试
@@ -36,11 +46,39 @@ class UserServiceImplTest {
     @Mock
     private HealthLibraryService healthLibraryService;
 
+    private PasswordEncoder passwordEncoder;
+    private SmsCodeStore smsCodeStore;
+    private AppLoginGuard appLoginGuard;
+    private TokenBlacklistStore tokenBlacklistStore;
+    private JwtTokenProvider jwtTokenProvider;
+    private WechatMiniProgramClient wechatMiniProgramClient;
     private UserServiceImpl userService;
 
     @BeforeEach
     void setUp() {
-        userService = new UserServiceImpl(sysUserMapper, aliyunOssService, healthLibraryService);
+        AppProperties properties = new AppProperties();
+        properties.getJwt().setSecret("ai-health-unit-test-jwt-secret-key-at-least-32-bytes");
+        properties.getJwt().setExpireSeconds(3600L);
+        properties.getWechat().setMockEnabled(true);
+
+        passwordEncoder = new BCryptPasswordEncoder();
+        smsCodeStore = new SmsCodeStore(properties);
+        appLoginGuard = new AppLoginGuard();
+        tokenBlacklistStore = new TokenBlacklistStore();
+        jwtTokenProvider = new JwtTokenProvider(properties);
+        wechatMiniProgramClient = new WechatMiniProgramClient(properties, new ObjectMapper());
+        userService = new UserServiceImpl(
+                sysUserMapper,
+                aliyunOssService,
+                healthLibraryService,
+                passwordEncoder,
+                smsCodeStore,
+                appLoginGuard,
+                tokenBlacklistStore,
+                jwtTokenProvider,
+                wechatMiniProgramClient,
+                properties
+        );
     }
 
     @Test
@@ -127,5 +165,67 @@ class UserServiceImplTest {
 
         assertThat(updated.avatarUrl()).isEqualTo(expectedUrl);
         verify(sysUserMapper).updateById(user);
+    }
+
+    @Test
+    @DisplayName("首次通过短信设密及原密码改密后应更新密码并立即吊销当前会话 Token")
+    void shouldSetAndChangePasswordAndRevokeCurrentToken() {
+        SysUser user = new SysUser();
+        user.setId(10L);
+        user.setPhone("13912345678");
+        user.setStatus("ACTIVE");
+        when(sysUserMapper.selectById(10L)).thenReturn(user);
+
+        String smsCode = smsCodeStore.generateAndSave(SmsScene.CHANGE_PASSWORD, "13912345678", "127.0.0.1");
+        String token1 = jwtTokenProvider.generateToken(10L, "139****5678", "ROLE_USER");
+        userService.updateCurrentUserPassword(
+                10L,
+                new UpdatePasswordDTO("SET_BY_SMS", null, smsCode, "InitPass123"),
+                "Bearer " + token1
+        );
+        assertThat(passwordEncoder.matches("InitPass123", user.getPasswordHash())).isTrue();
+        assertThat(tokenBlacklistStore.isRevoked(token1)).isTrue();
+
+        String token2 = jwtTokenProvider.generateToken(10L, "139****5678", "ROLE_USER");
+        userService.updateCurrentUserPassword(
+                10L,
+                new UpdatePasswordDTO("CHANGE_BY_OLD", "InitPass123", null, "NextPass456"),
+                "Bearer " + token2
+        );
+        assertThat(passwordEncoder.matches("NextPass456", user.getPasswordHash())).isTrue();
+        assertThat(tokenBlacklistStore.isRevoked(token2)).isTrue();
+    }
+
+    @Test
+    @DisplayName("已登录绑定微信与解绑微信应正确更新绑定状态且解绑走显式置空更新")
+    void shouldBindAndUnbindWechatSafely() {
+        SysUser user = new SysUser();
+        user.setId(10L);
+        user.setPhone("13912345678");
+        user.setStatus("ACTIVE");
+        when(sysUserMapper.selectById(10L)).thenReturn(user);
+        when(sysUserMapper.selectOne(any())).thenReturn(null);
+
+        UserProfileVO bound = userService.bindCurrentUserWechat(10L, new WechatBindDTO("wx_bind_code"));
+        assertThat(bound.wxBound()).isTrue();
+        assertThat(user.getWxOpenid()).startsWith("mock_openid_");
+
+        UserProfileVO unbound = userService.unbindCurrentUserWechat(10L);
+        assertThat(unbound.wxBound()).isFalse();
+        verify(sysUserMapper).clearWxOpenidByUserId(10L);
+    }
+
+    @Test
+    @DisplayName("已登录用户发送设置/修改密码短信验证码应自动读取本人手机号并生成 CHANGE_PASSWORD 场景码")
+    void shouldSendChangePasswordSmsForCurrentUser() {
+        SysUser user = new SysUser();
+        user.setId(10L);
+        user.setPhone("13912345678");
+        user.setStatus("ACTIVE");
+        when(sysUserMapper.selectById(10L)).thenReturn(user);
+
+        var vo = userService.sendChangePasswordSmsCode(10L, "127.0.0.1");
+        assertThat(vo.mockCode()).matches("^\\d{6}$");
+        smsCodeStore.verifyAndConsume(SmsScene.CHANGE_PASSWORD, "13912345678", vo.mockCode());
     }
 }

@@ -12,7 +12,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
 from app.api.deps import create_container
-from app.api.routers import consult, health, rag
+from app.api.routers import consult, health, rag, voice
 from app.core.config import get_settings
 from app.core.logging import get_logger, setup_logging
 from app.schemas.common import ApiErrorResponse
@@ -108,10 +108,11 @@ def create_app() -> FastAPI:
             content=payload.model_dump(by_alias=True),
         )
 
-    # 2、挂载健康检查、AI 问诊内部网关与 RAG 知识库路由
+    # 2、挂载健康检查、AI 问诊内部网关、RAG 知识库与语音转写路由
     application.include_router(health.router)
     application.include_router(consult.router)
     application.include_router(rag.router)
+    application.include_router(voice.router)
     return application
 
 

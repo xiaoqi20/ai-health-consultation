@@ -1,7 +1,7 @@
 import { useUserStore } from '@/store/user'
 
 /** 登录白名单路径（无需登录即可访问） */
-const WHITE_LIST = ['/pages/login/index']
+const WHITE_LIST = ['/pages/login/index', '/pages-sub/settings/reset-password']
 
 function extractPath(url: string): string {
   const queryIdx = url.indexOf('?')

@@ -2,8 +2,24 @@ import { handleMockRequest } from '@/mock/index'
 import { useUserStore } from '@/store/user'
 import type { ApiResult, RequestOptions, UploadFileOptions } from '@/types/common'
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8080'
-const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8080'
+export const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
+
+/** 根据 API 基地址推导 WebSocket 服务端地址 */
+export function getWsBaseUrl(): string {
+  const customWs = (import.meta.env.VITE_WS_BASE_URL || '').trim()
+  if (customWs) {
+    return customWs.replace(/\/+$/, '')
+  }
+  const cleanApi = API_BASE_URL.replace(/\/+$/, '')
+  if (cleanApi.startsWith('https://')) {
+    return `wss://${cleanApi.slice(8)}`
+  }
+  if (cleanApi.startsWith('http://')) {
+    return `ws://${cleanApi.slice(7)}`
+  }
+  return cleanApi
+}
 
 /** 处理 401 未登录或登录过期 */
 function handleUnauthorized(): void {

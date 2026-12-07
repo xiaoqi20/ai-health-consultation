@@ -4,6 +4,7 @@ import com.aihealth.common.exception.BusinessException;
 import com.aihealth.common.result.ErrorCode;
 import com.aihealth.common.util.PhoneMaskUtil;
 import com.aihealth.config.AppProperties;
+import com.aihealth.module.auth.enums.SmsScene;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
@@ -106,6 +107,9 @@ public class SmsCodeStore {
     private final SecureRandom secureRandom = new SecureRandom();
     private final ConcurrentHashMap<String, SmsEntry> fallbackEntries = new ConcurrentHashMap<>();
 
+    /** 本机降级存储的发送冷却截止时间（键为手机号，防止切换场景绕过冷却） */
+    private final ConcurrentHashMap<String, Instant> fallbackCooldowns = new ConcurrentHashMap<>();
+
     /** 本机降级发送频次窗口计数：键为“维度:手机号或IP”，值包含窗口内次数与过期时间 */
     private final ConcurrentHashMap<String, RateWindow> fallbackRateWindows = new ConcurrentHashMap<>();
 
@@ -168,7 +172,7 @@ public class SmsCodeStore {
     }
 
     /**
-     * 生成 6 位随机验证码并保存（同一个手机号 60 秒内不能重复发）
+     * 生成 6 位随机验证码并保存（默认登录场景，同一个手机号 60 秒内不能重复发）
      *
      * @param phone 手机号
      * @return 生成好的 6 位数字验证码
@@ -176,11 +180,11 @@ public class SmsCodeStore {
      * @date 2026-12-06
      */
     public String generateAndSave(String phone) {
-        return generateAndSave(phone, "");
+        return generateAndSave(SmsScene.LOGIN, phone, "");
     }
 
     /**
-     * 生成 6 位随机验证码并保存，同时按手机号和客户端 IP 校验小时级、天级发送频次上限
+     * 生成 6 位随机验证码并保存（默认登录场景），同时按手机号和客户端 IP 校验小时级、天级发送频次上限
      *
      * @param phone    手机号
      * @param clientIp 客户端 IP（用于 IP 维度限频，允许为空）
@@ -189,6 +193,22 @@ public class SmsCodeStore {
      * @date 2026-12-07
      */
     public String generateAndSave(String phone, String clientIp) {
+        return generateAndSave(SmsScene.LOGIN, phone, clientIp);
+    }
+
+    /**
+     * 按业务场景生成 6 位随机验证码并隔离保存，同时按手机号和客户端 IP 校验 60 秒冷却与频次上限
+     *
+     * @param scene    业务场景枚举（为空时默认登录场景）
+     * @param phone    手机号
+     * @param clientIp 客户端 IP（用于 IP 维度限频，允许为空）
+     * @return 生成好的 6 位数字验证码
+     * @author xiaoqi
+     * @date 2026-12-07
+     */
+    public String generateAndSave(SmsScene scene, String phone, String clientIp) {
+        SmsScene resolvedScene = scene == null ? SmsScene.LOGIN : scene;
+        String scopedKey = buildScopedKey(resolvedScene, phone);
         Instant now = clock.instant();
         int expireSeconds = Math.max(1, appProperties.getSms().getExpireSeconds());
         int cooldownSeconds = Math.max(1, appProperties.getSms().getCooldownSeconds());
@@ -196,15 +216,15 @@ public class SmsCodeStore {
 
         // 1、先清理本机降级记录并校验本机侧是否仍在冷却期，兼容降级后 Redis 恢复的边界切换
         purgeExpiredFallback(now);
-        SmsEntry fallbackExisting = fallbackEntries.get(phone);
-        if (fallbackExisting != null && fallbackExisting.cooldownUntil().isAfter(now)) {
+        Instant fallbackCooldown = fallbackCooldowns.get(phone);
+        if (fallbackCooldown != null && fallbackCooldown.isAfter(now)) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "验证码发送过于频繁，请稍后再试");
         }
 
         // 2、随机生成一个 6 位数字验证码（严禁写死万能验证码）
         String code = String.format("%06d", secureRandom.nextInt(1_000_000));
 
-        // 3、优先通过 Lua 脚本原子完成冷却校验、频次校验与写入，任一环节超限都不会产生副作用
+        // 3、优先通过 Lua 脚本原子完成冷却校验、频次校验与按场景隔离写入，任一环节超限都不会产生副作用
         StringRedisTemplate redisTemplate = availableTemplate();
         if (redisTemplate != null) {
             try {
@@ -212,7 +232,7 @@ public class SmsCodeStore {
                         SAVE_SCRIPT,
                         List.of(
                                 KEY_COOLDOWN_PREFIX + phone,
-                                KEY_CODE_PREFIX + phone,
+                                KEY_CODE_PREFIX + scopedKey,
                                 KEY_RATE_PHONE_HOUR_PREFIX + phone,
                                 KEY_RATE_PHONE_DAY_PREFIX + phone,
                                 KEY_RATE_IP_HOUR_PREFIX + normalizedIp,
@@ -230,7 +250,8 @@ public class SmsCodeStore {
                     throw new BusinessException(ErrorCode.BAD_REQUEST, "验证码发送过于频繁，请稍后再试");
                 }
                 if (Long.valueOf(1L).equals(result)) {
-                    fallbackEntries.remove(phone);
+                    fallbackEntries.remove(scopedKey);
+                    fallbackCooldowns.remove(phone);
                     return code;
                 }
                 if (Long.valueOf(11L).equals(result)) {
@@ -256,12 +277,12 @@ public class SmsCodeStore {
 
         // 4、未启用 Redis 或发生异常时，执行本机维度的频次校验并写入本机内存作为安全降级兜底
         checkFallbackRateLimits(phone, normalizedIp, now);
-        saveToFallback(phone, code, now, expireSeconds, cooldownSeconds);
+        saveToFallback(scopedKey, phone, code, now, expireSeconds, cooldownSeconds);
         return code;
     }
 
     /**
-     * 核对用户输入的验证码，对了就立刻删掉（保证只能用一次）
+     * 核对用户输入的验证码（默认登录场景），对了就立刻删掉（保证只能用一次）
      *
      * @param phone 手机号
      * @param code  用户填写的 6 位验证码
@@ -269,6 +290,21 @@ public class SmsCodeStore {
      * @date 2026-12-06
      */
     public void verifyAndConsume(String phone, String code) {
+        verifyAndConsume(SmsScene.LOGIN, phone, code);
+    }
+
+    /**
+     * 按业务场景核对用户输入的验证码，核对成功后立即消费销毁，严禁跨场景混用
+     *
+     * @param scene 业务场景枚举
+     * @param phone 手机号
+     * @param code  用户填写的 6 位验证码
+     * @author xiaoqi
+     * @date 2026-12-07
+     */
+    public void verifyAndConsume(SmsScene scene, String phone, String code) {
+        SmsScene resolvedScene = scene == null ? SmsScene.LOGIN : scene;
+        String scopedKey = buildScopedKey(resolvedScene, phone);
         String normalizedCode = code == null ? "" : code;
         int maxAttempts = Math.max(1, appProperties.getSms().getMaxAttempts());
 
@@ -278,12 +314,12 @@ public class SmsCodeStore {
             try {
                 Long result = redisTemplate.execute(
                         VERIFY_SCRIPT,
-                        List.of(KEY_CODE_PREFIX + phone),
+                        List.of(KEY_CODE_PREFIX + scopedKey),
                         normalizedCode,
                         String.valueOf(maxAttempts)
                 );
                 if (Long.valueOf(1L).equals(result)) {
-                    fallbackEntries.remove(phone);
+                    fallbackEntries.remove(scopedKey);
                     return;
                 }
                 if (Long.valueOf(-2L).equals(result)) {
@@ -294,8 +330,8 @@ public class SmsCodeStore {
                 }
                 if (Long.valueOf(-1L).equals(result)) {
                     // 发送时若曾降级写在本机内存、校验时 Redis 恢复，则继续尝试核对本机降级记录
-                    if (fallbackEntries.containsKey(phone)) {
-                        verifyAndConsumeFallback(phone, normalizedCode);
+                    if (fallbackEntries.containsKey(scopedKey)) {
+                        verifyAndConsumeFallback(scopedKey, normalizedCode);
                         return;
                     }
                     throw new BusinessException(ErrorCode.BAD_REQUEST, "验证码不存在或已过期，请重新获取");
@@ -310,13 +346,18 @@ public class SmsCodeStore {
         }
 
         // 2、未启用 Redis 或发生异常时，回退本机内存校验流程
-        verifyAndConsumeFallback(phone, normalizedCode);
+        verifyAndConsumeFallback(scopedKey, normalizedCode);
+    }
+
+    private String buildScopedKey(SmsScene scene, String phone) {
+        return scene.name() + ":" + phone;
     }
 
     /**
      * 将验证码和冷却时间写入本机内存降级缓存
      *
-     * @param phone           手机号
+     * @param scopedKey       场景与手机号组合键
+     * @param phone           手机号（用于维护统一冷却期）
      * @param code            6 位验证码
      * @param now             当前时间
      * @param expireSeconds   有效时长（秒）
@@ -325,49 +366,52 @@ public class SmsCodeStore {
      * @date 2026-12-06
      */
     private void saveToFallback(
+            String scopedKey,
             String phone,
             String code,
             Instant now,
             int expireSeconds,
             int cooldownSeconds
     ) {
-        fallbackEntries.put(phone, new SmsEntry(
+        Instant cooldownUntil = now.plusSeconds(cooldownSeconds);
+        fallbackEntries.put(scopedKey, new SmsEntry(
                 code,
                 now.plusSeconds(expireSeconds),
-                now.plusSeconds(cooldownSeconds),
+                cooldownUntil,
                 0
         ));
+        fallbackCooldowns.put(phone, cooldownUntil);
     }
 
     /**
      * 在本机内存降级缓存中执行验证码校验、错次累计与一次性销毁
      *
-     * @param phone 手机号
-     * @param code  用户填写的验证码
+     * @param scopedKey 场景与手机号组合键
+     * @param code      用户填写的验证码
      * @author xiaoqi
      * @date 2026-12-06
      */
-    private void verifyAndConsumeFallback(String phone, String code) {
+    private void verifyAndConsumeFallback(String scopedKey, String code) {
         Instant now = clock.instant();
-        SmsEntry entry = fallbackEntries.get(phone);
+        SmsEntry entry = fallbackEntries.get(scopedKey);
         if (entry == null) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "验证码不存在或已过期，请重新获取");
         }
         if (entry.expireAt().isBefore(now)) {
-            fallbackEntries.remove(phone);
+            fallbackEntries.remove(scopedKey);
             throw new BusinessException(ErrorCode.BAD_REQUEST, "验证码已过期，请重新获取");
         }
         if (!entry.code().equals(code)) {
             int nextAttempts = entry.failedAttempts() + 1;
             int maxAttempts = Math.max(1, appProperties.getSms().getMaxAttempts());
             if (nextAttempts >= maxAttempts) {
-                fallbackEntries.remove(phone);
+                fallbackEntries.remove(scopedKey);
                 throw new BusinessException(ErrorCode.BAD_REQUEST, "验证码错误次数过多，请重新获取");
             }
-            fallbackEntries.put(phone, entry.withFailedAttempts(nextAttempts));
+            fallbackEntries.put(scopedKey, entry.withFailedAttempts(nextAttempts));
             throw new BusinessException(ErrorCode.BAD_REQUEST, "验证码不正确，请重新核对");
         }
-        fallbackEntries.remove(phone);
+        fallbackEntries.remove(scopedKey);
     }
 
     /**
@@ -396,6 +440,7 @@ public class SmsCodeStore {
      */
     private void purgeExpiredFallback(Instant now) {
         fallbackEntries.entrySet().removeIf(item -> item.getValue().expireAt().isBefore(now));
+        fallbackCooldowns.entrySet().removeIf(item -> !item.getValue().isAfter(now));
     }
 
     /**

@@ -8,6 +8,7 @@ import com.aihealth.module.consult.vo.ConsultHomeVO;
 import com.aihealth.module.consult.vo.ConsultMessageVO;
 import com.aihealth.module.consult.vo.ConsultReplyVO;
 import com.aihealth.module.consult.vo.ConsultSessionVO;
+import com.aihealth.module.consult.vo.VoiceTranscribeVO;
 import com.aihealth.module.library.vo.HealthFileVO;
 import com.aihealth.security.SecurityUserContext;
 import io.swagger.v3.oas.annotations.Operation;
@@ -161,5 +162,24 @@ public class AppConsultController {
         Long userId = SecurityUserContext.getCurrentUserId();
         consultService.deleteSession(userId, sessionId);
         return Result.ok();
+    }
+
+    /**
+     * AI 问诊语音整段转写兜底接口（音频全程内存直转，不落盘，单用户每分钟限流 10 次）
+     *
+     * @param file        音频文件（wav/mp3/m4a/aac/webm，<= 5MB）
+     * @param durationSec 客户端提示时长（仅作参考，以音频头真实解析为准）
+     * @return 语音转写结构化结果
+     * @author xiaoqi
+     * @date 2026-12-07
+     */
+    @Operation(summary = "AI 问诊语音整段转文字", description = "需 ROLE_USER 鉴权；流式识别不可用时的整段兜底转写，音频不超过 5MB 且真实时长不超过 60 秒")
+    @PostMapping(value = "/voice/transcribe", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public Result<VoiceTranscribeVO> transcribeVoice(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "durationSec", required = false) Integer durationSec
+    ) {
+        Long userId = SecurityUserContext.getCurrentUserId();
+        return Result.ok(consultService.transcribeVoice(userId, file, durationSec));
     }
 }

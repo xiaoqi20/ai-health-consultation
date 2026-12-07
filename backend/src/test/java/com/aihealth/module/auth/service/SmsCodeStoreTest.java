@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import com.aihealth.common.exception.BusinessException;
 import com.aihealth.config.AppProperties;
+import com.aihealth.module.auth.enums.SmsScene;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -132,13 +133,13 @@ class SmsCodeStoreTest {
         StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
         List<String> expectedSaveKeys = List.of(
                 SmsCodeStore.KEY_COOLDOWN_PREFIX + "13800138000",
-                SmsCodeStore.KEY_CODE_PREFIX + "13800138000",
+                SmsCodeStore.KEY_CODE_PREFIX + "LOGIN:13800138000",
                 SmsCodeStore.KEY_RATE_PHONE_HOUR_PREFIX + "13800138000",
                 SmsCodeStore.KEY_RATE_PHONE_DAY_PREFIX + "13800138000",
                 SmsCodeStore.KEY_RATE_IP_HOUR_PREFIX,
                 SmsCodeStore.KEY_RATE_IP_DAY_PREFIX
         );
-        List<String> expectedVerifyKeys = List.of(SmsCodeStore.KEY_CODE_PREFIX + "13800138000");
+        List<String> expectedVerifyKeys = List.of(SmsCodeStore.KEY_CODE_PREFIX + "LOGIN:13800138000");
 
         when(redisTemplate.execute(any(RedisScript.class), eq(expectedSaveKeys),
                 eq("60"), anyString(), eq("300"), eq("5"), eq("10"), eq("20"), eq("50"))).thenReturn(1L);
@@ -166,7 +167,7 @@ class SmsCodeStoreTest {
         StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
         List<String> expectedSaveKeys = List.of(
                 SmsCodeStore.KEY_COOLDOWN_PREFIX + "13800138000",
-                SmsCodeStore.KEY_CODE_PREFIX + "13800138000",
+                SmsCodeStore.KEY_CODE_PREFIX + "LOGIN:13800138000",
                 SmsCodeStore.KEY_RATE_PHONE_HOUR_PREFIX + "13800138000",
                 SmsCodeStore.KEY_RATE_PHONE_DAY_PREFIX + "13800138000",
                 SmsCodeStore.KEY_RATE_IP_HOUR_PREFIX,
@@ -187,7 +188,7 @@ class SmsCodeStoreTest {
     @SuppressWarnings("unchecked")
     void shouldMapRedisVerifyScriptStatusCodes() {
         StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
-        List<String> expectedVerifyKeys = List.of(SmsCodeStore.KEY_CODE_PREFIX + "13800138000");
+        List<String> expectedVerifyKeys = List.of(SmsCodeStore.KEY_CODE_PREFIX + "LOGIN:13800138000");
         SmsCodeStore redisStore = new SmsCodeStore(properties, redisTemplate, mutableClock);
 
         when(redisTemplate.execute(any(RedisScript.class), eq(expectedVerifyKeys),
@@ -216,13 +217,13 @@ class SmsCodeStoreTest {
         StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
         List<String> expectedSaveKeys = List.of(
                 SmsCodeStore.KEY_COOLDOWN_PREFIX + "13800138000",
-                SmsCodeStore.KEY_CODE_PREFIX + "13800138000",
+                SmsCodeStore.KEY_CODE_PREFIX + "LOGIN:13800138000",
                 SmsCodeStore.KEY_RATE_PHONE_HOUR_PREFIX + "13800138000",
                 SmsCodeStore.KEY_RATE_PHONE_DAY_PREFIX + "13800138000",
                 SmsCodeStore.KEY_RATE_IP_HOUR_PREFIX,
                 SmsCodeStore.KEY_RATE_IP_DAY_PREFIX
         );
-        List<String> expectedVerifyKeys = List.of(SmsCodeStore.KEY_CODE_PREFIX + "13800138000");
+        List<String> expectedVerifyKeys = List.of(SmsCodeStore.KEY_CODE_PREFIX + "LOGIN:13800138000");
 
         when(redisTemplate.execute(any(RedisScript.class), eq(expectedSaveKeys),
                 eq("60"), anyString(), eq("300"), eq("5"), eq("10"), eq("20"), eq("50")))
@@ -303,7 +304,7 @@ class SmsCodeStoreTest {
         StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
         List<String> expectedSaveKeys = List.of(
                 SmsCodeStore.KEY_COOLDOWN_PREFIX + "13800138000",
-                SmsCodeStore.KEY_CODE_PREFIX + "13800138000",
+                SmsCodeStore.KEY_CODE_PREFIX + "LOGIN:13800138000",
                 SmsCodeStore.KEY_RATE_PHONE_HOUR_PREFIX + "13800138000",
                 SmsCodeStore.KEY_RATE_PHONE_DAY_PREFIX + "13800138000",
                 SmsCodeStore.KEY_RATE_IP_HOUR_PREFIX,
@@ -322,5 +323,21 @@ class SmsCodeStoreTest {
         assertThatThrownBy(() -> redisStore.generateAndSave("13800138000"))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("当前网络今日获取验证码次数已达上限");
+    }
+
+    @Test
+    @DisplayName("本机降级模式下跨场景不可混用验证码且仍受统一 60 秒冷却约束")
+    void shouldIsolateCodeBySceneAndShareCooldownInFallback() {
+        String registerCode = smsCodeStore.generateAndSave(SmsScene.REGISTER, "13800138088", "10.0.0.1");
+
+        assertThatThrownBy(() -> smsCodeStore.generateAndSave(SmsScene.LOGIN, "13800138088", "10.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("过于频繁");
+
+        assertThatThrownBy(() -> smsCodeStore.verifyAndConsume(SmsScene.LOGIN, "13800138088", registerCode))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("不存在或已过期");
+
+        smsCodeStore.verifyAndConsume(SmsScene.REGISTER, "13800138088", registerCode);
     }
 }

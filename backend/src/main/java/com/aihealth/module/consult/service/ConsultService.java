@@ -6,6 +6,7 @@ import com.aihealth.module.consult.vo.ConsultHomeVO;
 import com.aihealth.module.consult.vo.ConsultMessageVO;
 import com.aihealth.module.consult.vo.ConsultReplyVO;
 import com.aihealth.module.consult.vo.ConsultSessionVO;
+import com.aihealth.module.consult.vo.VoiceTranscribeVO;
 import com.aihealth.module.library.vo.HealthFileVO;
 import java.util.List;
 import org.springframework.web.multipart.MultipartFile;
@@ -93,4 +94,16 @@ public interface ConsultService {
      * @date 2026-12-01
      */
     void deleteSession(Long currentUserId, Long sessionId);
+
+    /**
+     * AI 问诊语音整段转写兜底接口（仅内存读取转发，严禁落盘与输出原文日志）
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @param file          上传的音频文件流
+     * @param durationSec   客户端提示时长（仅作参考，以音频头真实解析为准）
+     * @return 语音转写结构化结果
+     * @author xiaoqi
+     * @date 2026-12-07
+     */
+    VoiceTranscribeVO transcribeVoice(Long currentUserId, MultipartFile file, Integer durationSec);
 }

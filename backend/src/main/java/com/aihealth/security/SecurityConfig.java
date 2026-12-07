@@ -70,9 +70,20 @@ public class SecurityConfig {
                     auth
                             .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                             .requestMatchers(HttpMethod.GET, "/api/health/ping").permitAll()
-                            .requestMatchers(HttpMethod.POST, "/api/app/auth/sms/send", "/api/app/auth/login/sms").permitAll()
+                            .requestMatchers(
+                                    HttpMethod.POST,
+                                    "/api/app/auth/sms/send",
+                                    "/api/app/auth/login/sms",
+                                    "/api/app/auth/register",
+                                    "/api/app/auth/login/password",
+                                    "/api/app/auth/password/reset/verify",
+                                    "/api/app/auth/password/reset",
+                                    "/api/app/auth/login/wechat",
+                                    "/api/app/auth/login/wechat/bind"
+                            ).permitAll()
                             .requestMatchers(HttpMethod.GET, "/api/app/auth/agreements").permitAll()
-                            .requestMatchers(HttpMethod.POST, "/api/admin/auth/login").permitAll();
+                            .requestMatchers(HttpMethod.POST, "/api/admin/auth/login").permitAll()
+                            .requestMatchers("/ws/app/consult/voice/stream").permitAll();
                     // 只有开启在线接口文档开关时，才放行 Swagger 页面和 OpenAPI 描述文件
                     if (swaggerEnabled) {
                         auth.requestMatchers(

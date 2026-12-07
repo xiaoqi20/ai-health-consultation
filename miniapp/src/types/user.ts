@@ -15,6 +15,10 @@ export interface UserProfileVO {
   memberStatus: 'FREE' | 'VIP'
   pointsBalance: number
   libraryTags: LibraryTagSummary[]
+  /** 是否已设置登录密码 */
+  hasPassword: boolean
+  /** 是否已绑定微信账号 */
+  wxBound: boolean
 }
 
 /** 修改头像或昵称入参 */

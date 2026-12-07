@@ -14,6 +14,8 @@ import ConsultSessionDrawer from '@/components/ConsultSessionDrawer.vue'
 import ConsultSummaryCard from '@/components/ConsultSummaryCard.vue'
 import DisclaimerBar from '@/components/DisclaimerBar.vue'
 import PageState from '@/components/PageState.vue'
+import VoiceInputPanel from '@/components/VoiceInputPanel.vue'
+import { useVoiceInput } from '@/composables/useVoiceInput'
 import { useAppStore } from '@/store/app'
 import type {
   ConsultAttachmentVO,
@@ -78,10 +80,23 @@ const messages = ref<ConsultMessageVO[]>([])
 const loadingMessages = ref<boolean>(false)
 
 const questionText = ref<string>('')
+const inputFocus = ref<boolean>(false)
 const sending = ref<boolean>(false)
 const showUploadMenu = ref<boolean>(false)
 const showLibraryPicker = ref<boolean>(false)
 const showSessionDrawer = ref<boolean>(false)
+
+function focusTextInput(): void {
+  inputFocus.value = false
+  void nextTick(() => {
+    inputFocus.value = true
+  })
+}
+
+const voiceInput = useVoiceInput({
+  questionText,
+  onFocusTextInput: focusTextInput,
+})
 
 const pendingAttachments = ref<PendingConsultAttachment[]>([])
 const retryPayloadMap = ref<Record<number, LocalRetryPayload>>({})
@@ -172,6 +187,7 @@ onShow(() => {
 })
 
 onUnload(() => {
+  voiceInput.cleanup()
   void cleanupUnsentTempFiles()
 })
 
@@ -196,8 +212,13 @@ function handleWarningBanner(): void {
   uni.navigateTo({ url: '/pages-sub/warning/index' })
 }
 
-function handleVoiceTip(): void {
-  uni.showToast({ title: '语音输入属 P2 扩展能力，当前请使用文字提问', icon: 'none' })
+function handleVoiceAction(): void {
+  if (voiceInput.panelVisible.value) {
+    voiceInput.finishVoiceInput()
+  } else {
+    showUploadMenu.value = false
+    void voiceInput.startVoiceInput()
+  }
 }
 
 function handleSummaryAction(action: ConsultNextAction): void {
@@ -897,13 +918,29 @@ async function executeAsk(aiMsgId: number): Promise<void> {
           </button>
 
           <view class="composer-input-box">
+            <view v-if="voiceInput.panelVisible.value" class="voice-inline-preview">
+              <text v-if="questionText.trim()" class="voice-inline-prefix">{{ questionText }} </text>
+              <text class="voice-inline-final">{{ voiceInput.finalizedText.value }}</text>
+              <text v-if="voiceInput.partialText.value" class="voice-inline-partial">
+                {{ voiceInput.partialText.value }}
+              </text>
+              <text
+                v-if="!questionText.trim() && !voiceInput.finalizedText.value && !voiceInput.partialText.value"
+                class="voice-inline-placeholder"
+              >
+                正在聆听语音输入…
+              </text>
+            </view>
             <input
+              v-else
               v-model="questionText"
               class="composer-input"
               type="text"
+              :focus="inputFocus"
               placeholder="有什么健康问题吗"
               placeholder-style="color: #C9CDD4;"
               confirm-type="send"
+              @blur="inputFocus = false"
               @confirm="handleSend"
             />
           </view>
@@ -911,13 +948,14 @@ async function executeAsk(aiMsgId: number): Promise<void> {
           <view class="composer-actions">
             <button
               class="btn-reset mic-btn"
+              :class="{ recording: voiceInput.panelVisible.value }"
               aria-label="语音输入"
-              @click="handleVoiceTip"
+              @click="handleVoiceAction"
             >
               <image class="mic-img" :src="ICON_MIC" mode="aspectFit" />
             </button>
             <button
-              v-if="canSend"
+              v-if="canSend && !voiceInput.panelVisible.value"
               class="btn-reset send-btn"
               aria-label="发送消息"
               @click="handleSend"
@@ -926,6 +964,25 @@ async function executeAsk(aiMsgId: number): Promise<void> {
             </button>
           </view>
         </view>
+
+        <!-- 非静默降级明示提示条 -->
+        <view v-if="voiceInput.statusNotice.value && !voiceInput.panelVisible.value" class="voice-notice-bar">
+          <text class="voice-notice-text">{{ voiceInput.statusNotice.value }}</text>
+          <button class="btn-reset voice-notice-close" @click="voiceInput.clearNotice()">关闭</button>
+        </view>
+
+        <!-- 流式语音输入面板 -->
+        <VoiceInputPanel
+          :visible="voiceInput.panelVisible.value"
+          :recording="voiceInput.recording.value"
+          :transcribing="voiceInput.transcribing.value"
+          :formatted-time="voiceInput.formattedTime.value"
+          :finalized-text="voiceInput.finalizedText.value"
+          :partial-text="voiceInput.partialText.value"
+          :degraded-mode="voiceInput.degradedMode.value"
+          @cancel="voiceInput.cancelVoiceInput()"
+          @finish="voiceInput.finishVoiceInput()"
+        />
       </view>
       <view class="safe-bottom-spacer" />
     </view>
@@ -1594,5 +1651,53 @@ async function executeAsk(aiMsgId: number): Promise<void> {
 .send-img {
   width: 15px;
   height: 15px;
+}
+
+.mic-btn.recording {
+  border-radius: 50%;
+  background-color: #E8F3FF;
+}
+
+.voice-inline-preview {
+  min-height: 22px;
+  font-size: 14.5px;
+  line-height: 22px;
+  word-break: break-all;
+}
+
+.voice-inline-prefix,
+.voice-inline-final {
+  color: var(--text-1);
+}
+
+.voice-inline-partial {
+  color: #86909C;
+  border-bottom: 1px dashed #94A3B8;
+}
+
+.voice-inline-placeholder {
+  color: #B9BEC7;
+}
+
+.voice-notice-bar {
+  margin-top: 8px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background-color: #FFF7E8;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.voice-notice-text {
+  font-size: 11.5px;
+  color: #C96A00;
+}
+
+.voice-notice-close {
+  font-size: 11.5px;
+  color: #86909C;
+  flex: none;
 }
 </style>

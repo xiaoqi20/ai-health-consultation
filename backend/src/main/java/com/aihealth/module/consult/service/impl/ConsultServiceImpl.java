@@ -7,6 +7,7 @@ import com.aihealth.common.util.DateTimeUtil;
 import com.aihealth.module.consult.client.AiConsultGatewayClient;
 import com.aihealth.module.consult.client.AiConsultGatewayRequest;
 import com.aihealth.module.consult.client.AiConsultGatewayResponse;
+import com.aihealth.module.consult.client.AiVoiceGatewayClient;
 import com.aihealth.module.consult.dto.ConsultAskDTO;
 import com.aihealth.module.consult.entity.ConsultMessage;
 import com.aihealth.module.consult.entity.ConsultMessageAttachment;
@@ -15,8 +16,10 @@ import com.aihealth.module.consult.enums.ConsultSessionType;
 import com.aihealth.module.consult.mapper.ConsultMessageAttachmentMapper;
 import com.aihealth.module.consult.mapper.ConsultMessageMapper;
 import com.aihealth.module.consult.mapper.ConsultSessionMapper;
+import com.aihealth.module.consult.service.AudioMetaInspector;
 import com.aihealth.module.consult.service.ConsultService;
 import com.aihealth.module.consult.service.DailyHealthTipCache;
+import com.aihealth.module.consult.service.VoiceRateLimiter;
 import com.aihealth.module.consult.vo.ConsultAttachmentVO;
 import com.aihealth.module.consult.vo.ConsultHomeVO;
 import com.aihealth.module.consult.vo.ConsultMessageVO;
@@ -24,6 +27,7 @@ import com.aihealth.module.consult.vo.ConsultReplyVO;
 import com.aihealth.module.consult.vo.ConsultSessionVO;
 import com.aihealth.module.consult.vo.ConsultSummaryCardVO;
 import com.aihealth.module.consult.vo.DailyTipVO;
+import com.aihealth.module.consult.vo.VoiceTranscribeVO;
 import com.aihealth.module.health.service.HealthDataService;
 import com.aihealth.module.library.service.HealthLibraryService;
 import com.aihealth.module.library.vo.HealthDocVO;
@@ -37,6 +41,7 @@ import com.aihealth.module.profile.vo.HealthArchiveVO;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import java.io.IOException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -46,6 +51,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
@@ -89,7 +95,11 @@ public class ConsultServiceImpl implements ConsultService {
     private final AiConsultGatewayClient aiConsultGatewayClient;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
+    private final VoiceRateLimiter voiceRateLimiter;
+    private final AudioMetaInspector audioMetaInspector;
+    private final AiVoiceGatewayClient aiVoiceGatewayClient;
 
+    @Autowired
     public ConsultServiceImpl(
             ConsultSessionMapper consultSessionMapper,
             ConsultMessageMapper consultMessageMapper,
@@ -100,7 +110,10 @@ public class ConsultServiceImpl implements ConsultService {
             HealthDataService healthDataService,
             AiConsultGatewayClient aiConsultGatewayClient,
             ObjectMapper objectMapper,
-            TransactionTemplate transactionTemplate
+            TransactionTemplate transactionTemplate,
+            VoiceRateLimiter voiceRateLimiter,
+            AudioMetaInspector audioMetaInspector,
+            AiVoiceGatewayClient aiVoiceGatewayClient
     ) {
         this.consultSessionMapper = consultSessionMapper;
         this.consultMessageMapper = consultMessageMapper;
@@ -112,6 +125,9 @@ public class ConsultServiceImpl implements ConsultService {
         this.aiConsultGatewayClient = aiConsultGatewayClient;
         this.objectMapper = objectMapper;
         this.transactionTemplate = transactionTemplate;
+        this.voiceRateLimiter = voiceRateLimiter;
+        this.audioMetaInspector = audioMetaInspector;
+        this.aiVoiceGatewayClient = aiVoiceGatewayClient;
     }
 
     /**
@@ -572,5 +588,46 @@ public class ConsultServiceImpl implements ConsultService {
             return text;
         }
         return text.substring(0, maxLen) + "...";
+    }
+
+    /**
+     * AI 问诊语音整段转文字兜底实现（限流 + 内存音频头与时长校验 + 内存直传 AI 服务）
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @param file          上传音频文件
+     * @param durationSec   客户端提示时长
+     * @return 结构化转写结果
+     * @author xiaoqi
+     * @date 2026-12-07
+     */
+    @Override
+    public VoiceTranscribeVO transcribeVoice(Long currentUserId, MultipartFile file, Integer durationSec) {
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "请上传有效的语音音频文件");
+        }
+        if (file.getSize() > AudioMetaInspector.MAX_AUDIO_SIZE_BYTES) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "语音文件大小不能超过 5MB");
+        }
+        // 1、校验单用户每分钟 10 次语音转写配额
+        voiceRateLimiter.checkAndConsumeMinuteQuota(currentUserId);
+
+        // 2、读取内存字节并解析魔数与真实音频时长（禁止落盘）
+        byte[] audioBytes;
+        try {
+            audioBytes = file.getBytes();
+        } catch (IOException ex) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "读取语音文件失败，请重试");
+        }
+        AudioMetaInspector.InspectedAudio inspected = audioMetaInspector.inspect(
+                audioBytes,
+                file.getOriginalFilename(),
+                durationSec
+        );
+
+        // 3、内存直传 ai-service 获取识别文本（异常直接抛出，绝不静默伪造）
+        String safeFilename = file.getOriginalFilename() == null || file.getOriginalFilename().isBlank()
+                ? "voice." + inspected.format()
+                : file.getOriginalFilename();
+        return aiVoiceGatewayClient.transcribe(audioBytes, safeFilename, inspected.durationSec());
     }
 }

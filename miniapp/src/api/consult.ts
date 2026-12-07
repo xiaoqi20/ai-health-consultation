@@ -5,6 +5,7 @@ import type {
   ConsultMessageVO,
   ConsultReplyVO,
   ConsultSessionVO,
+  VoiceTranscribeResultVO,
 } from '@/types/consult'
 import type { HealthFileVO } from '@/types/library'
 import { request, uploadFile } from '@/utils/http'
@@ -76,5 +77,19 @@ export function deleteConsultSession(sessionId: number): Promise<void> {
     url: `/api/app/consult/sessions/${sessionId}`,
     method: 'DELETE',
     showLoading: true,
+  })
+}
+
+/** AI 问诊语音整段转写兜底接口 */
+export function transcribeConsultVoice(
+  filePath: string,
+  durationSec?: number,
+): Promise<VoiceTranscribeResultVO> {
+  return uploadFile<VoiceTranscribeResultVO>({
+    url: '/api/app/consult/voice/transcribe',
+    filePath,
+    name: 'file',
+    formData: durationSec !== undefined ? { durationSec: String(durationSec) } : undefined,
+    hideErrorToast: true,
   })
 }

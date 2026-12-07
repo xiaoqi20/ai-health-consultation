@@ -406,3 +406,13 @@ export const ICON_METRIC_BG_WHITE = toSvgDataUri(
 export const ICON_METRIC_SPO2_WHITE = toSvgDataUri(
   `<svg width="18" height="18" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="8.2" cy="11.2" r="4.2" stroke="#FFFFFF" stroke-width="1.8"/><circle cx="14.2" cy="6.2" r="2.2" fill="#FFFFFF"/></svg>`,
 )
+
+/** 密码输入框：显示明文眼睛图标 */
+export const ICON_EYE_ON = toSvgDataUri(
+  `<svg width="18" height="18" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M1.7 9C2.5 7.3 5.2 4.2 9 4.2s6.5 3.1 7.3 4.8c-.8 1.7-3.5 4.8-7.3 4.8S2.5 10.7 1.7 9Z" stroke="#86909C" stroke-width="1.4" stroke-linejoin="round"/><circle cx="9" cy="9" r="2.3" stroke="#86909C" stroke-width="1.4"/></svg>`,
+)
+
+/** 密码输入框：隐藏密文眼睛图标 */
+export const ICON_EYE_OFF = toSvgDataUri(
+  `<svg width="18" height="18" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M2.2 2.2L15.8 15.8" stroke="#86909C" stroke-width="1.4" stroke-linecap="round"/><path d="M7.5 4.4A7.6 7.6 0 0 1 9 4.2c3.8 0 6.5 3.1 7.3 4.8-.4.8-1.2 1.9-2.3 2.8M4.5 5.8C3.2 6.8 2.2 8 1.7 9c.8 1.7 3.5 4.8 7.3 4.8 1.1 0 2.1-.3 3-.7" stroke="#86909C" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.4 7.4a2.3 2.3 0 0 0 3.2 3.2" stroke="#86909C" stroke-width="1.4" stroke-linecap="round"/></svg>`,
+)

@@ -1,12 +1,24 @@
 ﻿<script setup lang="ts">
+import { onLoad } from '@dcloudio/uni-app'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { getAgreements, loginBySms, sendSmsCode } from '@/api/auth'
+import {
+  bindPhoneAndLoginByWechat,
+  getAgreements,
+  loginByPassword,
+  loginBySms,
+  loginByWechat,
+  registerByPhone,
+  sendSmsCode,
+} from '@/api/auth'
 import AppNavBar from '@/components/AppNavBar.vue'
 import { useAppStore } from '@/store/app'
 import { useUserStore } from '@/store/user'
+import type { SmsScene } from '@/types/auth'
 import {
   ICON_APPLE_WHITE,
   ICON_CHECK_WHITE,
+  ICON_EYE_OFF,
+  ICON_EYE_ON,
   ICON_LOCK,
   ICON_NAV_BACK,
   ICON_NAV_CLOSE,
@@ -14,6 +26,7 @@ import {
   ICON_WECHAT_WHITE,
 } from '@/utils/icons'
 import { getNavBarMetrics } from '@/utils/navBar'
+import { validateLoginPassword } from '@/utils/password'
 
 definePage({
   style: {
@@ -23,7 +36,7 @@ definePage({
 
 const hasCapsule = getNavBarMetrics().hasCapsule
 
-type LoginViewState = '03' | '04' | '10'
+type LoginViewState = '03' | '04' | '05' | '06' | '10' | 'wechat-bind'
 type ProtocolKey = 'cmcc' | 'user' | 'privacy' | 'children'
 
 const termsVersion = ref<string>('v1.0')
@@ -54,10 +67,18 @@ const protocolDocs = ref<Record<ProtocolKey, { title: string; content: string }>
 const userStore = useUserStore()
 const appStore = useAppStore()
 
-// 默认展示 04 手机验证码登录，支持切换至 03 一键登录与 10 更多验证方式
+// 默认展示 04 手机验证码登录，支持切换至 03 一键、05 密码登录、06 注册、wechat-bind 微信绑定、10 更多验证
 const viewState = ref<LoginViewState>('04')
+const helpBackState = ref<LoginViewState>('04')
+
 const phone = ref<string>('')
 const smsCode = ref<string>('')
+const password = ref<string>('')
+const confirmPassword = ref<string>('')
+const showPassword = ref<boolean>(false)
+const showConfirmPassword = ref<boolean>(false)
+const wxBindTicket = ref<string>('')
+
 const agreed = ref<boolean>(false)
 const countdown = ref<number>(0)
 const sendingSms = ref<boolean>(false)
@@ -71,6 +92,16 @@ let timer: ReturnType<typeof setInterval> | null = null
 
 const protocolDetail = computed(() => (activeProtocol.value ? protocolDocs.value[activeProtocol.value] : null))
 const displayHelpPhone = computed(() => (phone.value.trim() ? phone.value.trim() : '1590000000'))
+
+onLoad((query) => {
+  const targetState = typeof query?.state === 'string' ? query.state : ''
+  if (targetState === '03' || targetState === '04' || targetState === '05' || targetState === '06') {
+    viewState.value = targetState
+  }
+  if (typeof query?.phone === 'string' && /^1\d{10}$/.test(query.phone.trim())) {
+    phone.value = query.phone.trim()
+  }
+})
 
 onMounted(async () => {
   try {
@@ -120,6 +151,20 @@ function startCountdown(seconds: number): void {
   }, 1000)
 }
 
+function switchView(next: LoginViewState): void {
+  viewState.value = next
+  smsCode.value = ''
+  password.value = ''
+  confirmPassword.value = ''
+  showPassword.value = false
+  showConfirmPassword.value = false
+}
+
+function openHelp(from: LoginViewState): void {
+  helpBackState.value = from
+  viewState.value = '10'
+}
+
 function handleClose(): void {
   if (userStore.isLoggedIn) {
     uni.reLaunch({ url: '/pages/ai-chat/index' })
@@ -128,11 +173,29 @@ function handleClose(): void {
   }
 }
 
-function handleRegisterTip(): void {
-  uni.showToast({ title: '首版未注册手机号验证通过后将自动注册', icon: 'none' })
+function completeLogin(token: string, user: Parameters<typeof userStore.setAuth>[1], tip = '登录成功'): void {
+  userStore.setAuth(token, user)
+  appStore.setAgreedTermsVersion(termsVersion.value)
+  uni.showToast({ title: tip, icon: 'success' })
+  setTimeout(() => {
+    uni.reLaunch({ url: '/pages/ai-chat/index' })
+  }, 300)
 }
 
-async function handleSendSms(): Promise<void> {
+function validatePhoneAndAgreement(): string | null {
+  if (!agreed.value) {
+    uni.showToast({ title: '请先阅读并勾选同意服务条款与隐私政策', icon: 'none' })
+    return null
+  }
+  const cleanPhone = phone.value.trim()
+  if (!/^1\d{10}$/.test(cleanPhone)) {
+    uni.showToast({ title: '请输入正确的 11 位手机号', icon: 'none' })
+    return null
+  }
+  return cleanPhone
+}
+
+async function handleSendSms(scene: SmsScene): Promise<void> {
   if (countdown.value > 0 || sendingSms.value) return
   const cleanPhone = phone.value.trim()
   if (!/^1\d{10}$/.test(cleanPhone)) {
@@ -142,10 +205,9 @@ async function handleSendSms(): Promise<void> {
 
   sendingSms.value = true
   try {
-    const res = await sendSmsCode({ phone: cleanPhone })
+    const res = await sendSmsCode({ phone: cleanPhone, scene })
     startCountdown(res.cooldownSeconds || 60)
     if (res.mockCode) {
-      // 本地演示模式辅助回填并提示模拟验证码
       smsCode.value = res.mockCode
       uni.showToast({
         title: `演示验证码：${res.mockCode}（5分钟有效）`,
@@ -155,6 +217,21 @@ async function handleSendSms(): Promise<void> {
     } else {
       uni.showToast({ title: '验证码已发送，请注意查收', icon: 'none' })
     }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : ''
+    if (scene === 'REGISTER' && msg.includes('已注册')) {
+      uni.showModal({
+        title: '提示',
+        content: '该手机号已注册，是否立即前往密码登录？',
+        confirmText: '去登录',
+        confirmColor: '#165DFF',
+        success(modalRes) {
+          if (modalRes.confirm) {
+            switchView('05')
+          }
+        },
+      })
+    }
   } finally {
     sendingSms.value = false
   }
@@ -162,16 +239,9 @@ async function handleSendSms(): Promise<void> {
 
 async function handleSmsLogin(): Promise<void> {
   if (submitting.value) return
-  if (!agreed.value) {
-    uni.showToast({ title: '请先阅读并勾选同意服务条款与隐私政策', icon: 'none' })
-    return
-  }
-  const cleanPhone = phone.value.trim()
+  const cleanPhone = validatePhoneAndAgreement()
+  if (!cleanPhone) return
   const cleanCode = smsCode.value.trim()
-  if (!/^1\d{10}$/.test(cleanPhone)) {
-    uni.showToast({ title: '请输入正确的 11 位手机号', icon: 'none' })
-    return
-  }
   if (!cleanCode) {
     uni.showToast({ title: '请输入短信验证码', icon: 'none' })
     return
@@ -185,12 +255,64 @@ async function handleSmsLogin(): Promise<void> {
       agreedTerms: true,
       termsVersion: termsVersion.value,
     })
-    userStore.setAuth(res.token, res.user)
-    appStore.setAgreedTermsVersion(termsVersion.value)
-    uni.showToast({ title: '登录成功', icon: 'success' })
-    setTimeout(() => {
-      uni.reLaunch({ url: '/pages/ai-chat/index' })
-    }, 300)
+    completeLogin(res.token, res.user)
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function handlePasswordLogin(): Promise<void> {
+  if (submitting.value) return
+  const cleanPhone = validatePhoneAndAgreement()
+  if (!cleanPhone) return
+  if (!password.value) {
+    uni.showToast({ title: '请输入登录密码', icon: 'none' })
+    return
+  }
+
+  submitting.value = true
+  try {
+    const res = await loginByPassword({
+      phone: cleanPhone,
+      password: password.value,
+      agreedTerms: true,
+      termsVersion: termsVersion.value,
+    })
+    completeLogin(res.token, res.user)
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function handleRegister(): Promise<void> {
+  if (submitting.value) return
+  const cleanPhone = validatePhoneAndAgreement()
+  if (!cleanPhone) return
+  const cleanCode = smsCode.value.trim()
+  if (!/^\d{6}$/.test(cleanCode)) {
+    uni.showToast({ title: '请输入 6 位数字验证码', icon: 'none' })
+    return
+  }
+  const pwdError = validateLoginPassword(password.value)
+  if (pwdError) {
+    uni.showToast({ title: pwdError, icon: 'none' })
+    return
+  }
+  if (password.value !== confirmPassword.value) {
+    uni.showToast({ title: '两次输入的密码不一致', icon: 'none' })
+    return
+  }
+
+  submitting.value = true
+  try {
+    const res = await registerByPhone({
+      phone: cleanPhone,
+      code: cleanCode,
+      password: password.value,
+      agreedTerms: true,
+      termsVersion: termsVersion.value,
+    })
+    completeLogin(res.token, res.user, '注册并登录成功')
   } finally {
     submitting.value = false
   }
@@ -201,12 +323,11 @@ async function handleOneClickDemoLogin(): Promise<void> {
     uni.showToast({ title: '请先阅读并勾选同意服务条款与隐私政策', icon: 'none' })
     return
   }
-  // 本地演示一键登录复用验证码登录链路（仅在返回演示验证码时自动提交）
   const demoPhone = '15900009998'
-  const res = await sendSmsCode({ phone: demoPhone })
+  const res = await sendSmsCode({ phone: demoPhone, scene: 'LOGIN' })
   if (!res.mockCode) {
     uni.showToast({ title: '当前未开启模拟验证码，请使用手机号验证码登录', icon: 'none' })
-    viewState.value = '04'
+    switchView('04')
     return
   }
   phone.value = demoPhone
@@ -214,12 +335,106 @@ async function handleOneClickDemoLogin(): Promise<void> {
   await handleSmsLogin()
 }
 
-function handleQuickLogin(channel: string): void {
+async function getWechatLoginCode(): Promise<string | null> {
+  // #ifdef MP-WEIXIN
+  return await new Promise<string | null>((resolve) => {
+    uni.login({
+      provider: 'weixin',
+      success(res) {
+        if (res.code) {
+          resolve(res.code)
+        } else {
+          uni.showToast({ title: '未获取到微信授权凭证，请重试', icon: 'none' })
+          resolve(null)
+        }
+      },
+      fail() {
+        uni.showToast({ title: '微信授权登录已取消或不可用', icon: 'none' })
+        resolve(null)
+      },
+    })
+  })
+  // #endif
+
+  // #ifndef MP-WEIXIN
+  return `h5_mock_wx_${phone.value.trim() || 'demo'}`
+  // #endif
+}
+
+async function handleWechatQuickLogin(): Promise<void> {
+  if (submitting.value) return
   if (!agreed.value) {
     uni.showToast({ title: '请先阅读并勾选同意服务条款与隐私政策', icon: 'none' })
     return
   }
-  uni.showToast({ title: `${channel}快捷登录属后续扩展能力，当前请使用手机号验证码登录`, icon: 'none' })
+  const code = await getWechatLoginCode()
+  if (!code) return
+
+  submitting.value = true
+  try {
+    const res = await loginByWechat({
+      code,
+      agreedTerms: true,
+      termsVersion: termsVersion.value,
+    })
+    if (!res.needBindPhone && res.loginData) {
+      completeLogin(res.loginData.token, res.loginData.user)
+      return
+    }
+    if (res.needBindPhone && res.bindTicket) {
+      wxBindTicket.value = res.bindTicket
+      switchView('wechat-bind')
+      return
+    }
+    uni.showToast({ title: '微信登录状态异常，请重试', icon: 'none' })
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function handleWechatBindSubmit(): Promise<void> {
+  if (submitting.value) return
+  if (!wxBindTicket.value) {
+    uni.showToast({ title: '绑定会话已过期，请重新点击微信快捷登录', icon: 'none' })
+    switchView('04')
+    return
+  }
+  const cleanPhone = validatePhoneAndAgreement()
+  if (!cleanPhone) return
+  const cleanCode = smsCode.value.trim()
+  if (!/^\d{6}$/.test(cleanCode)) {
+    uni.showToast({ title: '请输入 6 位数字验证码', icon: 'none' })
+    return
+  }
+
+  submitting.value = true
+  try {
+    const res = await bindPhoneAndLoginByWechat({
+      bindTicket: wxBindTicket.value,
+      phone: cleanPhone,
+      code: cleanCode,
+      agreedTerms: true,
+      termsVersion: termsVersion.value,
+    })
+    wxBindTicket.value = ''
+    completeLogin(res.token, res.user, '绑定并登录成功')
+  } finally {
+    submitting.value = false
+  }
+}
+
+function handleAppleLoginTip(): void {
+  if (!agreed.value) {
+    uni.showToast({ title: '请先阅读并勾选同意服务条款与隐私政策', icon: 'none' })
+    return
+  }
+  uni.showToast({ title: 'Apple 登录仅支持 iOS 客户端，当前请使用微信或手机号登录', icon: 'none' })
+}
+
+function goResetPassword(): void {
+  const cleanPhone = phone.value.trim()
+  const query = /^1\d{10}$/.test(cleanPhone) ? `?phone=${cleanPhone}` : ''
+  uni.navigateTo({ url: `/pages-sub/settings/reset-password${query}` })
 }
 
 function confirmProtocolAgree(): void {
@@ -230,7 +445,7 @@ function confirmProtocolAgree(): void {
 function confirmHelpSms(): void {
   showSmsHelpConfirm.value = false
   uni.showToast({ title: '已触发上行短信核验提示，请返回获取验证码', icon: 'none' })
-  viewState.value = '04'
+  viewState.value = helpBackState.value
 }
 </script>
 
@@ -245,12 +460,12 @@ function confirmHelpSms(): void {
           </button>
         </template>
         <template #left-extra>
-          <button v-if="hasCapsule" class="btn-reset auth-nav-register" @click="handleRegisterTip">
+          <button v-if="hasCapsule" class="btn-reset auth-nav-register" @click="switchView('06')">
             注册
           </button>
         </template>
         <template #right>
-          <button v-if="!hasCapsule" class="btn-reset auth-nav-register" @click="handleRegisterTip">
+          <button v-if="!hasCapsule" class="btn-reset auth-nav-register" @click="switchView('06')">
             注册
           </button>
         </template>
@@ -266,7 +481,7 @@ function confirmHelpSms(): void {
           <button class="btn btn-primary auth-btn" @click="handleOneClickDemoLogin">
             本机手机号一键登录
           </button>
-          <button class="btn btn-soft auth-btn" @click="viewState = '04'">
+          <button class="btn btn-soft auth-btn" @click="switchView('04')">
             其他手机号/账号登录
           </button>
         </view>
@@ -284,17 +499,19 @@ function confirmHelpSms(): void {
             <button
               class="btn-reset quick-icon-btn wechat"
               aria-label="微信快速登录"
-              @click="handleQuickLogin('微信')"
+              @click="handleWechatQuickLogin"
             >
               <image class="quick-wechat-img" :src="ICON_WECHAT_WHITE" mode="aspectFit" />
             </button>
+            <!-- #ifndef MP-WEIXIN -->
             <button
               class="btn-reset quick-icon-btn apple"
               aria-label="Apple快速登录"
-              @click="handleQuickLogin('Apple')"
+              @click="handleAppleLoginTip"
             >
               <image class="quick-apple-img" :src="ICON_APPLE_WHITE" mode="aspectFit" />
             </button>
+            <!-- #endif -->
           </view>
 
           <view class="agreement-row">
@@ -320,7 +537,7 @@ function confirmHelpSms(): void {
       </view>
     </template>
 
-    <!-- 状态 04：手机验证码登录（首版默认主入口） -->
+    <!-- 状态 04：手机验证码登录（默认主入口） -->
     <template v-else-if="viewState === '04'">
       <AppNavBar>
         <template #left>
@@ -329,12 +546,12 @@ function confirmHelpSms(): void {
           </button>
         </template>
         <template #left-extra>
-          <button v-if="hasCapsule" class="btn-reset auth-nav-register" @click="handleRegisterTip">
+          <button v-if="hasCapsule" class="btn-reset auth-nav-register" @click="switchView('06')">
             注册
           </button>
         </template>
         <template #right>
-          <button v-if="!hasCapsule" class="btn-reset auth-nav-register" @click="handleRegisterTip">
+          <button v-if="!hasCapsule" class="btn-reset auth-nav-register" @click="switchView('06')">
             注册
           </button>
         </template>
@@ -374,14 +591,14 @@ function confirmHelpSms(): void {
               class="btn-reset code-send-btn"
               :class="{ counting: countdown > 0 || sendingSms }"
               :disabled="countdown > 0 || sendingSms"
-              @click="handleSendSms"
+              @click="handleSendSms('LOGIN')"
             >
               {{ countdown > 0 ? `${countdown}s` : sendingSms ? '发送中' : '获取' }}
             </button>
           </view>
 
           <view class="auth-aux-row">
-            <button class="btn-reset auth-link-btn" @click="viewState = '10'">
+            <button class="btn-reset auth-link-btn" @click="openHelp('04')">
               收不到验证码
             </button>
           </view>
@@ -397,9 +614,12 @@ function confirmHelpSms(): void {
             </button>
           </view>
 
-          <view class="auth-switch-wrap">
-            <button class="btn-reset auth-link-btn switch-link" @click="viewState = '03'">
-              用本机号一键演示登录
+          <view class="auth-switch-links">
+            <button class="btn-reset auth-link-btn switch-link" @click="switchView('05')">
+              用账号密码登录
+            </button>
+            <button class="btn-reset auth-link-btn switch-link muted-switch" @click="switchView('03')">
+              本机号一键演示
             </button>
           </view>
         </view>
@@ -415,17 +635,19 @@ function confirmHelpSms(): void {
             <button
               class="btn-reset quick-icon-btn wechat"
               aria-label="微信快速登录"
-              @click="handleQuickLogin('微信')"
+              @click="handleWechatQuickLogin"
             >
               <image class="quick-wechat-img" :src="ICON_WECHAT_WHITE" mode="aspectFit" />
             </button>
+            <!-- #ifndef MP-WEIXIN -->
             <button
               class="btn-reset quick-icon-btn apple"
               aria-label="Apple快速登录"
-              @click="handleQuickLogin('Apple')"
+              @click="handleAppleLoginTip"
             >
               <image class="quick-apple-img" :src="ICON_APPLE_WHITE" mode="aspectFit" />
             </button>
+            <!-- #endif -->
           </view>
 
           <view class="agreement-row">
@@ -451,11 +673,364 @@ function confirmHelpSms(): void {
       </view>
     </template>
 
+    <!-- 状态 05：账号密码登录 -->
+    <template v-else-if="viewState === '05'">
+      <AppNavBar>
+        <template #left>
+          <button class="btn-reset auth-nav-icon" aria-label="关闭" @click="handleClose">
+            <image class="nav-close-img" :src="ICON_NAV_CLOSE" mode="aspectFit" />
+          </button>
+        </template>
+        <template #left-extra>
+          <button v-if="hasCapsule" class="btn-reset auth-nav-register" @click="switchView('06')">
+            注册
+          </button>
+        </template>
+        <template #right>
+          <button v-if="!hasCapsule" class="btn-reset auth-nav-register" @click="switchView('06')">
+            注册
+          </button>
+        </template>
+      </AppNavBar>
+
+      <view class="auth-body">
+        <view class="auth-header">
+          <view class="auth-title">账号密码登录</view>
+          <view class="auth-subtitle">使用已注册手机号与密码登录</view>
+        </view>
+
+        <view class="auth-form">
+          <view class="auth-input-pill">
+            <image class="auth-input-icon" :src="ICON_PHONE" mode="aspectFit" />
+            <text class="auth-area-code">+86</text>
+            <input
+              v-model="phone"
+              class="auth-input"
+              type="number"
+              :maxlength="11"
+              placeholder="请输入11位手机号"
+              placeholder-style="color: #B9BEC7;"
+            />
+          </view>
+
+          <view class="auth-input-pill">
+            <image class="auth-input-icon" :src="ICON_LOCK" mode="aspectFit" />
+            <input
+              v-model="password"
+              class="auth-input"
+              type="text"
+              :password="!showPassword"
+              :maxlength="20"
+              placeholder="请输入登录密码"
+              placeholder-style="color: #B9BEC7;"
+            />
+            <button
+              class="btn-reset pwd-toggle-btn"
+              aria-label="显示或隐藏密码"
+              @click="showPassword = !showPassword"
+            >
+              <image class="pwd-eye-img" :src="showPassword ? ICON_EYE_ON : ICON_EYE_OFF" mode="aspectFit" />
+            </button>
+          </view>
+
+          <view class="auth-aux-row">
+            <button class="btn-reset auth-link-btn" @click="goResetPassword">
+              忘记密码
+            </button>
+          </view>
+
+          <view class="auth-submit-wrap">
+            <button
+              class="btn btn-primary auth-btn"
+              :class="{ disabled: submitting }"
+              :disabled="submitting"
+              @click="handlePasswordLogin"
+            >
+              {{ submitting ? '登录中...' : '登录' }}
+            </button>
+          </view>
+
+          <view class="auth-switch-wrap">
+            <button class="btn-reset auth-link-btn switch-link" @click="switchView('04')">
+              用手机验证码登录
+            </button>
+          </view>
+        </view>
+
+        <view class="auth-footer">
+          <view class="quick-login-divider">
+            <view class="divider-line" />
+            <text class="divider-text">快速登录</text>
+            <view class="divider-line" />
+          </view>
+
+          <view class="quick-login-icons">
+            <button
+              class="btn-reset quick-icon-btn wechat"
+              aria-label="微信快速登录"
+              @click="handleWechatQuickLogin"
+            >
+              <image class="quick-wechat-img" :src="ICON_WECHAT_WHITE" mode="aspectFit" />
+            </button>
+            <!-- #ifndef MP-WEIXIN -->
+            <button
+              class="btn-reset quick-icon-btn apple"
+              aria-label="Apple快速登录"
+              @click="handleAppleLoginTip"
+            >
+              <image class="quick-apple-img" :src="ICON_APPLE_WHITE" mode="aspectFit" />
+            </button>
+            <!-- #endif -->
+          </view>
+
+          <view class="agreement-row">
+            <button
+              class="btn-reset agree-checkbox"
+              :class="{ checked: agreed }"
+              aria-label="同意用户协议"
+              @click="agreed = !agreed"
+            >
+              <image v-if="agreed" class="agree-check-img" :src="ICON_CHECK_WHITE" mode="aspectFit" />
+            </button>
+            <view class="agree-text">
+              我已阅读并同意
+              <text class="agree-link" @click="activeProtocol = 'cmcc'">《中国移动认证服务条款》</text>
+              和AI智能医疗辅助系统
+              <text class="agree-link" @click="activeProtocol = 'user'">用户协议</text>、
+              <text class="agree-link" @click="activeProtocol = 'privacy'">隐私政策</text>
+              以及
+              <text class="agree-link" @click="activeProtocol = 'children'">儿童个人信息保护政策</text>
+            </view>
+          </view>
+        </view>
+      </view>
+    </template>
+
+    <!-- 状态 06：手机号快速注册（含设置密码） -->
+    <template v-else-if="viewState === '06'">
+      <AppNavBar>
+        <template #left>
+          <button class="btn-reset auth-nav-icon" aria-label="返回" @click="switchView('04')">
+            <image class="nav-back-img" :src="ICON_NAV_BACK" mode="aspectFit" />
+          </button>
+        </template>
+      </AppNavBar>
+
+      <view class="auth-body">
+        <view class="auth-header">
+          <view class="auth-title">快速注册</view>
+          <view class="auth-subtitle">使用手机号验证并设置登录密码</view>
+        </view>
+
+        <view class="auth-form">
+          <view class="auth-input-pill">
+            <image class="auth-input-icon" :src="ICON_PHONE" mode="aspectFit" />
+            <text class="auth-area-code">+86</text>
+            <input
+              v-model="phone"
+              class="auth-input"
+              type="number"
+              :maxlength="11"
+              placeholder="请输入11位手机号"
+              placeholder-style="color: #B9BEC7;"
+            />
+          </view>
+
+          <view class="auth-input-pill has-code-btn">
+            <image class="auth-input-icon" :src="ICON_LOCK" mode="aspectFit" />
+            <input
+              v-model="smsCode"
+              class="auth-input"
+              type="number"
+              :maxlength="6"
+              placeholder="请输入验证码"
+              placeholder-style="color: #B9BEC7;"
+            />
+            <button
+              class="btn-reset code-send-btn"
+              :class="{ counting: countdown > 0 || sendingSms }"
+              :disabled="countdown > 0 || sendingSms"
+              @click="handleSendSms('REGISTER')"
+            >
+              {{ countdown > 0 ? `${countdown}s` : sendingSms ? '发送中' : '获取' }}
+            </button>
+          </view>
+
+          <view class="auth-input-pill">
+            <image class="auth-input-icon" :src="ICON_LOCK" mode="aspectFit" />
+            <input
+              v-model="password"
+              class="auth-input"
+              type="text"
+              :password="!showPassword"
+              :maxlength="20"
+              placeholder="请设置8~20位字母数字密码"
+              placeholder-style="color: #B9BEC7;"
+            />
+            <button
+              class="btn-reset pwd-toggle-btn"
+              aria-label="显示或隐藏密码"
+              @click="showPassword = !showPassword"
+            >
+              <image class="pwd-eye-img" :src="showPassword ? ICON_EYE_ON : ICON_EYE_OFF" mode="aspectFit" />
+            </button>
+          </view>
+
+          <view class="auth-input-pill">
+            <image class="auth-input-icon" :src="ICON_LOCK" mode="aspectFit" />
+            <input
+              v-model="confirmPassword"
+              class="auth-input"
+              type="text"
+              :password="!showConfirmPassword"
+              :maxlength="20"
+              placeholder="请再次确认密码"
+              placeholder-style="color: #B9BEC7;"
+            />
+            <button
+              class="btn-reset pwd-toggle-btn"
+              aria-label="显示或隐藏确认密码"
+              @click="showConfirmPassword = !showConfirmPassword"
+            >
+              <image class="pwd-eye-img" :src="showConfirmPassword ? ICON_EYE_ON : ICON_EYE_OFF" mode="aspectFit" />
+            </button>
+          </view>
+
+          <view class="auth-aux-row">
+            <button class="btn-reset auth-link-btn" @click="openHelp('06')">
+              收不到验证码
+            </button>
+          </view>
+
+          <view class="auth-submit-wrap">
+            <button
+              class="btn btn-primary auth-btn"
+              :class="{ disabled: submitting }"
+              :disabled="submitting"
+              @click="handleRegister"
+            >
+              {{ submitting ? '注册中...' : '注册并登录' }}
+            </button>
+          </view>
+
+          <view class="auth-switch-wrap">
+            <button class="btn-reset auth-link-btn switch-link" @click="switchView('05')">
+              已有账号，直接密码登录
+            </button>
+          </view>
+        </view>
+
+        <view class="auth-footer agreement-only">
+          <view class="agreement-row">
+            <button
+              class="btn-reset agree-checkbox"
+              :class="{ checked: agreed }"
+              aria-label="同意用户协议"
+              @click="agreed = !agreed"
+            >
+              <image v-if="agreed" class="agree-check-img" :src="ICON_CHECK_WHITE" mode="aspectFit" />
+            </button>
+            <view class="agree-text">
+              我已阅读并同意AI智能医疗辅助系统
+              <text class="agree-link" @click="activeProtocol = 'user'">用户协议</text>、
+              <text class="agree-link" @click="activeProtocol = 'privacy'">隐私政策</text>
+              以及
+              <text class="agree-link" @click="activeProtocol = 'children'">儿童个人信息保护政策</text>
+            </view>
+          </view>
+        </view>
+      </view>
+    </template>
+
+    <!-- 微信首次登录绑定手机号引导态 -->
+    <template v-else-if="viewState === 'wechat-bind'">
+      <AppNavBar>
+        <template #left>
+          <button class="btn-reset auth-nav-icon" aria-label="返回" @click="switchView('04')">
+            <image class="nav-back-img" :src="ICON_NAV_BACK" mode="aspectFit" />
+          </button>
+        </template>
+      </AppNavBar>
+
+      <view class="auth-body">
+        <view class="auth-header">
+          <view class="auth-title">绑定手机号</view>
+          <view class="auth-subtitle">首次微信快捷登录需绑定手机号以保障健康档案隔离与找回</view>
+        </view>
+
+        <view class="auth-form">
+          <view class="auth-input-pill">
+            <image class="auth-input-icon" :src="ICON_PHONE" mode="aspectFit" />
+            <text class="auth-area-code">+86</text>
+            <input
+              v-model="phone"
+              class="auth-input"
+              type="number"
+              :maxlength="11"
+              placeholder="请输入11位手机号"
+              placeholder-style="color: #B9BEC7;"
+            />
+          </view>
+
+          <view class="auth-input-pill has-code-btn">
+            <image class="auth-input-icon" :src="ICON_LOCK" mode="aspectFit" />
+            <input
+              v-model="smsCode"
+              class="auth-input"
+              type="number"
+              :maxlength="6"
+              placeholder="请输入验证码"
+              placeholder-style="color: #B9BEC7;"
+            />
+            <button
+              class="btn-reset code-send-btn"
+              :class="{ counting: countdown > 0 || sendingSms }"
+              :disabled="countdown > 0 || sendingSms"
+              @click="handleSendSms('WECHAT_BIND')"
+            >
+              {{ countdown > 0 ? `${countdown}s` : sendingSms ? '发送中' : '获取' }}
+            </button>
+          </view>
+
+          <view class="auth-submit-wrap lg-gap">
+            <button
+              class="btn btn-primary auth-btn"
+              :class="{ disabled: submitting }"
+              :disabled="submitting"
+              @click="handleWechatBindSubmit"
+            >
+              {{ submitting ? '绑定中...' : '完成绑定并登录' }}
+            </button>
+          </view>
+        </view>
+
+        <view class="auth-footer agreement-only">
+          <view class="agreement-row">
+            <button
+              class="btn-reset agree-checkbox"
+              :class="{ checked: agreed }"
+              aria-label="同意用户协议"
+              @click="agreed = !agreed"
+            >
+              <image v-if="agreed" class="agree-check-img" :src="ICON_CHECK_WHITE" mode="aspectFit" />
+            </button>
+            <view class="agree-text">
+              我已阅读并同意AI智能医疗辅助系统
+              <text class="agree-link" @click="activeProtocol = 'user'">用户协议</text>、
+              <text class="agree-link" @click="activeProtocol = 'privacy'">隐私政策</text>
+              以及
+              <text class="agree-link" @click="activeProtocol = 'children'">儿童个人信息保护政策</text>
+            </view>
+          </view>
+        </view>
+      </view>
+    </template>
+
     <!-- 状态 10：收不到验证码 / 更多验证方式 -->
     <template v-else>
       <AppNavBar>
         <template #left>
-          <button class="btn-reset auth-nav-icon" aria-label="返回" @click="viewState = '04'">
+          <button class="btn-reset auth-nav-icon" aria-label="返回" @click="viewState = helpBackState">
             <image class="nav-back-img" :src="ICON_NAV_BACK" mode="aspectFit" />
           </button>
         </template>
@@ -531,11 +1106,7 @@ function confirmHelpSms(): void {
   justify-content: center;
 }
 
-.nav-close-img {
-  width: 20px;
-  height: 20px;
-}
-
+.nav-close-img,
 .nav-back-img {
   width: 20px;
   height: 20px;
@@ -600,7 +1171,7 @@ function confirmHelpSms(): void {
   line-height: 18px;
 }
 
-/* ==================== 通用标题区（state=04/10） ==================== */
+/* ==================== 通用标题区 ==================== */
 .auth-header {
   margin-top: 42px;
   text-align: center;
@@ -688,6 +1259,21 @@ function confirmHelpSms(): void {
   line-height: 22px;
 }
 
+.pwd-toggle-btn {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 6px;
+}
+
+.pwd-eye-img {
+  width: 18px;
+  height: 18px;
+}
+
 .code-send-btn {
   flex: none;
   min-width: 72px;
@@ -735,9 +1321,21 @@ function confirmHelpSms(): void {
   text-align: center;
 }
 
+.auth-switch-links {
+  margin-top: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+}
+
 .switch-link {
   font-size: 14px;
   line-height: 20px;
+}
+
+.muted-switch {
+  color: var(--text-3);
 }
 
 /* ==================== 底部快速登录与用户协议 ==================== */
@@ -745,6 +1343,10 @@ function confirmHelpSms(): void {
   margin-top: auto;
   padding-top: 20px;
   padding-bottom: 28px;
+}
+
+.auth-footer.agreement-only {
+  margin-top: auto;
 }
 
 .quick-login-divider {
@@ -801,7 +1403,7 @@ function confirmHelpSms(): void {
 }
 
 .agreement-row {
-  margin-top: 40px;
+  margin-top: 32px;
   display: flex;
   align-items: flex-start;
   gap: 8px;

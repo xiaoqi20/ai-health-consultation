@@ -36,6 +36,9 @@ public class AppProperties {
     /** 热点配置两级缓存与 Redis 广播配置 */
     private Cache cache = new Cache();
 
+    /** 微信小程序快捷登录与绑定配置 */
+    private Wechat wechat = new Wechat();
+
     /**
      * JWT 签名密钥和过期时间配置
      *
@@ -143,6 +146,27 @@ public class AppProperties {
         private int readTimeoutMs = 30000;
         /** 远程 AI 服务不可达时是否允许降级返回安全参考内容 */
         private boolean fallbackEnabled = true;
+        /** 是否启用 AI 问诊流式语音链路（关闭时走整段转写兜底） */
+        private boolean voiceStreamEnabled = true;
+    }
+
+    /**
+     * 微信小程序快捷登录与账号绑定配置
+     *
+     * @author xiaoqi
+     * @date 2026-12-07
+     */
+    @Getter
+    @Setter
+    public static class Wechat {
+        /** 是否开启微信登录本地模拟模式（默认 true，便于离线开发与自动化测试） */
+        private boolean mockEnabled = true;
+        /** 微信小程序 AppID（关闭模拟模式时必填） */
+        private String appId = "";
+        /** 微信小程序 AppSecret（关闭模拟模式时必填） */
+        private String appSecret = "";
+        /** 微信登录凭证校验接口地址 */
+        private String code2sessionUrl = "https://api.weixin.qq.com/sns/jscode2session";
     }
 
     /**

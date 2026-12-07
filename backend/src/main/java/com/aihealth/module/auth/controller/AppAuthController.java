@@ -1,12 +1,20 @@
 package com.aihealth.module.auth.controller;
 
 import com.aihealth.common.result.Result;
+import com.aihealth.module.auth.dto.PasswordLoginDTO;
+import com.aihealth.module.auth.dto.RegisterDTO;
+import com.aihealth.module.auth.dto.ResetPasswordDTO;
 import com.aihealth.module.auth.dto.SendSmsDTO;
 import com.aihealth.module.auth.dto.SmsLoginDTO;
+import com.aihealth.module.auth.dto.VerifyResetPasswordDTO;
+import com.aihealth.module.auth.dto.WechatBindLoginDTO;
+import com.aihealth.module.auth.dto.WechatLoginDTO;
 import com.aihealth.module.auth.service.AuthService;
 import com.aihealth.module.auth.vo.AgreementInfoVO;
 import com.aihealth.module.auth.vo.LoginVO;
 import com.aihealth.module.auth.vo.SendSmsVO;
+import com.aihealth.module.auth.vo.VerifyResetPasswordVO;
+import com.aihealth.module.auth.vo.WechatLoginVO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -64,6 +72,98 @@ public class AppAuthController {
     @PostMapping("/login/sms")
     public Result<LoginVO> loginBySms(@Valid @RequestBody SmsLoginDTO dto, HttpServletRequest request) {
         return Result.ok(authService.loginBySms(dto, resolveClientIp(request)));
+    }
+
+    /**
+     * 手机号注册并设置登录密码
+     *
+     * @param dto     注册请求体
+     * @param request HTTP 请求对象
+     * @return JWT 令牌与用户信息
+     * @author xiaoqi
+     * @date 2026-12-07
+     */
+    @Operation(summary = "手机号注册（带密码）", description = "白名单接口；校验 REGISTER 场景验证码与 8~20 位字母数字密码，已注册手机号拦截")
+    @PostMapping("/register")
+    public Result<LoginVO> register(@Valid @RequestBody RegisterDTO dto, HttpServletRequest request) {
+        return Result.ok(authService.registerByPhone(dto, resolveClientIp(request)));
+    }
+
+    /**
+     * 手机号与密码登录
+     *
+     * @param dto     密码登录请求体
+     * @param request HTTP 请求对象
+     * @return JWT 令牌与用户信息
+     * @author xiaoqi
+     * @date 2026-12-07
+     */
+    @Operation(summary = "手机号密码登录", description = "白名单接口；校验协议同意与登录密码，连续输错 5 次锁定 15 分钟")
+    @PostMapping("/login/password")
+    public Result<LoginVO> loginByPassword(@Valid @RequestBody PasswordLoginDTO dto, HttpServletRequest request) {
+        return Result.ok(authService.loginByPassword(dto, resolveClientIp(request)));
+    }
+
+    /**
+     * 忘记密码第一步：校验短信验证码并签发一次性重置凭证
+     *
+     * @param dto 手机号与验证码入参
+     * @return 一次性 resetTicket 及有效期
+     * @author xiaoqi
+     * @date 2026-12-07
+     */
+    @Operation(summary = "忘记密码-校验验证码", description = "白名单接口；核销 RESET_PASSWORD 场景验证码并签发 5 分钟一次性重置凭证")
+    @PostMapping("/password/reset/verify")
+    public Result<VerifyResetPasswordVO> verifyResetPassword(@Valid @RequestBody VerifyResetPasswordDTO dto) {
+        return Result.ok(authService.verifyResetPasswordCode(dto));
+    }
+
+    /**
+     * 忘记密码第二步：提交新密码完成重置
+     *
+     * @param dto 手机号、重置凭证与新密码入参
+     * @return 空成功响应
+     * @author xiaoqi
+     * @date 2026-12-07
+     */
+    @Operation(summary = "忘记密码-重置密码", description = "白名单接口；核销一次性重置凭证并更新 BCrypt 密码，同时解除登录锁定")
+    @PostMapping("/password/reset")
+    public Result<Void> resetPassword(@Valid @RequestBody ResetPasswordDTO dto) {
+        authService.resetPassword(dto);
+        return Result.ok();
+    }
+
+    /**
+     * 微信小程序快捷登录
+     *
+     * @param dto     微信登录入参
+     * @param request HTTP 请求对象
+     * @return 直接登录结果或首次登录绑定引导凭证
+     * @author xiaoqi
+     * @date 2026-12-07
+     */
+    @Operation(summary = "微信小程序快捷登录", description = "白名单接口；已绑定直接签发 JWT，首次登录返回 5 分钟一次性 bindTicket 引导绑定手机号")
+    @PostMapping("/login/wechat")
+    public Result<WechatLoginVO> loginByWechat(@Valid @RequestBody WechatLoginDTO dto, HttpServletRequest request) {
+        return Result.ok(authService.loginByWechat(dto, resolveClientIp(request)));
+    }
+
+    /**
+     * 微信首次登录绑定手机号并完成登录
+     *
+     * @param dto     绑定手机号入参
+     * @param request HTTP 请求对象
+     * @return JWT 令牌与用户信息
+     * @author xiaoqi
+     * @date 2026-12-07
+     */
+    @Operation(summary = "微信首次登录绑定手机号", description = "白名单接口；核销 bindTicket 与 WECHAT_BIND 验证码，未注册建号、未绑合并、已绑他号拒绝覆盖")
+    @PostMapping("/login/wechat/bind")
+    public Result<LoginVO> bindPhoneAndLoginByWechat(
+            @Valid @RequestBody WechatBindLoginDTO dto,
+            HttpServletRequest request
+    ) {
+        return Result.ok(authService.bindPhoneAndLoginByWechat(dto, resolveClientIp(request)));
     }
 
     /**
