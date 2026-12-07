@@ -6,6 +6,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import com.aihealth.common.exception.BusinessException;
@@ -19,12 +20,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
 /**
- * AI 问诊内部网关客户端单元测试（校验路由分流、内部令牌透传、知识库引用反序列化及降级策略）
+ * AI 问诊内部网关客户端单元测试（校验路由分流、内部令牌透传、知识库引用反序列化、瞬时故障重试及降级策略）
  *
  * @author xiaoqi
  * @date 2026-12-04
@@ -130,8 +132,11 @@ class AiConsultGatewayClientTest {
     }
 
     @Test
-    @DisplayName("远端服务返回 500 时：开启降级返回安全模板，关闭降级抛出业务异常")
+    @DisplayName("远端服务返回 500 时：共尝试两次，开启降级返回安全模板，关闭降级抛出业务异常")
     void shouldFallbackOrThrowWhenRemoteErrors() {
+        server.expect(requestTo(BASE_URL + "/internal/ai/consult"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withServerError());
         server.expect(requestTo(BASE_URL + "/internal/ai/consult"))
                 .andExpect(method(HttpMethod.POST))
                 .andRespond(withServerError());
@@ -147,10 +152,58 @@ class AiConsultGatewayClientTest {
         server.expect(requestTo(BASE_URL + "/internal/ai/consult"))
                 .andExpect(method(HttpMethod.POST))
                 .andRespond(withServerError());
+        server.expect(requestTo(BASE_URL + "/internal/ai/consult"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withServerError());
 
         assertThatThrownBy(() -> gatewayClient.consult(buildSampleRequest("GENERAL_QA")))
                 .isInstanceOf(BusinessException.class);
         server.verify();
+    }
+
+    @Test
+    @DisplayName("首次响应为异常内容类型时应自动重试一次并返回远端结果")
+    void shouldRetryOnceWhenFirstResponseIsNotJson() {
+        String responseJson = """
+                {
+                  "answerText": "健康参考答复",
+                  "summaryCard": {
+                    "title": "健康参考分析",
+                    "focusPoints": [],
+                    "references": [],
+                    "nextStepActions": [],
+                    "urgentNotice": ""
+                  },
+                  "disclaimer": "以上内容仅供健康参考。",
+                  "provider": "rag",
+                  "degraded": false
+                }
+                """;
+
+        server.expect(requestTo(BASE_URL + "/internal/ai/consult"))
+                .andRespond(withSuccess("not-a-json", MediaType.APPLICATION_OCTET_STREAM));
+        server.expect(requestTo(BASE_URL + "/internal/ai/consult"))
+                .andRespond(withSuccess(responseJson, MediaType.APPLICATION_JSON));
+
+        AiConsultGatewayResponse response = gatewayClient.consult(buildSampleRequest("GENERAL_QA"));
+
+        assertThat(response.answerText()).isEqualTo("健康参考答复");
+        assertThat(response.degraded()).isFalse();
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("4xx 配置类错误不应重试，直接按配置降级")
+    void shouldNotRetryOnClientError() {
+        server.expect(requestTo(BASE_URL + "/internal/ai/consult"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withStatus(HttpStatus.UNAUTHORIZED));
+
+        AiConsultGatewayResponse response = gatewayClient.consult(buildSampleRequest("GENERAL_QA"));
+
+        server.verify();
+        assertThat(response.degraded()).isTrue();
+        assertThat(response.provider()).isEqualTo("fallback");
     }
 
     @Test

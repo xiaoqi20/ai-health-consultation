@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -111,8 +112,36 @@ class TokenBlacklistStoreTest {
         when(stringRedisTemplate.hasKey(expectedKey)).thenReturn(true);
         assertThat(tokenBlacklistStore.isRevoked(rawToken)).isTrue();
 
+        // 近缓存有效期为 5 秒，推进时间后重新查询 Redis 才能观察到状态切换
+        currentTime.set(currentTime.get().plusSeconds(TokenBlacklistStore.LOCAL_CACHE_TTL_SECONDS + 1));
         when(stringRedisTemplate.hasKey(expectedKey)).thenReturn(false);
         assertThat(tokenBlacklistStore.isRevoked(rawToken)).isFalse();
+    }
+
+    @Test
+    @DisplayName("撤销状态近缓存应避免 5 秒内重复查询 Redis")
+    void shouldCacheRevocationStatusForShortWindow() {
+        String rawToken = "hot.jwt.token";
+        when(stringRedisTemplate.hasKey(anyString())).thenReturn(false);
+
+        assertThat(tokenBlacklistStore.isRevoked(rawToken)).isFalse();
+        assertThat(tokenBlacklistStore.isRevoked(rawToken)).isFalse();
+        verify(stringRedisTemplate, times(1)).hasKey(anyString());
+
+        currentTime.set(currentTime.get().plusSeconds(TokenBlacklistStore.LOCAL_CACHE_TTL_SECONDS + 1));
+        assertThat(tokenBlacklistStore.isRevoked(rawToken)).isFalse();
+        verify(stringRedisTemplate, times(2)).hasKey(anyString());
+    }
+
+    @Test
+    @DisplayName("登出后同实例校验应立即命中近缓存而不查询 Redis")
+    void shouldHitLocalCacheImmediatelyAfterRevoke() {
+        String rawToken = "local.cache.jwt.token";
+
+        tokenBlacklistStore.revoke(rawToken, currentTime.get().plusSeconds(600));
+
+        assertThat(tokenBlacklistStore.isRevoked(rawToken)).isTrue();
+        verify(stringRedisTemplate, never()).hasKey(anyString());
     }
 
     @Test

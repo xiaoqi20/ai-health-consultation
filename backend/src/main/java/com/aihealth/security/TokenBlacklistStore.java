@@ -16,7 +16,8 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * 退出登录后的 Token 黑名单仓库（优先写入 Redis 并保留精确剩余过期时间，异常时自动降级本机内存）
+ * 退出登录后的 Token 黑名单仓库（优先写入 Redis 并保留精确剩余过期时间，异常时自动降级本机内存；
+ * 查询侧带短时近缓存，避免每个请求都访问一次 Redis）
  *
  * @author xiaoqi
  * @date 2026-12-06
@@ -27,6 +28,9 @@ public class TokenBlacklistStore {
 
     /** Redis 黑名单键前缀（键名拼接 Token 摘要，避免保存明文凭证） */
     static final String KEY_PREFIX = "aihealth:auth:token:blacklist:";
+
+    /** 撤销状态近缓存有效秒数（多实例间登出最多延迟该时长生效，本实例登出立即生效） */
+    static final long LOCAL_CACHE_TTL_SECONDS = 5L;
 
     /** Redis 黑名单占位值 */
     private static final String REVOKED_VALUE = "1";
@@ -39,6 +43,9 @@ public class TokenBlacklistStore {
 
     /** 本机内存降级黑名单：键为 Token 的 SHA-256 摘要，值为令牌自然过期时间 */
     private final ConcurrentHashMap<String, Instant> fallbackRevokedTokens = new ConcurrentHashMap<>();
+
+    /** 撤销状态近缓存：键为 Token 的 SHA-256 摘要，值包含是否已撤销与本次检查时间 */
+    private final ConcurrentHashMap<String, CachedRevocation> localRevocationCache = new ConcurrentHashMap<>();
 
     /**
      * Spring 注入构造方法，使用系统默认时钟并在无 Redis 环境下平滑降级
@@ -108,7 +115,10 @@ public class TokenBlacklistStore {
         }
         String tokenHash = sha256Hex(token);
 
-        // 3、优先写入 Redis 并设置精确剩余过期时间；失败时降级写入本机内存
+        // 3、先写入本机近缓存，保证当前实例登出立即生效
+        localRevocationCache.put(tokenHash, new CachedRevocation(true, now));
+
+        // 4、优先写入 Redis 并设置精确剩余过期时间；失败时降级写入本机内存
         StringRedisTemplate redisTemplate = availableTemplate();
         if (redisTemplate != null) {
             try {
@@ -124,7 +134,7 @@ public class TokenBlacklistStore {
             }
         }
 
-        // 4、未启用 Redis 或写入异常时写入本机内存黑名单，并顺手清理已过期条目
+        // 5、未启用 Redis 或写入异常时写入本机内存黑名单，并顺手清理已过期条目
         purgeExpiredFallback(now);
         fallbackRevokedTokens.put(tokenHash, expireAt);
     }
@@ -154,18 +164,33 @@ public class TokenBlacklistStore {
             fallbackRevokedTokens.remove(tokenHash);
         }
 
-        // 3、再查询 Redis 分布式黑名单；若查询异常则仅记录摘要日志并返回 false，避免阻断正常请求
-        StringRedisTemplate redisTemplate = availableTemplate();
-        if (redisTemplate != null) {
-            try {
-                return Boolean.TRUE.equals(redisTemplate.hasKey(KEY_PREFIX + tokenHash));
-            } catch (Exception ex) {
-                log.warn("查询 Redis Token 黑名单失败，已放行本机兜底判断，hashPrefix={}，原因={}",
-                        shortHash(tokenHash), ex.getMessage());
-                return false;
+        // 3、再查短时近缓存，命中即返回，避免每个请求都访问一次 Redis
+        CachedRevocation cached = localRevocationCache.get(tokenHash);
+        if (cached != null) {
+            if (cached.checkedAt().plusSeconds(LOCAL_CACHE_TTL_SECONDS).isAfter(now)) {
+                return cached.revoked();
             }
+            localRevocationCache.remove(tokenHash);
         }
-        return false;
+
+        // 4、缓存未命中时查询 Redis；查询异常仅记录摘要日志并按原有策略放行，且不写入缓存以免放大故障窗口
+        StringRedisTemplate redisTemplate = availableTemplate();
+        if (redisTemplate == null) {
+            return false;
+        }
+        boolean revoked;
+        try {
+            revoked = Boolean.TRUE.equals(redisTemplate.hasKey(KEY_PREFIX + tokenHash));
+        } catch (Exception ex) {
+            log.warn("查询 Redis Token 黑名单失败，已放行本机兜底判断，hashPrefix={}，原因={}",
+                    shortHash(tokenHash), ex.getMessage());
+            return false;
+        }
+
+        // 5、查询成功后写入近缓存（含未撤销结果），供 TTL 窗口内的后续请求直接复用
+        purgeLocalCacheIfNeeded(now);
+        localRevocationCache.put(tokenHash, new CachedRevocation(revoked, now));
+        return revoked;
     }
 
     /**
@@ -208,6 +233,33 @@ public class TokenBlacklistStore {
      */
     private void purgeExpiredFallback(Instant now) {
         fallbackRevokedTokens.entrySet().removeIf(entry -> entry.getValue().isBefore(now));
+    }
+
+    /**
+     * 近缓存条目过多时清理已过期记录，避免长期占用内存（阈值内依赖读取时的惰性过期判断）
+     *
+     * @param now 当前时间
+     * @author xiaoqi
+     * @date 2026-12-07
+     */
+    private void purgeLocalCacheIfNeeded(Instant now) {
+        if (localRevocationCache.size() < 10_000) {
+            return;
+        }
+        localRevocationCache.entrySet().removeIf(
+                entry -> !entry.getValue().checkedAt().plusSeconds(LOCAL_CACHE_TTL_SECONDS).isAfter(now)
+        );
+    }
+
+    /**
+     * 近缓存的撤销状态检查结果
+     *
+     * @param revoked   是否已撤销
+     * @param checkedAt 本次检查时间
+     * @author xiaoqi
+     * @date 2026-12-07
+     */
+    private record CachedRevocation(boolean revoked, Instant checkedAt) {
     }
 
     /**

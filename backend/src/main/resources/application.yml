@@ -12,8 +12,8 @@ spring:
     password: ${MYSQL_PASSWORD:}
     driver-class-name: com.mysql.cj.jdbc.Driver
     hikari:
-      # 热点配置读多写少，适度放大连接池以覆盖并发读峰值
-      maximum-pool-size: ${MYSQL_POOL_MAX_SIZE:25}
+      # 读多写少且并发峰值高，连接池默认放宽到 50，避免高并发下请求排队等待数据库连接
+      maximum-pool-size: ${MYSQL_POOL_MAX_SIZE:50}
   flyway:
     enabled: ${FLYWAY_ENABLED:true}
     locations: classpath:db/migration
@@ -77,6 +77,12 @@ app:
     connect-timeout-ms: ${AI_CONNECT_TIMEOUT_MS:5000}
     read-timeout-ms: ${AI_READ_TIMEOUT_MS:30000}
     fallback-enabled: ${AI_FALLBACK_ENABLED:true}
+    voice-stream-enabled: ${APP_AI_VOICE_STREAM_ENABLED:true}
+  wechat:
+    mock-enabled: ${WX_MOCK_ENABLED:true}
+    app-id: ${WX_APP_ID:}
+    app-secret: ${WX_APP_SECRET:}
+    code2session-url: https://api.weixin.qq.com/sns/jscode2session
   medication:
     remind-scan-enabled: ${MEDICATION_REMIND_SCAN_ENABLED:true}
     remind-scan-interval-ms: ${MEDICATION_REMIND_SCAN_INTERVAL_MS:60000}

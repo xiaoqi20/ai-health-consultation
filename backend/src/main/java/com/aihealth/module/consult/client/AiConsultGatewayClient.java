@@ -10,8 +10,10 @@ import java.util.List;
 import java.util.Objects;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 
 /**
  * AI 问诊内部网关客户端：通过 RestClient 代理调用 Python ai-service，并在 mock 或降级场景提供合规安全兜底
@@ -60,15 +62,12 @@ public class AiConsultGatewayClient {
             return buildLocalSafeReply(request, "mock", false);
         }
 
+        String targetPath = "RECORD_ANALYSIS".equalsIgnoreCase(request.sessionType())
+                ? "/internal/ai/analyze-record"
+                : "/internal/ai/consult";
         try {
-            String targetPath = "RECORD_ANALYSIS".equalsIgnoreCase(request.sessionType())
-                    ? "/internal/ai/analyze-record"
-                    : "/internal/ai/consult";
-            AiConsultGatewayResponse remote = aiServiceRestClient.post()
-                    .uri(targetPath)
-                    .body(request)
-                    .retrieve()
-                    .body(AiConsultGatewayResponse.class);
+            // 只读推理具备幂等性：瞬时故障（网络抖动、异常响应类型等）允许快速重试一次
+            AiConsultGatewayResponse remote = callRemoteWithRetry(request, targetPath);
             if (remote != null && remote.answerText() != null && !remote.answerText().isBlank()
                     && remote.summaryCard() != null) {
                 return remote;
@@ -85,6 +84,49 @@ public class AiConsultGatewayClient {
             throw new BusinessException(ErrorCode.INTERNAL_ERROR, "AI 健康助手暂不可用，请稍后重试");
         }
         return buildLocalSafeReply(request, "fallback", true);
+    }
+
+    /**
+     * 调用 ai-service，首次失败后对可重试错误快速重试一次（4xx 配置类错误不重试）
+     *
+     * @param request    问诊请求上下文
+     * @param targetPath 目标内部接口路径
+     * @return 远端结构化响应
+     * @author xiaoqi
+     * @date 2026-12-07
+     */
+    private AiConsultGatewayResponse callRemoteWithRetry(AiConsultGatewayRequest request, String targetPath) {
+        try {
+            return callRemote(request, targetPath);
+        } catch (RestClientResponseException ex) {
+            // 内部令牌不匹配、参数错误等 4xx 属于配置问题，重试没有意义
+            if (ex.getStatusCode().is4xxClientError()) {
+                throw ex;
+            }
+            log.warn("调用 ai-service 失败（将重试一次）: userId={}, status={}",
+                    request.userId(), ex.getStatusCode().value());
+        } catch (Exception ex) {
+            log.warn("调用 ai-service 失败（将重试一次）: userId={}, reason={}", request.userId(), ex.getMessage());
+        }
+        return callRemote(request, targetPath);
+    }
+
+    /**
+     * 执行单次 ai-service HTTP 调用，并强制要求 JSON 响应类型
+     *
+     * @param request    问诊请求上下文
+     * @param targetPath 目标内部接口路径
+     * @return 远端结构化响应
+     * @author xiaoqi
+     * @date 2026-12-07
+     */
+    private AiConsultGatewayResponse callRemote(AiConsultGatewayRequest request, String targetPath) {
+        return aiServiceRestClient.post()
+                .uri(targetPath)
+                .accept(MediaType.APPLICATION_JSON)
+                .body(request)
+                .retrieve()
+                .body(AiConsultGatewayResponse.class);
     }
 
     /**
