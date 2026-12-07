@@ -18,12 +18,13 @@ public interface AuthService {
     /**
      * 发送手机短信验证码
      *
-     * @param dto 发送验证码入参
+     * @param dto      发送验证码入参
+     * @param clientIp 客户端 IP 地址（用于 IP 维度发送频次限制）
      * @return 过期时间、冷却时间及本地模拟验证码
      * @author xiaoqi
      * @date 2026-11-30
      */
-    SendSmsVO sendSmsCode(SendSmsDTO dto);
+    SendSmsVO sendSmsCode(SendSmsDTO dto, String clientIp);
 
     /**
      * 手机号验证码登录（新用户自动建号，并记录协议同意时间）

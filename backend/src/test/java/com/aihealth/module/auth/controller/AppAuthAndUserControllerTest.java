@@ -63,7 +63,7 @@ class AppAuthAndUserControllerTest {
     @Test
     @DisplayName("白名单发送验证码成功，非法手机号返回 code=40000")
     void shouldAllowSmsSendWhitelistAndValidatePhone() throws Exception {
-        when(authService.sendSmsCode(any())).thenReturn(new SendSmsVO(300, 60, "123456"));
+        when(authService.sendSmsCode(any(), any())).thenReturn(new SendSmsVO(300, 60, "123456"));
 
         mockMvc.perform(post("/api/app/auth/sms/send")
                         .contentType(MediaType.APPLICATION_JSON)

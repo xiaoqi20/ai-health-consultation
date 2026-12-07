@@ -132,12 +132,16 @@ class SmsCodeStoreTest {
         StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
         List<String> expectedSaveKeys = List.of(
                 SmsCodeStore.KEY_COOLDOWN_PREFIX + "13800138000",
-                SmsCodeStore.KEY_CODE_PREFIX + "13800138000"
+                SmsCodeStore.KEY_CODE_PREFIX + "13800138000",
+                SmsCodeStore.KEY_RATE_PHONE_HOUR_PREFIX + "13800138000",
+                SmsCodeStore.KEY_RATE_PHONE_DAY_PREFIX + "13800138000",
+                SmsCodeStore.KEY_RATE_IP_HOUR_PREFIX,
+                SmsCodeStore.KEY_RATE_IP_DAY_PREFIX
         );
         List<String> expectedVerifyKeys = List.of(SmsCodeStore.KEY_CODE_PREFIX + "13800138000");
 
         when(redisTemplate.execute(any(RedisScript.class), eq(expectedSaveKeys),
-                eq("60"), anyString(), eq("300"))).thenReturn(1L);
+                eq("60"), anyString(), eq("300"), eq("5"), eq("10"), eq("20"), eq("50"))).thenReturn(1L);
         when(redisTemplate.execute(any(RedisScript.class), eq(expectedVerifyKeys),
                 anyString(), eq("5"))).thenReturn(1L);
 
@@ -147,7 +151,7 @@ class SmsCodeStoreTest {
         assertThat(code).matches("^\\d{6}$");
         ArgumentCaptor<String> codeCaptor = ArgumentCaptor.forClass(String.class);
         verify(redisTemplate).execute(any(RedisScript.class), eq(expectedSaveKeys),
-                eq("60"), codeCaptor.capture(), eq("300"));
+                eq("60"), codeCaptor.capture(), eq("300"), eq("5"), eq("10"), eq("20"), eq("50"));
         assertThat(codeCaptor.getValue()).isEqualTo(code);
 
         redisStore.verifyAndConsume("13800138000", code);
@@ -162,10 +166,14 @@ class SmsCodeStoreTest {
         StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
         List<String> expectedSaveKeys = List.of(
                 SmsCodeStore.KEY_COOLDOWN_PREFIX + "13800138000",
-                SmsCodeStore.KEY_CODE_PREFIX + "13800138000"
+                SmsCodeStore.KEY_CODE_PREFIX + "13800138000",
+                SmsCodeStore.KEY_RATE_PHONE_HOUR_PREFIX + "13800138000",
+                SmsCodeStore.KEY_RATE_PHONE_DAY_PREFIX + "13800138000",
+                SmsCodeStore.KEY_RATE_IP_HOUR_PREFIX,
+                SmsCodeStore.KEY_RATE_IP_DAY_PREFIX
         );
         when(redisTemplate.execute(any(RedisScript.class), eq(expectedSaveKeys),
-                eq("60"), anyString(), eq("300"))).thenReturn(0L);
+                eq("60"), anyString(), eq("300"), eq("5"), eq("10"), eq("20"), eq("50"))).thenReturn(0L);
 
         SmsCodeStore redisStore = new SmsCodeStore(properties, redisTemplate, mutableClock);
 
@@ -208,12 +216,16 @@ class SmsCodeStoreTest {
         StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
         List<String> expectedSaveKeys = List.of(
                 SmsCodeStore.KEY_COOLDOWN_PREFIX + "13800138000",
-                SmsCodeStore.KEY_CODE_PREFIX + "13800138000"
+                SmsCodeStore.KEY_CODE_PREFIX + "13800138000",
+                SmsCodeStore.KEY_RATE_PHONE_HOUR_PREFIX + "13800138000",
+                SmsCodeStore.KEY_RATE_PHONE_DAY_PREFIX + "13800138000",
+                SmsCodeStore.KEY_RATE_IP_HOUR_PREFIX,
+                SmsCodeStore.KEY_RATE_IP_DAY_PREFIX
         );
         List<String> expectedVerifyKeys = List.of(SmsCodeStore.KEY_CODE_PREFIX + "13800138000");
 
         when(redisTemplate.execute(any(RedisScript.class), eq(expectedSaveKeys),
-                eq("60"), anyString(), eq("300")))
+                eq("60"), anyString(), eq("300"), eq("5"), eq("10"), eq("20"), eq("50")))
                 .thenThrow(new QueryTimeoutException("Redis 连接超时"));
         // 模拟校验阶段 Redis 已恢复，但 Redis 中没有刚才降级写入本机的验证码
         when(redisTemplate.execute(any(RedisScript.class), eq(expectedVerifyKeys),
@@ -242,5 +254,73 @@ class SmsCodeStoreTest {
         disabledRedisStore.verifyAndConsume("13800138000", code);
 
         verifyNoInteractions(redisTemplate);
+    }
+
+    @Test
+    @DisplayName("本机内存模式下同一手机号小时发送次数超限应拒绝")
+    void shouldEnforcePhoneHourLimitInFallback() {
+        properties.getSms().setPhoneHourLimit(2);
+        String phone = "13800138000";
+        smsCodeStore.generateAndSave(phone, "10.0.0.1");
+        currentTime.set(currentTime.get().plusSeconds(61));
+        smsCodeStore.generateAndSave(phone, "10.0.0.1");
+        currentTime.set(currentTime.get().plusSeconds(61));
+
+        assertThatThrownBy(() -> smsCodeStore.generateAndSave(phone, "10.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("该手机号获取验证码过于频繁");
+    }
+
+    @Test
+    @DisplayName("本机内存模式下同一手机号天发送次数超限应拒绝")
+    void shouldEnforcePhoneDayLimitInFallback() {
+        properties.getSms().setPhoneDayLimit(1);
+        String phone = "13800138000";
+        smsCodeStore.generateAndSave(phone, "10.0.0.1");
+        currentTime.set(currentTime.get().plusSeconds(61));
+
+        assertThatThrownBy(() -> smsCodeStore.generateAndSave(phone, "10.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("今日获取验证码次数已达上限");
+    }
+
+    @Test
+    @DisplayName("本机内存模式下同一 IP 小时发送次数超限应拒绝")
+    void shouldEnforceIpHourLimitInFallback() {
+        properties.getSms().setIpHourLimit(2);
+        smsCodeStore.generateAndSave("13800138001", "10.0.0.9");
+        smsCodeStore.generateAndSave("13800138002", "10.0.0.9");
+
+        assertThatThrownBy(() -> smsCodeStore.generateAndSave("13800138003", "10.0.0.9"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("当前网络获取验证码过于频繁");
+    }
+
+    @Test
+    @DisplayName("Redis 发送脚本返回频次超限状态码时应映射为对应业务异常")
+    @SuppressWarnings("unchecked")
+    void shouldMapRedisSaveScriptRateLimitStatusCodes() {
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        List<String> expectedSaveKeys = List.of(
+                SmsCodeStore.KEY_COOLDOWN_PREFIX + "13800138000",
+                SmsCodeStore.KEY_CODE_PREFIX + "13800138000",
+                SmsCodeStore.KEY_RATE_PHONE_HOUR_PREFIX + "13800138000",
+                SmsCodeStore.KEY_RATE_PHONE_DAY_PREFIX + "13800138000",
+                SmsCodeStore.KEY_RATE_IP_HOUR_PREFIX,
+                SmsCodeStore.KEY_RATE_IP_DAY_PREFIX
+        );
+        SmsCodeStore redisStore = new SmsCodeStore(properties, redisTemplate, mutableClock);
+
+        when(redisTemplate.execute(any(RedisScript.class), eq(expectedSaveKeys),
+                eq("60"), anyString(), eq("300"), eq("5"), eq("10"), eq("20"), eq("50"))).thenReturn(11L);
+        assertThatThrownBy(() -> redisStore.generateAndSave("13800138000"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("该手机号获取验证码过于频繁");
+
+        when(redisTemplate.execute(any(RedisScript.class), eq(expectedSaveKeys),
+                eq("60"), anyString(), eq("300"), eq("5"), eq("10"), eq("20"), eq("50"))).thenReturn(14L);
+        assertThatThrownBy(() -> redisStore.generateAndSave("13800138000"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("当前网络今日获取验证码次数已达上限");
     }
 }

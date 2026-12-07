@@ -66,15 +66,16 @@ public class AuthServiceImpl implements AuthService {
     /**
      * 生成并保存模拟短信验证码
      *
-     * @param dto 手机号入参
+     * @param dto      手机号入参
+     * @param clientIp 客户端 IP（用于 IP 维度发送频次限制）
      * @return 过期时间、冷却时间及本地调试验证码
      * @author xiaoqi
      * @date 2026-11-30
      */
     @Override
-    public SendSmsVO sendSmsCode(SendSmsDTO dto) {
-        // 1、生成 6 位验证码写入验证码存储（优先 Redis，异常时自动降级本机内存），同时校验冷却期
-        String code = smsCodeStore.generateAndSave(dto.phone());
+    public SendSmsVO sendSmsCode(SendSmsDTO dto, String clientIp) {
+        // 1、生成 6 位验证码写入验证码存储（优先 Redis，异常时自动降级本机内存），同时校验冷却期与手机号/IP 发送频次上限
+        String code = smsCodeStore.generateAndSave(dto.phone(), clientIp);
         // 2、本地开发开关打开时才把 mockCode 返给前端，方便直接联调
         String mockCode = appProperties.getSms().isExposeMockCode() ? code : null;
         return new SendSmsVO(

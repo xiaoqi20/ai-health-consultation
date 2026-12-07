@@ -8,6 +8,7 @@ import com.aihealth.module.auth.dto.UpdateAdminProfileDTO;
 import com.aihealth.module.auth.entity.SysAdmin;
 import com.aihealth.module.auth.mapper.SysAdminMapper;
 import com.aihealth.module.auth.service.AdminAuthService;
+import com.aihealth.module.auth.service.AdminLoginGuard;
 import com.aihealth.module.auth.vo.AdminLoginVO;
 import com.aihealth.module.auth.vo.AdminProfileVO;
 import com.aihealth.security.JwtAuthenticationFilter;
@@ -36,16 +37,19 @@ public class AdminAuthServiceImpl implements AdminAuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
     private final TokenBlacklistStore tokenBlacklistStore;
+    private final AdminLoginGuard adminLoginGuard;
 
     public AdminAuthServiceImpl(
             SysAdminMapper sysAdminMapper,
             PasswordEncoder passwordEncoder,
             JwtTokenProvider jwtTokenProvider,
-            TokenBlacklistStore tokenBlacklistStore) {
+            TokenBlacklistStore tokenBlacklistStore,
+            AdminLoginGuard adminLoginGuard) {
         this.sysAdminMapper = sysAdminMapper;
         this.passwordEncoder = passwordEncoder;
         this.jwtTokenProvider = jwtTokenProvider;
         this.tokenBlacklistStore = tokenBlacklistStore;
+        this.adminLoginGuard = adminLoginGuard;
     }
 
     /**
@@ -59,24 +63,29 @@ public class AdminAuthServiceImpl implements AdminAuthService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AdminLoginVO login(AdminLoginDTO dto) {
-        // 1、按登录账号查询管理员，已逻辑删除的账号由框架自动过滤
+        // 1、先检查账号是否因连续密码错误处于临时锁定状态，锁定中直接拒绝
         String username = dto.username().trim();
+        adminLoginGuard.assertNotLocked(username);
+        // 2、按登录账号查询管理员，已逻辑删除的账号由框架自动过滤
         SysAdmin admin = sysAdminMapper.selectOne(
                 new LambdaQueryWrapper<SysAdmin>().eq(SysAdmin::getUsername, username)
         );
-        // 2、账号不存在或密码不正确统一返回同一句提示，避免被用来枚举后台账号
+        // 3、账号不存在或密码不正确统一返回同一句提示，避免被用来枚举后台账号，并累计失败次数
         if (admin == null || !passwordEncoder.matches(dto.password(), admin.getPasswordHash())) {
+            adminLoginGuard.recordFailure(username);
             throw new BusinessException(ErrorCode.BAD_REQUEST, "账号或密码不正确");
         }
-        // 3、密码正确但账号被禁用时明确拒绝登录
+        // 4、密码校验通过后立即清零连续失败计数
+        adminLoginGuard.reset(username);
+        // 5、密码正确但账号被禁用时明确拒绝登录
         if (STATUS_DISABLED.equalsIgnoreCase(admin.getStatus())) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "该管理员账号已被禁用，请联系超级管理员");
         }
-        // 4、记录本次登录时间，方便后台审计
+        // 6、记录本次登录时间，方便后台审计
         LocalDateTime now = LocalDateTime.now();
         admin.setLastLoginAt(now);
         sysAdminMapper.updateById(admin);
-        // 5、签发管理端令牌，令牌中同时包含统一角色与细分角色编码
+        // 7、签发管理端令牌，令牌中同时包含统一角色与细分角色编码
         String token = jwtTokenProvider.generateAdminToken(admin.getId(), admin.getUsername(), admin.getRoleCode());
         return new AdminLoginVO(token, jwtTokenProvider.getExpireSeconds(), toProfileVO(admin));
     }

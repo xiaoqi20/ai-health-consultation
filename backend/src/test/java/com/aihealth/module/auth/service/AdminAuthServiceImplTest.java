@@ -54,6 +54,7 @@ class AdminAuthServiceImplTest {
 
     private JwtTokenProvider jwtTokenProvider;
     private TokenBlacklistStore tokenBlacklistStore;
+    private AdminLoginGuard adminLoginGuard;
     private AdminAuthServiceImpl adminAuthService;
 
     @BeforeEach
@@ -63,11 +64,13 @@ class AdminAuthServiceImplTest {
         properties.getJwt().setExpireSeconds(3600L);
         jwtTokenProvider = new JwtTokenProvider(properties);
         tokenBlacklistStore = new TokenBlacklistStore();
+        adminLoginGuard = new AdminLoginGuard();
         adminAuthService = new AdminAuthServiceImpl(
                 sysAdminMapper,
                 new BCryptPasswordEncoder(),
                 jwtTokenProvider,
-                tokenBlacklistStore
+                tokenBlacklistStore,
+                adminLoginGuard
         );
     }
 
@@ -117,6 +120,25 @@ class AdminAuthServiceImplTest {
         assertThatThrownBy(() -> adminAuthService.login(new AdminLoginDTO("nobody", DEFAULT_PASSWORD)))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("账号或密码不正确");
+    }
+
+    @Test
+    @DisplayName("连续 5 次密码错误后应临时锁定，即使密码正确也拒绝登录")
+    void shouldLockAccountAfterRepeatedFailures() {
+        SysAdmin admin = buildAdmin("SUPER_ADMIN", "ACTIVE");
+        when(sysAdminMapper.selectOne(any())).thenReturn(admin);
+
+        for (int i = 0; i < 5; i++) {
+            assertThatThrownBy(() -> adminAuthService.login(new AdminLoginDTO("admin", "wrong-password")))
+                    .isInstanceOf(BusinessException.class)
+                    .hasMessageContaining("账号或密码不正确");
+        }
+
+        assertThatThrownBy(() -> adminAuthService.login(new AdminLoginDTO("admin", DEFAULT_PASSWORD)))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("次数过多");
+
+        verify(sysAdminMapper, never()).updateById(any(SysAdmin.class));
     }
 
     @Test

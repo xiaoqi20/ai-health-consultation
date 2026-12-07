@@ -68,6 +68,14 @@ public class AppProperties {
         private int maxAttempts = 5;
         /** 本地开发时是否在接口返回值里带上 mockCode 方便调试 */
         private boolean exposeMockCode = true;
+        /** 同一手机号每小时最多发送次数，默认 5 次 */
+        private int phoneHourLimit = 5;
+        /** 同一手机号每天最多发送次数，默认 10 次 */
+        private int phoneDayLimit = 10;
+        /** 同一客户端 IP 每小时最多发送次数，默认 20 次 */
+        private int ipHourLimit = 20;
+        /** 同一客户端 IP 每天最多发送次数，默认 50 次 */
+        private int ipDayLimit = 50;
     }
 
     /**

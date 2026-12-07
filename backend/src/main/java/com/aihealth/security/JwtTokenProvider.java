@@ -40,7 +40,11 @@ public class JwtTokenProvider {
     public JwtTokenProvider(AppProperties appProperties) {
         this.appProperties = appProperties;
         String secret = appProperties.getJwt().getSecret();
-        if (secret == null || secret.getBytes(StandardCharsets.UTF_8).length < 32) {
+        // 密钥必须由部署环境注入，严禁使用仓库内置默认值，否则任何拿到源码的人都能伪造令牌
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalStateException("未配置 JWT 签名密钥，请通过环境变量 JWT_SECRET 注入至少 32 字节的随机密钥");
+        }
+        if (secret.getBytes(StandardCharsets.UTF_8).length < 32) {
             throw new IllegalStateException("app.jwt.secret 长度不得少于 32 字节");
         }
         this.secretKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));

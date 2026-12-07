@@ -44,13 +44,19 @@ mybatis-plus:
 
 app:
   jwt:
-    secret: ${JWT_SECRET:ai-health-local-dev-jwt-secret-key-please-change-in-prod-2026}
+    # 令牌签名密钥必须通过环境变量注入（至少 32 字节随机串）；不设默认值，缺失时应用启动直接失败
+    secret: ${JWT_SECRET:}
     expire-seconds: 604800
   sms:
     expire-seconds: 300
     cooldown-seconds: 60
     max-attempts: 5
     expose-mock-code: ${SMS_EXPOSE_MOCK_CODE:true}
+    # 发送频次上限（对齐云厂商验证码流控基线：同号 5 次/小时、10 次/天；IP 维度由业务侧自行限频）
+    phone-hour-limit: ${SMS_PHONE_HOUR_LIMIT:5}
+    phone-day-limit: ${SMS_PHONE_DAY_LIMIT:10}
+    ip-hour-limit: ${SMS_IP_HOUR_LIMIT:20}
+    ip-day-limit: ${SMS_IP_DAY_LIMIT:50}
   oss:
     enabled: ${OSS_ENABLED:false}
     endpoint: ${OSS_ENDPOINT:https://oss-cn-hangzhou.aliyuncs.com}

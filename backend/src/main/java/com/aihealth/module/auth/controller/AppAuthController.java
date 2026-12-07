@@ -39,15 +39,16 @@ public class AppAuthController {
     /**
      * 发送手机号短信验证码（本地开发模拟）
      *
-     * @param dto 包含手机号的请求体
+     * @param dto     包含手机号的请求体
+     * @param request HTTP 请求对象（用来拿客户端 IP 做发送频次限制）
      * @return 过期时间、冷却时间及本地调试验证码
      * @author xiaoqi
      * @date 2026-11-30
      */
-    @Operation(summary = "发送短信验证码", description = "白名单接口；本地模拟生成 6 位随机验证码（60 秒冷却、5 分钟有效）")
+    @Operation(summary = "发送短信验证码", description = "白名单接口；本地模拟生成 6 位随机验证码（60 秒冷却、5 分钟有效，同号 5 次/小时、10 次/天，IP 维度 20 次/小时、50 次/天）")
     @PostMapping("/sms/send")
-    public Result<SendSmsVO> sendSmsCode(@Valid @RequestBody SendSmsDTO dto) {
-        return Result.ok(authService.sendSmsCode(dto));
+    public Result<SendSmsVO> sendSmsCode(@Valid @RequestBody SendSmsDTO dto, HttpServletRequest request) {
+        return Result.ok(authService.sendSmsCode(dto, resolveClientIp(request)));
     }
 
     /**

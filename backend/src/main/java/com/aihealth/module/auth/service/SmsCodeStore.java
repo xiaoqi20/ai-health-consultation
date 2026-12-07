@@ -17,7 +17,7 @@ import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 
 /**
- * 短信验证码仓库（优先使用 Redis + Lua 原子脚本保障 5 分钟过期、60 秒发送冷却与错次作废，Redis 不可用时自动降级本机内存）
+ * 短信验证码仓库（优先使用 Redis + Lua 原子脚本保障 5 分钟过期、60 秒发送冷却、手机号与 IP 的小时/天级频次上限及错次作废，Redis 不可用时自动降级本机内存）
  *
  * @author xiaoqi
  * @date 2026-12-06
@@ -32,17 +32,45 @@ public class SmsCodeStore {
     /** Redis 验证码哈希键前缀 */
     static final String KEY_CODE_PREFIX = "aihealth:auth:sms:code:";
 
+    /** Redis 手机号小时级发送计数键前缀 */
+    static final String KEY_RATE_PHONE_HOUR_PREFIX = "aihealth:auth:sms:rate:phone:hour:";
+
+    /** Redis 手机号天级发送计数键前缀 */
+    static final String KEY_RATE_PHONE_DAY_PREFIX = "aihealth:auth:sms:rate:phone:day:";
+
+    /** Redis 客户端 IP 小时级发送计数键前缀 */
+    static final String KEY_RATE_IP_HOUR_PREFIX = "aihealth:auth:sms:rate:ip:hour:";
+
+    /** Redis 客户端 IP 天级发送计数键前缀 */
+    static final String KEY_RATE_IP_DAY_PREFIX = "aihealth:auth:sms:rate:ip:day:";
+
     /**
-     * 发送阶段原子 Lua 脚本：若仍在冷却期直接返回 0，否则同时写入冷却标记与验证码哈希并设置各自过期时间
+     * 发送阶段原子 Lua 脚本：先校验 60 秒冷却，再校验手机号与 IP 的小时级、天级发送频次，
+     * 全部通过后才写入冷却标记、验证码哈希并统一计数；任一步超限都不会产生副作用。
+     * 返回 0 表示冷却中，11/12 表示手机号小时/天级超限，13/14 表示 IP 小时/天级超限，1 表示成功
      */
     private static final DefaultRedisScript<Long> SAVE_SCRIPT = new DefaultRedisScript<>(
             """
             if redis.call('EXISTS', KEYS[1]) == 1 then
               return 0
             end
+            local limits = {tonumber(ARGV[4]), tonumber(ARGV[5]), tonumber(ARGV[6]), tonumber(ARGV[7])}
+            local windows = {3600, 86400, 3600, 86400}
+            for i = 1, 4 do
+              local current = tonumber(redis.call('GET', KEYS[i + 2]) or '0')
+              if current >= limits[i] then
+                return 10 + i
+              end
+            end
             redis.call('SET', KEYS[1], '1', 'EX', tonumber(ARGV[1]))
             redis.call('HSET', KEYS[2], 'code', ARGV[2], 'attempts', '0')
             redis.call('EXPIRE', KEYS[2], tonumber(ARGV[3]))
+            for i = 1, 4 do
+              local current = redis.call('INCR', KEYS[i + 2])
+              if current == 1 then
+                redis.call('EXPIRE', KEYS[i + 2], windows[i])
+              end
+            end
             return 1
             """,
             Long.class
@@ -77,6 +105,9 @@ public class SmsCodeStore {
     private final Clock clock;
     private final SecureRandom secureRandom = new SecureRandom();
     private final ConcurrentHashMap<String, SmsEntry> fallbackEntries = new ConcurrentHashMap<>();
+
+    /** 本机降级发送频次窗口计数：键为“维度:手机号或IP”，值包含窗口内次数与过期时间 */
+    private final ConcurrentHashMap<String, RateWindow> fallbackRateWindows = new ConcurrentHashMap<>();
 
     /**
      * Spring 注入构造方法，优先连接 Redis 并在异常或关闭开关时自动降级本机内存
@@ -145,9 +176,23 @@ public class SmsCodeStore {
      * @date 2026-12-06
      */
     public String generateAndSave(String phone) {
+        return generateAndSave(phone, "");
+    }
+
+    /**
+     * 生成 6 位随机验证码并保存，同时按手机号和客户端 IP 校验小时级、天级发送频次上限
+     *
+     * @param phone    手机号
+     * @param clientIp 客户端 IP（用于 IP 维度限频，允许为空）
+     * @return 生成好的 6 位数字验证码
+     * @author xiaoqi
+     * @date 2026-12-07
+     */
+    public String generateAndSave(String phone, String clientIp) {
         Instant now = clock.instant();
         int expireSeconds = Math.max(1, appProperties.getSms().getExpireSeconds());
         int cooldownSeconds = Math.max(1, appProperties.getSms().getCooldownSeconds());
+        String normalizedIp = clientIp == null ? "" : clientIp.trim();
 
         // 1、先清理本机降级记录并校验本机侧是否仍在冷却期，兼容降级后 Redis 恢复的边界切换
         purgeExpiredFallback(now);
@@ -159,16 +204,27 @@ public class SmsCodeStore {
         // 2、随机生成一个 6 位数字验证码（严禁写死万能验证码）
         String code = String.format("%06d", secureRandom.nextInt(1_000_000));
 
-        // 3、优先通过 Lua 脚本原子写入 Redis 冷却键与验证码哈希；冷却命中直接抛业务异常
+        // 3、优先通过 Lua 脚本原子完成冷却校验、频次校验与写入，任一环节超限都不会产生副作用
         StringRedisTemplate redisTemplate = availableTemplate();
         if (redisTemplate != null) {
             try {
                 Long result = redisTemplate.execute(
                         SAVE_SCRIPT,
-                        List.of(KEY_COOLDOWN_PREFIX + phone, KEY_CODE_PREFIX + phone),
+                        List.of(
+                                KEY_COOLDOWN_PREFIX + phone,
+                                KEY_CODE_PREFIX + phone,
+                                KEY_RATE_PHONE_HOUR_PREFIX + phone,
+                                KEY_RATE_PHONE_DAY_PREFIX + phone,
+                                KEY_RATE_IP_HOUR_PREFIX + normalizedIp,
+                                KEY_RATE_IP_DAY_PREFIX + normalizedIp
+                        ),
                         String.valueOf(cooldownSeconds),
                         code,
-                        String.valueOf(expireSeconds)
+                        String.valueOf(expireSeconds),
+                        String.valueOf(appProperties.getSms().getPhoneHourLimit()),
+                        String.valueOf(appProperties.getSms().getPhoneDayLimit()),
+                        String.valueOf(appProperties.getSms().getIpHourLimit()),
+                        String.valueOf(appProperties.getSms().getIpDayLimit())
                 );
                 if (Long.valueOf(0L).equals(result)) {
                     throw new BusinessException(ErrorCode.BAD_REQUEST, "验证码发送过于频繁，请稍后再试");
@@ -176,6 +232,18 @@ public class SmsCodeStore {
                 if (Long.valueOf(1L).equals(result)) {
                     fallbackEntries.remove(phone);
                     return code;
+                }
+                if (Long.valueOf(11L).equals(result)) {
+                    throw new BusinessException(ErrorCode.BAD_REQUEST, "该手机号获取验证码过于频繁，请稍后再试");
+                }
+                if (Long.valueOf(12L).equals(result)) {
+                    throw new BusinessException(ErrorCode.BAD_REQUEST, "该手机号今日获取验证码次数已达上限，请明天再试");
+                }
+                if (Long.valueOf(13L).equals(result)) {
+                    throw new BusinessException(ErrorCode.BAD_REQUEST, "当前网络获取验证码过于频繁，请稍后再试");
+                }
+                if (Long.valueOf(14L).equals(result)) {
+                    throw new BusinessException(ErrorCode.BAD_REQUEST, "当前网络今日获取验证码次数已达上限，请明天再试");
                 }
                 log.warn("写入 Redis 短信验证码返回空结果，已降级使用本机内存，phone={}", PhoneMaskUtil.mask(phone));
             } catch (BusinessException ex) {
@@ -186,7 +254,8 @@ public class SmsCodeStore {
             }
         }
 
-        // 4、未启用 Redis 或发生异常时，写入本机内存作为安全降级兜底
+        // 4、未启用 Redis 或发生异常时，执行本机维度的频次校验并写入本机内存作为安全降级兜底
+        checkFallbackRateLimits(phone, normalizedIp, now);
         saveToFallback(phone, code, now, expireSeconds, cooldownSeconds);
         return code;
     }
@@ -330,6 +399,47 @@ public class SmsCodeStore {
     }
 
     /**
+     * 在本机降级模式下校验手机号与 IP 的小时级、天级发送频次，超限直接拒绝，全部通过后统一计数
+     *
+     * @param phone    手机号
+     * @param clientIp 客户端 IP
+     * @param now      当前时间
+     * @author xiaoqi
+     * @date 2026-12-07
+     */
+    private void checkFallbackRateLimits(String phone, String clientIp, Instant now) {
+        AppProperties.Sms sms = appProperties.getSms();
+        List<RateCheck> checks = List.of(
+                new RateCheck("phone-hour:" + phone, sms.getPhoneHourLimit(), 3600L, "该手机号获取验证码过于频繁，请稍后再试"),
+                new RateCheck("phone-day:" + phone, sms.getPhoneDayLimit(), 86400L, "该手机号今日获取验证码次数已达上限，请明天再试"),
+                new RateCheck("ip-hour:" + clientIp, sms.getIpHourLimit(), 3600L, "当前网络获取验证码过于频繁，请稍后再试"),
+                new RateCheck("ip-day:" + clientIp, sms.getIpDayLimit(), 86400L, "当前网络今日获取验证码次数已达上限，请明天再试")
+        );
+        // 降级模式为单机内存，统一加锁保证“先全部校验、再全部计数”的原子性
+        synchronized (fallbackRateWindows) {
+            fallbackRateWindows.entrySet().removeIf(item -> !item.getValue().expireAt().isAfter(now));
+            RateWindow[] nextWindows = new RateWindow[checks.size()];
+            for (int i = 0; i < checks.size(); i++) {
+                RateCheck check = checks.get(i);
+                RateWindow existing = fallbackRateWindows.get(check.key());
+                int count = 0;
+                Instant expireAt = now.plusSeconds(check.windowSeconds());
+                if (existing != null && existing.expireAt().isAfter(now)) {
+                    count = existing.count();
+                    expireAt = existing.expireAt();
+                }
+                if (count >= Math.max(1, check.limit())) {
+                    throw new BusinessException(ErrorCode.BAD_REQUEST, check.message());
+                }
+                nextWindows[i] = new RateWindow(count + 1, expireAt);
+            }
+            for (int i = 0; i < checks.size(); i++) {
+                fallbackRateWindows.put(checks.get(i).key(), nextWindows[i]);
+            }
+        }
+    }
+
+    /**
      * 本机内存降级使用的验证码记录
      *
      * @param code           6 位验证码文本
@@ -343,5 +453,29 @@ public class SmsCodeStore {
         private SmsEntry withFailedAttempts(int nextAttempts) {
             return new SmsEntry(code, expireAt, cooldownUntil, nextAttempts);
         }
+    }
+
+    /**
+     * 单条发送频次校验规则
+     *
+     * @param key           频次维度键（维度名称与手机号或 IP 组合）
+     * @param limit         窗口内允许的最大发送次数
+     * @param windowSeconds 窗口时长（秒）
+     * @param message       超限时返回给用户的提示
+     * @author xiaoqi
+     * @date 2026-12-07
+     */
+    private record RateCheck(String key, int limit, long windowSeconds, String message) {
+    }
+
+    /**
+     * 本机降级模式下的频次窗口计数
+     *
+     * @param count    当前窗口内已发送次数
+     * @param expireAt 窗口过期截止时间
+     * @author xiaoqi
+     * @date 2026-12-07
+     */
+    private record RateWindow(int count, Instant expireAt) {
     }
 }
