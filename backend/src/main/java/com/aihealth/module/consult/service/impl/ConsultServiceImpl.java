@@ -459,30 +459,81 @@ public class ConsultServiceImpl implements ConsultService {
         }
     }
 
+    /**
+     * 当用户已授权且档案包含有效健康信息时构造脱敏摘要，空档案返回 null 防止误生成引用
+     *
+     * @param archive 当前用户完整健康档案视图
+     * @return 脱敏健康档案摘要（未授权或档案全空时返回 null）
+     * @author xiaoqi
+     * @date 2026-12-01
+     */
     private AiConsultGatewayRequest.ProfileSummary toProfileSummaryIfAuthorized(HealthArchiveVO archive) {
         if (archive == null || archive.basicInfo() == null || !archive.basicInfo().aiReadAuthorized()) {
             return null;
         }
         BasicInfoVO basic = archive.basicInfo();
-        List<String> allergies = archive.allergies() == null
-                ? List.of()
-                : archive.allergies().stream().map(AllergyItemVO::allergenName).toList();
-        List<String> chronics = archive.chronicDiseases() == null
-                ? List.of()
-                : archive.chronicDiseases().stream().map(ChronicDiseaseVO::diseaseName).toList();
-        List<String> families = archive.familyHistories() == null
-                ? List.of()
-                : archive.familyHistories().stream().map(FamilyHistoryVO::diseaseName).toList();
+        String gender = normalizeProfileMarker(basic.gender());
+        String bloodType = normalizeProfileMarker(basic.bloodType());
+        String heightCm = basic.heightCm() == null ? "" : basic.heightCm().toPlainString();
+        String weightKg = basic.weightKg() == null ? "" : basic.weightKg().toPlainString();
+        List<String> allergies = normalizeProfileItems(
+                archive.allergies() == null ? null : archive.allergies().stream().map(AllergyItemVO::allergenName).toList()
+        );
+        List<String> chronics = normalizeProfileItems(
+                archive.chronicDiseases() == null ? null : archive.chronicDiseases().stream().map(ChronicDiseaseVO::diseaseName).toList()
+        );
+        List<String> families = normalizeProfileItems(
+                archive.familyHistories() == null ? null : archive.familyHistories().stream().map(FamilyHistoryVO::diseaseName).toList()
+        );
 
-        return new AiConsultGatewayRequest.ProfileSummary(
-                basic.gender(),
-                basic.bloodType(),
-                basic.heightCm() == null ? "" : basic.heightCm().toPlainString(),
-                basic.weightKg() == null ? "" : basic.weightKg().toPlainString(),
+        AiConsultGatewayRequest.ProfileSummary summary = new AiConsultGatewayRequest.ProfileSummary(
+                gender,
+                bloodType,
+                heightCm,
+                weightKg,
                 allergies,
                 chronics,
                 families
         );
+        return summary.hasMeaningfulContent() ? summary : null;
+    }
+
+    /**
+     * 将性别或血型中的未填写占位值归一化为空字符串
+     *
+     * @param raw 原始枚举或文本值
+     * @return 清洗后的有效文本（无效或占位值返回空串）
+     * @author xiaoqi
+     * @date 2026-12-07
+     */
+    private String normalizeProfileMarker(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        String trimmed = raw.trim();
+        if ("UNKNOWN".equalsIgnoreCase(trimmed) || "未知".equals(trimmed)) {
+            return "";
+        }
+        return trimmed;
+    }
+
+    /**
+     * 过滤病史或过敏史文本列表中的空值与纯空白项并去除首尾空格
+     *
+     * @param items 原始文本列表
+     * @return 清洗后的非空不可变列表
+     * @author xiaoqi
+     * @date 2026-12-07
+     */
+    private List<String> normalizeProfileItems(List<String> items) {
+        if (items == null || items.isEmpty()) {
+            return List.of();
+        }
+        return items.stream()
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .filter(item -> !item.isEmpty())
+                .toList();
     }
 
     private String serializeSummaryCard(ConsultSummaryCardVO card) {

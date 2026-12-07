@@ -85,7 +85,7 @@ class HealthProfileServiceImplTest {
         assertThat(archive.basicInfo().bloodType()).isEqualTo("UNKNOWN");
         assertThat(archive.basicInfo().heightCm()).isNull();
         assertThat(archive.basicInfo().weightKg()).isNull();
-        assertThat(archive.basicInfo().aiReadAuthorized()).isTrue();
+        assertThat(archive.basicInfo().aiReadAuthorized()).isFalse();
         assertThat(archive.allergies()).isEmpty();
         assertThat(archive.chronicDiseases()).isEmpty();
         assertThat(archive.familyHistories()).isEmpty();
@@ -106,7 +106,7 @@ class HealthProfileServiceImplTest {
         assertThat(created.gender()).isEqualTo("MALE");
         assertThat(created.bloodType()).isEqualTo("UNKNOWN");
         assertThat(created.heightCm()).isEqualByComparingTo("175.0");
-        assertThat(created.aiReadAuthorized()).isTrue();
+        assertThat(created.aiReadAuthorized()).isFalse();
         verify(healthProfileMapper).insert(any(HealthProfile.class));
 
         HealthProfile existing = new HealthProfile();
@@ -117,8 +117,13 @@ class HealthProfileServiceImplTest {
         existing.setBloodType("A");
         existing.setHeightCm(new BigDecimal("175.0"));
         existing.setWeightKg(new BigDecimal("68.5"));
-        existing.setAiReadAuthorized(1);
+        existing.setAiReadAuthorized(0);
         when(healthProfileMapper.selectOne(any())).thenReturn(existing);
+
+        UpdateBasicInfoDTO enableDto = new UpdateBasicInfoDTO();
+        enableDto.setAiReadAuthorized(true);
+        BasicInfoVO enabled = profileService.updateBasicInfo(101L, enableDto);
+        assertThat(enabled.aiReadAuthorized()).isTrue();
 
         UpdateBasicInfoDTO secondDto = new UpdateBasicInfoDTO();
         secondDto.setAiReadAuthorized(false);
@@ -127,7 +132,26 @@ class HealthProfileServiceImplTest {
         assertThat(updated.realName()).isEqualTo("张小雨");
         assertThat(updated.bloodType()).isEqualTo("A");
         assertThat(updated.aiReadAuthorized()).isFalse();
-        verify(healthProfileMapper).updateById(any(HealthProfile.class));
+        verify(healthProfileMapper, org.mockito.Mockito.times(2)).updateById(any(HealthProfile.class));
+    }
+
+    @Test
+    @DisplayName("数据库已有档案授权字段为空时应默认视为未授权")
+    void shouldTreatNullAiReadAuthorizedAsFalse() {
+        HealthProfile existing = new HealthProfile();
+        existing.setId(12L);
+        existing.setUserId(102L);
+        existing.setRealName("");
+        existing.setGender("UNKNOWN");
+        existing.setBloodType("UNKNOWN");
+        existing.setAiReadAuthorized(null);
+        when(healthProfileMapper.selectOne(any())).thenReturn(existing);
+        when(healthAllergyMapper.selectList(any())).thenReturn(List.of());
+        when(healthChronicDiseaseMapper.selectList(any())).thenReturn(List.of());
+        when(healthFamilyHistoryMapper.selectList(any())).thenReturn(List.of());
+
+        HealthArchiveVO archive = profileService.getHealthArchive(102L);
+        assertThat(archive.basicInfo().aiReadAuthorized()).isFalse();
     }
 
     @Test

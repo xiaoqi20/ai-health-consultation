@@ -26,7 +26,7 @@ const basicInfo = ref<BasicInfoVO>({
   bloodType: 'UNKNOWN',
   heightCm: null,
   weightKg: null,
-  aiReadAuthorized: true,
+  aiReadAuthorized: false,
 })
 
 // 底部滚轮选择器状态

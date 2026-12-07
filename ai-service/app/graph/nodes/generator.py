@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from app.core.config import Settings
 from app.core.logging import get_logger
-from app.graph.nodes.rewriter import format_profile_summary
+from app.graph.nodes.rewriter import format_profile_summary, has_meaningful_profile
 from app.graph.state import ConsultGraphState
 from app.prompts import load_prompt
 from app.schemas.consult import ConsultReference, ConsultSummaryCard
@@ -60,12 +60,15 @@ def _build_profile_ref_title(profile: dict[str, Any]) -> str:
     @date 2026-12-04
     """
     tags: list[str] = []
-    if profile.get("allergies"):
-        tags.append(f"过敏史 {len(profile['allergies'])} 项")
-    if profile.get("chronicDiseases"):
-        tags.append(f"慢病史 {len(profile['chronicDiseases'])} 项")
-    if profile.get("familyHistories"):
-        tags.append(f"家族史 {len(profile['familyHistories'])} 项")
+    allergies = [str(item).strip() for item in (profile.get("allergies") or []) if item and str(item).strip()]
+    chronics = [str(item).strip() for item in (profile.get("chronicDiseases") or profile.get("chronic_diseases") or []) if item and str(item).strip()]
+    families = [str(item).strip() for item in (profile.get("familyHistories") or profile.get("family_histories") or []) if item and str(item).strip()]
+    if allergies:
+        tags.append(f"过敏史 {len(allergies)} 项")
+    if chronics:
+        tags.append(f"慢病史 {len(chronics)} 项")
+    if families:
+        tags.append(f"家族史 {len(families)} 项")
     if not tags:
         return "本人健康档案（已授权参考）"
     return f"本人健康档案（{'、'.join(tags)}）"
@@ -109,9 +112,9 @@ def _collect_verified_references(state: ConsultGraphState) -> list[ConsultRefere
                 )
             )
 
-    # 3、仅当用户授权读取健康档案时追加档案引用
+    # 3、仅当用户授权且健康档案存在至少一项有效实质信息时追加档案引用
     profile = state.get("profile_summary")
-    if isinstance(profile, dict):
+    if isinstance(profile, dict) and has_meaningful_profile(profile):
         refs.append(
             ConsultReference(
                 source_type="PROFILE",
@@ -264,7 +267,8 @@ def _build_template_response(
     )
     chunks = list(state.get("retrieved_chunks") or [])
     evidence_sufficient = bool(state.get("evidence_sufficient"))
-    profile = state.get("profile_summary") if isinstance(state.get("profile_summary"), dict) else None
+    raw_profile = state.get("profile_summary")
+    profile = raw_profile if isinstance(raw_profile, dict) and has_meaningful_profile(raw_profile) else None
     library_docs = list(state.get("library_docs") or [])
     uploaded_files = list(state.get("uploaded_files") or [])
 

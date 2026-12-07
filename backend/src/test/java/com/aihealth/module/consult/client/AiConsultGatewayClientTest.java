@@ -165,6 +165,28 @@ class AiConsultGatewayClientTest {
         assertThat(mockResp.summaryCard().references()).hasSize(3);
     }
 
+    @Test
+    @DisplayName("本地 mock 模式下传入空档案或仅含 UNKNOWN 占位值时不生成 PROFILE 引用")
+    void shouldNotAddProfileReferenceForEmptyOrPlaceholderProfile() {
+        appProperties.getAi().setProvider("mock");
+
+        AiConsultGatewayRequest emptyProfileReq = new AiConsultGatewayRequest(
+                1002L,
+                "GENERAL_QA",
+                "最近总是有点犯困，平时需要注意什么？",
+                List.of(),
+                new ProfileSummary("UNKNOWN", "UNKNOWN", "", "", List.of(), List.of(), List.of()),
+                List.of(),
+                List.of()
+        );
+
+        AiConsultGatewayResponse mockResp = gatewayClient.consult(emptyProfileReq);
+        server.verify();
+        assertThat(mockResp.summaryCard().references())
+                .extracting("sourceType")
+                .doesNotContain("PROFILE");
+    }
+
     private AiConsultGatewayRequest buildSampleRequest(String sessionType) {
         return new AiConsultGatewayRequest(
                 1001L,

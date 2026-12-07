@@ -146,7 +146,7 @@ const mockArchive: HealthArchiveVO = {
     bloodType: 'UNKNOWN',
     heightCm: null,
     weightKg: null,
-    aiReadAuthorized: true,
+    aiReadAuthorized: false,
   },
   allergies: [],
   chronicDiseases: [],
@@ -861,7 +861,15 @@ export async function handleMockRequest<T, D = Record<string, unknown>>(
       attachments.push({ attachType: 'UPLOAD_FILE', docId: null, fileId: fid, title: entry.file.fileName })
       references.push({ sourceType: 'UPLOAD_FILE', sourceId: fid, title: entry.file.fileName })
     }
-    if (mockArchive.basicInfo.aiReadAuthorized) {
+    const hasMeaningfulArchive =
+      (mockArchive.basicInfo.gender && mockArchive.basicInfo.gender !== 'UNKNOWN') ||
+      (mockArchive.basicInfo.bloodType && mockArchive.basicInfo.bloodType !== 'UNKNOWN') ||
+      mockArchive.basicInfo.heightCm !== null ||
+      mockArchive.basicInfo.weightKg !== null ||
+      mockArchive.allergies.length > 0 ||
+      mockArchive.chronicDiseases.length > 0 ||
+      mockArchive.familyHistories.length > 0
+    if (mockArchive.basicInfo.aiReadAuthorized && hasMeaningfulArchive) {
       references.push({ sourceType: 'PROFILE', sourceId: null, title: '本人健康档案（已授权参考）' })
     }
 

@@ -63,10 +63,10 @@ public class HealthProfileServiceImpl implements HealthProfileService {
      */
     @Override
     public HealthArchiveVO getHealthArchive(Long userId) {
-        // 1、查询本人基础档案信息，没有建档时返回干净的默认空对象（aiReadAuthorized 默认开启）
+        // 1、查询本人基础档案信息，没有建档时返回干净的默认空对象（aiReadAuthorized 默认关闭，需用户显式开启）
         HealthProfile profile = findProfileByUserId(userId);
         BasicInfoVO basicInfo = profile == null
-                ? new BasicInfoVO("", "UNKNOWN", "UNKNOWN", null, null, true)
+                ? new BasicInfoVO("", "UNKNOWN", "UNKNOWN", null, null, false)
                 : toBasicInfoVO(profile);
 
         // 2、按顺序查询本人名下的过敏史标签列表
@@ -139,7 +139,7 @@ public class HealthProfileServiceImpl implements HealthProfileService {
             profile.setRealName("");
             profile.setGender("UNKNOWN");
             profile.setBloodType("UNKNOWN");
-            profile.setAiReadAuthorized(1);
+            profile.setAiReadAuthorized(0);
         }
 
         // 4、只覆盖本次前端传过来的字段，未传的字段保持原值不变
@@ -408,7 +408,7 @@ public class HealthProfileServiceImpl implements HealthProfileService {
                 profile.getBloodType() == null ? "UNKNOWN" : profile.getBloodType(),
                 profile.getHeightCm(),
                 profile.getWeightKg(),
-                profile.getAiReadAuthorized() == null || profile.getAiReadAuthorized() == 1
+                Integer.valueOf(1).equals(profile.getAiReadAuthorized())
         );
     }
 

@@ -110,7 +110,7 @@ public class AiConsultGatewayClient {
                 references.add(new ConsultReferenceVO("UPLOAD_FILE", file.fileId(), file.fileName()));
             }
         }
-        if (request.profileSummary() != null) {
+        if (request.profileSummary() != null && request.profileSummary().hasMeaningfulContent()) {
             references.add(new ConsultReferenceVO("PROFILE", null, buildProfileRefTitle(request.profileSummary())));
         }
 
@@ -155,7 +155,9 @@ public class AiConsultGatewayClient {
             focusPoints.add("可携带近期病历与正在服用的药物清单供接诊医生参考");
         } else {
             focusPoints.add("记录本次不适的起始时间、诱因及体温/血压等变化趋势");
-            if (request.profileSummary() != null && !request.profileSummary().allergies().isEmpty()) {
+            if (request.profileSummary() != null
+                    && request.profileSummary().allergies() != null
+                    && !request.profileSummary().allergies().isEmpty()) {
                 focusPoints.add("您档案中记录有过敏史（"
                         + String.join("、", request.profileSummary().allergies())
                         + "），用药前请主动告知医生与药师");
@@ -195,19 +197,37 @@ public class AiConsultGatewayClient {
 
     private String buildProfileRefTitle(AiConsultGatewayRequest.ProfileSummary profile) {
         List<String> tags = new ArrayList<>();
-        if (!profile.allergies().isEmpty()) {
-            tags.add("过敏史 " + profile.allergies().size() + " 项");
+        long allergyCount = countNonBlank(profile.allergies());
+        long chronicCount = countNonBlank(profile.chronicDiseases());
+        long familyCount = countNonBlank(profile.familyHistories());
+        if (allergyCount > 0) {
+            tags.add("过敏史 " + allergyCount + " 项");
         }
-        if (!profile.chronicDiseases().isEmpty()) {
-            tags.add("慢病史 " + profile.chronicDiseases().size() + " 项");
+        if (chronicCount > 0) {
+            tags.add("慢病史 " + chronicCount + " 项");
         }
-        if (!profile.familyHistories().isEmpty()) {
-            tags.add("家族史 " + profile.familyHistories().size() + " 项");
+        if (familyCount > 0) {
+            tags.add("家族史 " + familyCount + " 项");
         }
         if (tags.isEmpty()) {
             return "本人健康档案（已授权参考）";
         }
         return "本人健康档案（" + String.join("、", tags) + "）";
+    }
+
+    /**
+     * 统计字符串列表中非空且非纯空白的有效条目数
+     *
+     * @param items 待统计字符串列表
+     * @return 有效条目数量
+     * @author xiaoqi
+     * @date 2026-12-07
+     */
+    private long countNonBlank(List<String> items) {
+        if (items == null || items.isEmpty()) {
+            return 0L;
+        }
+        return items.stream().filter(item -> item != null && !item.isBlank()).count();
     }
 
     private String abbreviate(String text, int maxLen) {

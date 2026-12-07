@@ -17,6 +17,83 @@ from app.services.llm_client import LlmClientService
 # 改写节点模块日志记录器
 logger = get_logger(__name__)
 
+# 健康档案中表示未填写或未知的占位值集合（统一按小写匹配）
+_EMPTY_PROFILE_MARKERS = {"", "unknown", "未知"}
+
+
+def _clean_profile_text(value: Any, *, treat_markers_as_empty: bool = False) -> str:
+    """
+    清洗健康档案单值字段并剔除占位标记
+
+    @param value 原始字段值
+    @param treat_markers_as_empty 是否将未知占位标记视为无效空值
+    @return 去除首尾空白后的有效文本（无效时返回空串）
+    @author xiaoqi
+    @date 2026-12-07
+    """
+    if value is None:
+        return ""
+    text = str(value).strip()
+    if treat_markers_as_empty and text.lower() in _EMPTY_PROFILE_MARKERS:
+        return ""
+    return text
+
+
+def _clean_profile_list(raw_items: Any) -> list[str]:
+    """
+    清洗健康档案列表字段，过滤空值与纯空白条目
+
+    @param raw_items 原始列表对象
+    @return 清洗后的非空字符串列表
+    @author xiaoqi
+    @date 2026-12-07
+    """
+    if not isinstance(raw_items, list):
+        return []
+    return [str(item).strip() for item in raw_items if item is not None and str(item).strip()]
+
+
+def _first_present(profile: dict[str, Any], *keys: str) -> Any:
+    """
+    按候选键名顺序读取字典中的第一个非空字段值（兼容驼峰与蛇形键名）
+
+    @param profile 健康档案字典
+    @param keys 候选键名列表
+    @return 命中的首个非空字段值，未命中返回 None
+    @author xiaoqi
+    @date 2026-12-07
+    """
+    for key in keys:
+        if key in profile and profile[key] is not None:
+            return profile[key]
+    return None
+
+
+def has_meaningful_profile(profile: dict[str, Any] | None) -> bool:
+    """
+    校验脱敏健康档案字典是否包含至少一项有效实质内容
+
+    @param profile 已授权脱敏健康档案字典
+    @return True 表示至少存在一项有效信息，False 表示空档案或仅含占位值
+    @author xiaoqi
+    @date 2026-12-07
+    """
+    if not isinstance(profile, dict):
+        return False
+
+    gender = _clean_profile_text(_first_present(profile, "gender"), treat_markers_as_empty=True)
+    blood_type = _clean_profile_text(
+        _first_present(profile, "bloodType", "blood_type"),
+        treat_markers_as_empty=True,
+    )
+    height_cm = _clean_profile_text(_first_present(profile, "heightCm", "height_cm"))
+    weight_kg = _clean_profile_text(_first_present(profile, "weightKg", "weight_kg"))
+    allergies = _clean_profile_list(_first_present(profile, "allergies"))
+    chronics = _clean_profile_list(_first_present(profile, "chronicDiseases", "chronic_diseases"))
+    families = _clean_profile_list(_first_present(profile, "familyHistories", "family_histories"))
+
+    return any([gender, blood_type, height_cm, weight_kg, allergies, chronics, families])
+
 
 def format_profile_summary(profile: dict[str, Any] | None) -> str:
     """
@@ -29,16 +106,36 @@ def format_profile_summary(profile: dict[str, Any] | None) -> str:
     """
     if not profile:
         return "未授权参考个人健康档案"
+    if not has_meaningful_profile(profile):
+        return "未授权或暂无可用个人健康档案"
+
     parts: list[str] = []
-    if profile.get("gender"):
-        parts.append(f"性别:{profile['gender']}")
-    if profile.get("allergies"):
-        parts.append(f"过敏史:{'、'.join(profile['allergies'])}")
-    if profile.get("chronicDiseases"):
-        parts.append(f"慢病史:{'、'.join(profile['chronicDiseases'])}")
-    if profile.get("familyHistories"):
-        parts.append(f"家族史:{'、'.join(profile['familyHistories'])}")
-    return "；".join(parts) if parts else "已授权健康档案（暂无特殊标签）"
+    gender = _clean_profile_text(_first_present(profile, "gender"), treat_markers_as_empty=True)
+    blood_type = _clean_profile_text(
+        _first_present(profile, "bloodType", "blood_type"),
+        treat_markers_as_empty=True,
+    )
+    height_cm = _clean_profile_text(_first_present(profile, "heightCm", "height_cm"))
+    weight_kg = _clean_profile_text(_first_present(profile, "weightKg", "weight_kg"))
+    allergies = _clean_profile_list(_first_present(profile, "allergies"))
+    chronics = _clean_profile_list(_first_present(profile, "chronicDiseases", "chronic_diseases"))
+    families = _clean_profile_list(_first_present(profile, "familyHistories", "family_histories"))
+
+    if gender:
+        parts.append(f"性别:{gender}")
+    if blood_type:
+        parts.append(f"血型:{blood_type}")
+    if height_cm:
+        parts.append(f"身高:{height_cm}cm")
+    if weight_kg:
+        parts.append(f"体重:{weight_kg}kg")
+    if allergies:
+        parts.append(f"过敏史:{'、'.join(allergies)}")
+    if chronics:
+        parts.append(f"慢病史:{'、'.join(chronics)}")
+    if families:
+        parts.append(f"家族史:{'、'.join(families)}")
+    return "；".join(parts)
 
 
 def _build_heuristic_query(state: ConsultGraphState) -> str:

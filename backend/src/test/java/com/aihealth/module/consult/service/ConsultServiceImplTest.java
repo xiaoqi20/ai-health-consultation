@@ -17,6 +17,7 @@ import com.aihealth.common.result.ErrorCode;
 import com.aihealth.common.result.PageVO;
 import com.aihealth.config.AppProperties;
 import com.aihealth.module.consult.client.AiConsultGatewayClient;
+import com.aihealth.module.consult.client.AiConsultGatewayRequest;
 import com.aihealth.module.consult.dto.ConsultAskDTO;
 import com.aihealth.module.consult.entity.ConsultMessage;
 import com.aihealth.module.consult.entity.ConsultMessageAttachment;
@@ -53,7 +54,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -90,6 +93,8 @@ class ConsultServiceImplTest {
     @Mock
     private ObjectProvider<StringRedisTemplate> redisTemplateProvider;
 
+    private AiConsultGatewayClient gatewayClient;
+
     private ConsultServiceImpl consultService;
 
     @BeforeAll
@@ -105,7 +110,7 @@ class ConsultServiceImplTest {
     void setUp() {
         AppProperties properties = new AppProperties();
         properties.getAi().setProvider("mock");
-        AiConsultGatewayClient gatewayClient = new AiConsultGatewayClient(RestClient.create(), properties);
+        gatewayClient = Mockito.spy(new AiConsultGatewayClient(RestClient.create(), properties));
         TransactionTemplate transactionTemplate = new TransactionTemplate(new AbstractPlatformTransactionManager() {
             @Override
             protected Object doGetTransaction() {
@@ -302,5 +307,91 @@ class ConsultServiceImplTest {
 
         consultService.deleteSession(101L, 702L);
         verify(consultSessionMapper).deleteById(702L);
+    }
+
+    @Test
+    @DisplayName("开启授权但档案全空（或仅有姓名和 UNKNOWN 占位值）时不传摘要且不出 PROFILE 引用")
+    void shouldOmitProfileSummaryWhenAuthorizedArchiveIsEmpty() {
+        when(healthLibraryService.listOwnedDocsByIds(101L, List.of())).thenReturn(List.of());
+        when(healthLibraryService.listOwnedConsultFilesByIds(101L, List.of())).thenReturn(List.of());
+        when(healthProfileService.getHealthArchive(101L)).thenReturn(new HealthArchiveVO(
+                new BasicInfoVO("张三", "UNKNOWN", "UNKNOWN", null, null, true),
+                List.of(),
+                List.of(),
+                List.of()
+        ));
+
+        doAnswer(inv -> {
+            ConsultSession session = inv.getArgument(0);
+            session.setId(800L);
+            return 1;
+        }).when(consultSessionMapper).insert(any(ConsultSession.class));
+
+        AtomicLong msgSeq = new AtomicLong(2000L);
+        doAnswer(inv -> {
+            ConsultMessage msg = inv.getArgument(0);
+            msg.setId(msgSeq.incrementAndGet());
+            return 1;
+        }).when(consultMessageMapper).insert(any(ConsultMessage.class));
+
+        ConsultReplyVO reply = consultService.ask(101L, new ConsultAskDTO(
+                null,
+                "GENERAL_QA",
+                "最近容易疲劳是什么原因？",
+                List.of(),
+                List.of()
+        ));
+
+        ArgumentCaptor<AiConsultGatewayRequest> captor = ArgumentCaptor.forClass(AiConsultGatewayRequest.class);
+        verify(gatewayClient).consult(captor.capture());
+        assertThat(captor.getValue().profileSummary()).isNull();
+        assertThat(reply.summaryCard().references())
+                .extracting("sourceType")
+                .doesNotContain("PROFILE");
+    }
+
+    @Test
+    @DisplayName("开启授权且填有有效基础信息时透传归一化摘要并输出 PROFILE 引用")
+    void shouldPassNormalizedProfileSummaryWhenBasicMetricsExist() {
+        when(healthLibraryService.listOwnedDocsByIds(101L, List.of())).thenReturn(List.of());
+        when(healthLibraryService.listOwnedConsultFilesByIds(101L, List.of())).thenReturn(List.of());
+        when(healthProfileService.getHealthArchive(101L)).thenReturn(new HealthArchiveVO(
+                new BasicInfoVO("李四", "FEMALE", "UNKNOWN", new BigDecimal("165.0"), null, true),
+                List.of(),
+                List.of(),
+                List.of()
+        ));
+
+        doAnswer(inv -> {
+            ConsultSession session = inv.getArgument(0);
+            session.setId(801L);
+            return 1;
+        }).when(consultSessionMapper).insert(any(ConsultSession.class));
+
+        AtomicLong msgSeq = new AtomicLong(2100L);
+        doAnswer(inv -> {
+            ConsultMessage msg = inv.getArgument(0);
+            msg.setId(msgSeq.incrementAndGet());
+            return 1;
+        }).when(consultMessageMapper).insert(any(ConsultMessage.class));
+
+        ConsultReplyVO reply = consultService.ask(101L, new ConsultAskDTO(
+                null,
+                "GENERAL_QA",
+                "日常作息和饮食有什么建议？",
+                List.of(),
+                List.of()
+        ));
+
+        ArgumentCaptor<AiConsultGatewayRequest> captor = ArgumentCaptor.forClass(AiConsultGatewayRequest.class);
+        verify(gatewayClient).consult(captor.capture());
+        AiConsultGatewayRequest.ProfileSummary summary = captor.getValue().profileSummary();
+        assertThat(summary).isNotNull();
+        assertThat(summary.gender()).isEqualTo("FEMALE");
+        assertThat(summary.bloodType()).isEmpty();
+        assertThat(summary.heightCm()).isEqualTo("165.0");
+        assertThat(reply.summaryCard().references())
+                .extracting("sourceType")
+                .contains("PROFILE");
     }
 }

@@ -243,3 +243,68 @@ async def test_llm_runtime_failure_degrades_gracefully(
     assert body["provider"] == "fallback"
     assert "以上内容仅供健康参考" in body["disclaimer"]
     assert get_container is not None
+
+
+async def test_consult_ignores_empty_or_placeholder_profile_summary(client: AsyncClient) -> None:
+    """
+    校验传入空字典或仅含 UNKNOWN 占位符的 profileSummary 时，不生成 PROFILE 引用
+
+    @param client 异步 HTTP 测试客户端
+    @return None
+    @author xiaoqi
+    @date 2026-12-07
+    """
+    for empty_profile in (
+        {},
+        {
+            "gender": "UNKNOWN",
+            "bloodType": "UNKNOWN",
+            "heightCm": "",
+            "weightKg": "",
+            "allergies": [],
+            "chronicDiseases": [],
+            "familyHistories": [],
+        },
+    ):
+        resp = await client.post(
+            "/internal/ai/consult",
+            json={
+                "userId": 1004,
+                "sessionType": "GENERAL_QA",
+                "question": "高血压平时居家测量血压有什么规范和注意事项？",
+                "profileSummary": empty_profile,
+            },
+            headers={INTERNAL_TOKEN_HEADER: TEST_INTERNAL_TOKEN},
+        )
+        assert resp.status_code == 200
+        refs = resp.json()["summaryCard"]["references"]
+        assert all(r["sourceType"] != "PROFILE" for r in refs)
+
+
+async def test_consult_emits_profile_reference_when_basic_metrics_present(client: AsyncClient) -> None:
+    """
+    校验仅填有有效基础生理信息（如性别与身高）时正常生成 PROFILE 引用
+
+    @param client 异步 HTTP 测试客户端
+    @return None
+    @author xiaoqi
+    @date 2026-12-07
+    """
+    resp = await client.post(
+        "/internal/ai/consult",
+        json={
+            "userId": 1005,
+            "sessionType": "GENERAL_QA",
+            "question": "高血压平时居家测量血压有什么规范和注意事项？",
+            "profileSummary": {
+                "gender": "女",
+                "heightCm": "165",
+            },
+        },
+        headers={INTERNAL_TOKEN_HEADER: TEST_INTERNAL_TOKEN},
+    )
+    assert resp.status_code == 200
+    refs = resp.json()["summaryCard"]["references"]
+    profile_refs = [r for r in refs if r["sourceType"] == "PROFILE"]
+    assert len(profile_refs) == 1
+    assert profile_refs[0]["title"] == "本人健康档案（已授权参考）"

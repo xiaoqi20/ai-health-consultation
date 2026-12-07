@@ -29,7 +29,19 @@ public record AiConsultGatewayRequest(
     public record HistoryItem(String role, String content) {
     }
 
-    /** 脱敏健康档案摘要（严禁传真实姓名、手机号等直接身份标识） */
+    /**
+     * 脱敏健康档案摘要（严禁传真实姓名、手机号等直接身份标识）
+     *
+     * @param gender          性别（有效生理性别文本）
+     * @param bloodType       血型（有效血型文本）
+     * @param heightCm        身高（厘米）
+     * @param weightKg        体重（千克）
+     * @param allergies       已知过敏史列表
+     * @param chronicDiseases 慢性病史列表
+     * @param familyHistories 家族病史列表
+     * @author xiaoqi
+     * @date 2026-12-01
+     */
     public record ProfileSummary(
             String gender,
             String bloodType,
@@ -39,6 +51,63 @@ public record AiConsultGatewayRequest(
             List<String> chronicDiseases,
             List<String> familyHistories
     ) {
+
+        /**
+         * 判断脱敏档案是否包含至少一项有效非空健康信息（排除未填写占位值）
+         *
+         * @return true 表示存在有效档案内容，false 表示为空档案或仅含占位值
+         * @author xiaoqi
+         * @date 2026-12-07
+         */
+        public boolean hasMeaningfulContent() {
+            return hasEffectiveMarkerText(gender)
+                    || hasEffectiveMarkerText(bloodType)
+                    || hasNonBlankText(heightCm)
+                    || hasNonBlankText(weightKg)
+                    || hasNonBlankItem(allergies)
+                    || hasNonBlankItem(chronicDiseases)
+                    || hasNonBlankItem(familyHistories);
+        }
+
+        /**
+         * 判断基础分类文本是否非空且不属于未填写占位值
+         *
+         * @param value 待校验文本
+         * @return true 表示有效文本
+         * @author xiaoqi
+         * @date 2026-12-07
+         */
+        private static boolean hasEffectiveMarkerText(String value) {
+            if (!hasNonBlankText(value)) {
+                return false;
+            }
+            String normalized = value.trim();
+            return !"UNKNOWN".equalsIgnoreCase(normalized) && !"未知".equals(normalized);
+        }
+
+        /**
+         * 判断字符串是否包含非空白字符
+         *
+         * @param value 待校验文本
+         * @return true 表示非空且非纯空白
+         * @author xiaoqi
+         * @date 2026-12-07
+         */
+        private static boolean hasNonBlankText(String value) {
+            return value != null && !value.isBlank();
+        }
+
+        /**
+         * 判断字符串列表是否至少包含一条非空白记录
+         *
+         * @param items 字符串列表
+         * @return true 表示至少存在一条有效记录
+         * @author xiaoqi
+         * @date 2026-12-07
+         */
+        private static boolean hasNonBlankItem(List<String> items) {
+            return items != null && items.stream().anyMatch(ProfileSummary::hasNonBlankText);
+        }
     }
 
     /** 关联的健康资料库记录摘要 */
