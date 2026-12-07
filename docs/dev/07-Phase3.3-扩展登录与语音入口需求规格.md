@@ -2,7 +2,8 @@
 
 > **对应原型**：[05_账号密码登录.png](../../prototype/05_账号密码登录.png)、[06_注册.png](../../prototype/06_注册.png)、[07_找回密码.png](../../prototype/07_找回密码.png)、[08_密码-手机号找回.png](../../prototype/08_密码-手机号找回.png)、[09_修改密码.png](../../prototype/09_修改密码.png)、[13_输入状态.png](../../prototype/13_输入状态.png)  
 > **对应 PRD**：`ACC-02`、`ACC-03`、`ACC-07`、`AI-06`  
-> **关联契约**：[03-用户端接口契约草案.md](./03-用户端接口契约草案.md)｜[02-用户端路由与原型映射表.md](./02-用户端路由与原型映射表.md)
+> **关联契约**：[03-用户端接口契约草案.md](./03-用户端接口契约草案.md)｜[02-用户端路由与原型映射表.md](./02-用户端路由与原型映射表.md)  
+> **修订（2026-12-07）**：语音输入升级为流式识别（边说边出字、实时纠错）；ASR 配置与 LLM 解耦并改用流式识别服务；补充降级红线、超时预算与合规要求。
 
 ---
 
@@ -11,13 +12,13 @@
 ### 1.1 纳入范围
 - **账号密码认证体系**（原型 `05`–`09`｜PRD `ACC-02`、`ACC-03`）：手机号 + 密码登录、手机号注册并设置密码、忘记密码找回重置、设置页首次设置密码与修改密码。
 - **微信快捷登录与账号绑定**（原型 `03`/`05`｜PRD `ACC-07`）：微信小程序 `wx.login` 全栈闭环（支持真实配置与本地模拟开关）、首次微信登录绑定手机号、设置页查看绑定状态与解绑；Apple 登录在微信小程序端按条件编译隐藏，非小程序端做平台提示。
-- **AI 问诊语音输入**（原型 `13`｜PRD `AI-06`）：AI 问一问输入框麦克风能力检测、前置权限说明与被拒引导、录音交互与取消、`backend/` 鉴权代理（音频不落盘）+ `ai-service/` 统一转写（支持 `mock` 离线演示与 OpenAI 兼容真实 ASR）、转写文本回填输入框并保留文字回退。
+- **AI 问诊流式语音输入**（原型 `13`｜PRD `AI-06`）：AI 问一问输入框麦克风能力检测、前置权限说明与被拒引导、录音交互与取消；经 `backend/` 鉴权与流式代理（音频始终不落盘）接入 `ai-service/` 统一流式转写（`mock` 离线演示 / 云实时识别），识别文本在输入框中**边说边持续上屏、实时纠错**；流式不可用时自动回退整段转写，并保留文字输入回退。
 
 ### 1.2 明确排除项与红线
 - **不新增邮箱 / 用户名登录字段**：复用既有用户表预留的密码哈希与微信 OpenID 字段，**零数据库改表（不新增 Flyway 迁移脚本）**。
 - **不纳入专家语音 / 视频咨询**：维持现有文字咨询及“待供应商、排班与计费规则确认后开放”的说明。
-- **音频流阅后即焚**：语音仅在内存中流式转发至 `ai-service/` 完成转写，用完即释放，**严禁**写入 `backend/uploads/`、本地磁盘或对象存储，且日志禁止打印敏感病症全文与密钥。
-- **小程序直连红线**：`miniapp/` 仅调用 Java `backend/` `/api/app/**` 接口，严禁直连 `ai-service/` 或外部第三方语音/微信接口。
+- **音频流阅后即焚**：流式音频帧与整段音频仅在内存中转发至 `ai-service/` 完成转写，会话结束即释放，**严禁**写入 `backend/uploads/`、本地磁盘或对象存储，且日志禁止打印音频内容、转写病症全文与密钥。
+- **小程序直连红线**：`miniapp/` 仅调用 Java `backend/` 的 `/api/app/**` 接口与 `wss` 语音流通道，严禁直连 `ai-service/` 或外部第三方语音/微信接口。
 
 ---
 
@@ -118,43 +119,81 @@
 
 ---
 
-## 4. 模块三：AI 问诊语音输入入口（原型 `13`｜PRD `AI-06`）
+## 4. 模块三：AI 问诊流式语音输入入口（原型 `13`｜PRD `AI-06`）
 
 ### 4.1 小程序交互与权限规范（`/pages/ai-chat/index`）
+
 1. **能力检测与环境回退**：
-   - 点击输入框右侧麦克风图标时，先检测 `typeof uni.getRecorderManager === 'function'`；
+   - 点击输入框右侧麦克风图标时，先检测 `typeof uni.getRecorderManager === 'function'` 与 `typeof uni.connectSocket === 'function'`；
    - 不支持录音的环境（如部分 H5 浏览器）直接提示「当前环境暂不支持语音录入，请使用文字输入」，并自动聚焦文字输入框。
 2. **前置用途说明与权限引导**：
-   - 首次触发录音或未授予 `scope.record` 权限时，先弹窗向用户说明用途：「需要使用您的麦克风录制健康咨询语音，并转换为文字填入提问框，录音不会永久保存」；
+   - 首次触发录音或未授予 `scope.record` 权限时，先弹窗向用户说明用途：「需要使用您的麦克风录制健康咨询语音，并实时转换为文字填入提问框；语音仅用于本次转写，不会保存在我方服务器」；
    - 若用户拒绝麦克风权限，弹窗提供「去开启权限」（调用 `uni.openSetting`）与「改用文字输入」两个清晰操作，绝不阻塞主流程文字问答。
 3. **录音交互细节**：
-   - 打开底部语音录制面板（支持点击「开始录音 / 完成转写」与「取消」操作）：
-     - 展示实时录音计时（`00:01` ~ `01:00`）与声波反馈动画；
-     - 录音参数：`format: 'mp3'`、`sampleRate: 16000`、`numberOfChannels: 1`、`encodeBitRate: 48000`；
-     - 录音时长 `< 1` 秒：提示「说话时间太短，请重新录入」，不发起上传；
-     - 达到 `60` 秒上限：自动停止录音并触发上传转写。
-4. **转写回填与可编辑原则**：
-   - 上传期间展示「正在识别语音…」状态，支持取消等待；
-   - 转写成功后，将识别文本**追加回填至提问输入框**（不直接自动发送给 AI，允许用户核对、修改或补充病历附件后主动点击发送）；
-   - 若服务端返回 `degraded: true`（如本地 `mock` 演示模式），给出轻量提示「当前为模拟语音转写结果，可编辑后发送」；
-   - 若识别失败或内容为空，Toast 提示「未识别到清晰语音，请重试或改用文字输入」，保留输入框既有内容不丢失。
+   - 打开底部语音面板并建立流式转写会话，展示实时录音计时（`00:01` ~ `01:00`）与声波反馈动画；
+   - 录音参数：`format: 'PCM'`、`sampleRate: 16000`、`numberOfChannels: 1`、`frameSize: 3`（约 100ms/帧；iOS 实际回调字节可能与设置值不同，实现以 `frameBuffer` 实际长度为准），帧数据以二进制经 `uni.connectSocket` 上行；
+   - 录音时长 `< 1` 秒且未产生识别文本：提示「说话时间太短，请重新录入」，不发起转写会话；
+   - 达到 `60` 秒上限：自动停止录音并收尾；
+   - 支持「完成」（停止并保留本次转写文本）与「取消」（丢弃本次转写并恢复进入语音输入前的文本）两种操作。
+4. **流式上屏与实时纠错（核心）**：
+   - 输入框渲染由「已定稿文本（正常颜色）」+「当前句候选文本（浅灰/虚下划线，标识“识别中，可能变化”）」两部分组成；
+   - 同一句收到新的候选（`partial`）时**整体替换**该句候选文本，形成用户可感知的实时纠错；该句定稿（`final`）到达后以最终文本并入定稿区并清除候选；
+   - 句切分与标点由语音识别服务自动完成；用户点击「完成」立即触发尾部定稿；
+   - 收尾后 `2s` 内完成文本合并，输入框恢复完全可编辑（支持用户手工改正错别字）；
+   - 输入框已有文字时，语音文本追加到末尾并以换行分隔，不覆盖用户已输入内容；
+   - 转写全程不自动发送，由用户核对、修改后主动点击发送（医疗安全红线）。
+5. **降级与失败处理**：
+   - 会话建立失败、首个候选超过 `3s` 或上游异常：提示「流式识别暂不可用，已切换整段识别」，客户端将本地内存缓冲的本次 PCM 帧封装为 WAV 后自动回退调用整段转写接口（见 4.3），期间展示「正在识别语音…」；
+   - 整段转写仍失败：Toast 提示「未识别到清晰语音，请重试或改用文字输入」，保留输入框既有内容不丢失；
+   - `mock` 模式：按时间节奏模拟 `partial → final` 流式事件，并以 `degraded = true` 明示「当前为模拟语音转写结果，可编辑后发送」。
 
-### 4.2 服务端代理与 ASR 分层设计
-1. **Java `backend/` 代理接口（`POST /api/app/consult/voice/transcribe`）**：
-   - 强校验患者端 Bearer JWT，记录脱敏请求日志（不记录音频内容与转写病症全文）；
-   - 入参校验：音频文件非空、允许格式 `mp3 / wav / m4a / aac / webm`、文件大小 `≤ 5MB`、可选 `durationSec` 在 `1~60` 之间；
-   - 频控保护：单用户每分钟最多发起 **10 次** 语音转写请求（Redis + 内存降级限流）；
-   - 内存直转：直接将内存中的音频字节流通过 `RestClient` 转发至 Python `ai-service/` `/internal/ai/transcribe`，**不落盘**；
-   - 异常降级：当 `ai-service/` 超时或不可用时，按 `app.ai.fallback-enabled` 策略安全降级或返回可理解错误码引导文字输入。
-2. **Python `ai-service/` 转写接口（`POST /internal/ai/transcribe`）**：
-   - 强制校验 `X-Internal-Token` 请求头；
-   - 在 `ai-service/app/core/config.py` 新增 ASR 配置项：
-     - `ASR_PROVIDER`（默认跟随 `AI_PROVIDER`，支持 `mock` / `openai_compatible`）
-     - `ASR_BASE_URL`（未单独设置时复用 `LLM_BASE_URL`）
-     - `ASR_API_KEY`（未单独设置时复用 `LLM_API_KEY`）
-     - `ASR_MODEL`（默认 `whisper-1`）
-   - **`mock` 模式**：校验上传音频非空后，稳定返回常见健康咨询演示文本（结合音频时长/字节摘要挑选，标记 `provider="mock", degraded=true`），保障离线开发、测试与演示可复现；
-   - **真实模式（`openai_compatible`）**：使用异步 `httpx` 调用 `{ASR_BASE_URL}/audio/transcriptions`（`multipart/form-data`，`language="zh"`），解析返回文本并过滤空白内容；上游异常时记录脱敏日志并回退或返回降级提示。
+### 4.2 流式架构与消息协议
+
+链路：`miniapp` --wss→ `backend` `/ws/app/consult/voice/stream` --ws（内部）→ `ai-service` `/internal/ai/transcribe/stream` --wss→ 云实时语音识别服务。
+
+1. **鉴权**：`backend/` 在 WebSocket 握手阶段校验患者端 Bearer JWT（优先 `Authorization` 请求头，环境不支持时以 `token` 查询参数兜底且日志脱敏），鉴权通过后分配 `sessionId`；`ai-service/` 侧强制校验 `X-Internal-Token`。
+2. **上行帧协议**（客户端 → 服务端）：
+   - 控制帧（JSON 文本）：`start`（`format = pcm`、`sampleRate = 16000`、`channels = 1`、`durationCapSec = 60`）、`stop`、`cancel`；
+   - 音频帧（二进制）：PCM 16bit 小端、单声道、16kHz，约 100ms/帧。
+3. **下行事件协议**（服务端 → 客户端）：
+   - `ready`：会话建立；
+   - `partial`：`{ segmentId, text }`，当前句候选文本（同句替换语义）；
+   - `final`：`{ segmentId, text }`，句子定稿文本（含标点）；
+   - `done`：`{ text }`，收尾后的汇总文本；
+   - `error`：`{ code, message, fallback }`，`fallback = "batch"` 表示建议回退整段转写。
+4. **超时与保护**：握手 `5s`；上游首个候选 `3s`；空闲 `15s` 自动关闭；单会话硬上限 `75s`；单用户并发 `1` 路、每分钟最多建立 `10` 次会话（Redis + 内存降级限流）。
+5. **音频零持久化**：三端全程内存直传，不落盘、不进对象存储、不写日志；会话结束立即释放缓冲。客户端仅在内存中临时缓冲本次 PCM 帧用于兜底封装 WAV，会话结束即清空。
+
+### 4.3 服务端代理与 ASR 分层设计
+
+1. **Java `backend/` 代理**：
+   - **流式主链路 `WS /ws/app/consult/voice/stream`**：完成 JWT 鉴权与限流后，仅做二进制帧与事件的双向透明转发，使用 JDK `java.net.http.WebSocket` 连接 `ai-service/`，不引入第三方 WebSocket 客户端库；
+   - **整段兜底链路 `POST /api/app/consult/voice/transcribe`**：强校验 Bearer JWT；入参校验音频非空、允许格式 `wav / mp3 / m4a / aac / webm`、文件大小 `≤ 5MB`；**以音频头解析真实时长**，客户端 `durationSec` 仅作提示，超过 `62s` 直接拒收；频控单用户每分钟最多 `10` 次（Redis + 内存降级限流）；内存直转 `ai-service/`，转发超时 `30s`；
+   - **上传限制**：`spring.servlet.multipart.max-file-size=5MB`、`max-request-size=6MB`（默认 1MB 会导致 5MB 音频直接拒绝）。
+2. **Python `ai-service/` 转写服务**：
+   - **流式接口 `WS /internal/ai/transcribe/stream`**：桥接云实时识别会话（默认 DashScope `fun-asr-realtime`，可切换 `qwen-audio-3.1-asr-flash-streaming`），将上游中间结果映射为 `partial / final` 事件；全局并发上限 `ASR_MAX_CONCURRENCY`，超限返回 `error` 触发端侧降级；
+   - **整段接口 `POST /internal/ai/transcribe`**：将整段音频一次性喂入同一流式识别通道并汇总 `final` 返回，**不依赖** `/audio/transcriptions` 兼容端点；
+   - **医疗热词**：内置药名、症状、检查项热词表随会话下发（如「二甲双胍」不被误识为「二甲双瓜」），提升医学名词准确率，支持后续由管理端维护扩展；
+   - **`mock` 模式**：按时间节奏模拟 `partial → final` 事件与整段文本，保证离线开发、测试与演示可复现，标记 `provider = "mock", degraded = true`；
+   - **配置解耦（修复项）**：ASR 连接参数独立于 LLM 配置，**禁止**默认复用 `LLM_BASE_URL` / `LLM_API_KEY`；未配置真实 ASR 时一律按 `mock` 处理并在响应与端侧明示降级。
+
+### 4.4 合规、隐私与降级红线
+
+- 小程序「用户隐私保护指引」必须声明麦克风用途及第三方语音识别处理方，文案包含「语音仅用于转换为文字，不保存于我方服务器」；
+- 转写文本属健康敏感信息，日志禁止打印转写全文；接口错误信息不得回显音频内容；
+- **严禁静默降级**：`degraded = true` 必须在端侧明示；生产环境上游异常时不得以 mock 文本顶替真实转写结果，mock 仅用于离线开发与演示环境。
+
+### 4.5 方案选型说明（为何不用现成插件与 SDK）
+
+| 候选方案 | 结论 | 原因 |
+|---|---|---|
+| 微信同声传译插件（WechatSI） | 不采用 | 仅企业/政府/媒体/组织主体小程序可添加，个人主体不可用；识别数据经微信通道，健康语音的隐私披露与可控性不满足本项目要求 |
+| 阿里云 NLS 小程序 SDK 直连 | 不采用 | 小程序需直连 `nls-gateway` 外部域名，违反「小程序只连 backend」红线 |
+| 自建流式链路（本方案） | 采用 | 全链路自有可控、统一鉴权与限流、音频不落盘；默认使用与既有百炼账号一致的实时识别服务，并保留 `mock` 离线演示 |
+
+### 4.6 演进预留
+
+后续如开放「AI 语音播报 / 语音对话」：优先评估一体化 Realtime 方案（如百炼 `Qwen-Omni-Realtime`、豆包端到端实时语音，内置语音轮次检测与打断能力），**不自行拼接** ASR + LLM + TTS 三件套；本期不包含 TTS 与语音对话。
 
 ---
 
@@ -175,13 +214,15 @@
 | 设置/修改登录密码 | `PUT /api/app/user/password` | 需登录 | `mode`（`SET_BY_SMS`/`CHANGE_BY_OLD`/`CHANGE_BY_SMS`）, `oldPassword?`, `smsCode?`, `newPassword` | `null` |
 | 已登录账号绑定微信 | `POST /api/app/user/wechat/bind` | 需登录 | `code` | `UserProfileVO` |
 | 已登录账号解绑微信 | `DELETE /api/app/user/wechat/bind` | 需登录 | — | `UserProfileVO` |
-| AI 问诊语音转文字 | `POST /api/app/consult/voice/transcribe` | 需登录 | `multipart/form-data`: `file`（≤5MB）, `durationSec?` | `{ text, durationSec, provider, degraded }` |
+| AI 问诊语音流式转写（主链路） | `WS /ws/app/consult/voice/stream` | 需登录（握手 JWT） | 控制帧 `start/stop/cancel` + PCM 音频二进制帧 | 事件 `ready/partial/final/done/error` |
+| AI 问诊语音整段转写（兜底） | `POST /api/app/consult/voice/transcribe` | 需登录 | `multipart/form-data`: `file`（≤5MB，含 WAV）, `durationSec?`（仅作提示） | `{ text, durationSec, provider, degraded }` |
 
 ### 5.2 AI 内部服务接口（`ai-service/`）
 
 | 能力 | 方法与路径 | 鉴权 | 请求体 | 响应体 |
 |---|---|---|---|---|
-| 语音转文字 | `POST /internal/ai/transcribe` | `X-Internal-Token` | `multipart/form-data`: `file`, `language="zh"`, `duration_sec?` | `{ text, language, provider, degraded }` |
+| 流式语音转写 | `WS /internal/ai/transcribe/stream` | `X-Internal-Token` | 同外部控制帧 + PCM 音频帧 | `partial / final / done / error` 事件 |
+| 整段语音转写（兜底） | `POST /internal/ai/transcribe` | `X-Internal-Token` | `multipart/form-data`: `file`, `language="zh"` | `{ text, language, provider, degraded }` |
 
 ### 5.3 新增环境变量清单（仅写入 `.env.example` 与配置类，严禁提交真实密钥）
 
@@ -190,10 +231,15 @@
 | `backend/` | `WX_MOCK_ENABLED` | `true` | 是否开启微信登录本地模拟模式 |
 | `backend/` | `WX_APP_ID` | 空 | 微信小程序 AppID（关闭模拟模式时必填） |
 | `backend/` | `WX_APP_SECRET` | 空 | 微信小程序 AppSecret（关闭模拟模式时必填） |
-| `ai-service/` | `ASR_PROVIDER` | 跟随 `AI_PROVIDER` | 语音识别模式：`mock` / `openai_compatible` |
-| `ai-service/` | `ASR_BASE_URL` | 跟随 `LLM_BASE_URL` | OpenAI 兼容 ASR 服务地址 |
-| `ai-service/` | `ASR_API_KEY` | 跟随 `LLM_API_KEY` | ASR 服务密钥 |
-| `ai-service/` | `ASR_MODEL` | `whisper-1` | 语音识别模型名称 |
+| `backend/` | `APP_AI_VOICE_STREAM_ENABLED` | `true` | 是否启用流式语音链路（关闭时语音直接走整段兜底） |
+| `ai-service/` | `ASR_PROVIDER` | `mock` | 语音识别模式：`mock` / `dashscope_realtime`；独立于 `AI_PROVIDER`，禁止联动 LLM 地址 |
+| `ai-service/` | `ASR_API_KEY` | 空 | 云语音识别密钥（真实模式必填，可与百炼 LLM 密钥相同） |
+| `ai-service/` | `ASR_MODEL` | `fun-asr-realtime` | 流式识别模型（可切换 `qwen-audio-3.1-asr-flash-streaming`） |
+| `ai-service/` | `ASR_WS_URL` | 空 | 云语音识别实时端点（留空使用官方默认，支持私有化替换） |
+| `ai-service/` | `ASR_MAX_CONCURRENCY` | `8` | 单实例并行流式识别会话上限 |
+| `ai-service/` | `ASR_SESSION_MAX_SECONDS` | `60` | 单次流式识别会话最长秒数 |
+
+> 补充（非环境变量）：`backend/` 需配置 `spring.servlet.multipart.max-file-size=5MB` / `max-request-size=6MB`；小程序后台需将后端域名加入 **socket 合法域名** 才能建立 `wss` 连接。
 
 ---
 
@@ -206,8 +252,11 @@
 2. **微信快捷登录闭环**：
    - 微信小程序端隐藏 Apple 图标；微信登录支持模拟模式与真实 `wx.login` 模式；未绑定微信通过 `bindTicket` 绑定手机号（未注册自动建号、已注册未绑微信保留历史数据、已绑他号拒绝覆盖并引导解绑）；二次微信登录直进首页。
    - 设置页展示微信绑定状态，支持登录态下绑定与二次确认解绑。
-3. **语音输入闭环**：
+3. **流式语音输入闭环**：
    - 首次触发麦克风展示用途说明；拒绝权限提供「去开启权限」与「改用文字输入」回退；不支持录音的环境直接提示并聚焦文字输入框。
-   - 录音 `<1s` 拦截、最长 `60s` 自动停止、支持取消；转写结果回填输入框可编辑后再发；`AI_PROVIDER=mock` 离线稳定演示，`ai-service` 异常时平滑降级不阻塞文字提问；磁盘零音频残留。
+   - 说话过程中输入框 `≤1.5s` 出现候选文本；同一句候选随识别持续被整体替换（可感知的实时纠错），句定稿后候选转为正常文本并保持可编辑；全程不自动发送。
+   - 「完成」收尾 `2s` 内合并文本；「取消」丢弃本次转写并恢复进入前文本；录音 `<1s` 拦截、最长 `60s` 自动停止；输入框既有内容不被覆盖。
+   - 医疗热词样例（如「二甲双胍」）不被误识；流式链路失败自动回退整段转写，再失败则 Toast 引导文字输入且内容不丢失；`mock` 离线稳定演示且 `degraded=true` 端侧明示；三端磁盘/对象存储零音频残留、日志无转写全文。
+   - 小程序后台 socket 合法域名配置完成，微信真机可建立 `wss` 连接并完成一次完整流式转写。
 4. **全栈构建与测试验证**：
    - `mvn -f backend/pom.xml test`、`uv --directory ai-service run pytest`、`pnpm --dir miniapp type-check` 与 `pnpm --dir miniapp build:mp-weixin` 均零报错通过，并覆盖上述核心分支的自动化单测。
