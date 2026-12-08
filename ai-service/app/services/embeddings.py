@@ -97,11 +97,14 @@ class EmbeddingService:
         """
         # 1、校验是否存在可用的外部 Embedding 访问凭证
         if self._settings.has_embedding_credentials:
+            # 百炼兼容接口要求纯文本入参，且单次最多 10 条文本
             self._client = OpenAIEmbeddings(
                 model=self._settings.embedding_model,
                 api_key=self._settings.embedding_api_key,
                 base_url=self._settings.embedding_base_url,
                 timeout=self._settings.llm_timeout_seconds,
+                chunk_size=10,
+                check_embedding_ctx_length=False,
             )
             self._use_mock = False
             logger.info(
