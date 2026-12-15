@@ -129,11 +129,12 @@ class AppConsultControllerTest {
                 List.of("注意观察体温变化"),
                 List.of(new ConsultReferenceVO("PROFILE", null, "本人健康档案（已授权参考）")),
                 List.of("NEARBY_HOSPITAL", "EXP_CONSULT"),
-                "若出现持续高热或胸痛请立即线下急诊就医。"
+                "若症状持续超过 3 天未缓解建议预约门诊面诊。",
+                ""
         );
         when(consultService.ask(eq(101L), any())).thenReturn(new ConsultReplyVO(
-                1001L, 2001L, 2002L, "嗓子干痛", "SYMPTOM_ANALYSIS",
-                "建议多喝温水并注意休息。", card,
+                1001L, 2001L, 2002L, "嗓子干痛", "SYMPTOM_ANALYSIS", "ANALYSIS",
+                "建议多喝温水并注意休息。", card, "",
                 "以上内容仅供健康参考，不能替代专业医生的面诊、诊断或处方。",
                 false, "2026-12-01 22:00:00"
         ));
@@ -144,6 +145,7 @@ class AppConsultControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.sessionId").value(1001))
+                .andExpect(jsonPath("$.data.replyType").value("ANALYSIS"))
                 .andExpect(jsonPath("$.data.summaryCard.title").value("健康参考分析"))
                 .andExpect(jsonPath("$.data.disclaimer").exists());
 
@@ -158,8 +160,8 @@ class AppConsultControllerTest {
                 .andExpect(jsonPath("$.data.total").value(1));
 
         when(consultService.listSessionMessages(101L, 1001L)).thenReturn(List.of(
-                new ConsultMessageVO(2001L, 1001L, "USER", "嗓子干痛怎么办",
-                        List.of(), null, "", "SUCCESS", "2026-12-01 22:00:00")
+                new ConsultMessageVO(2001L, 1001L, "USER", "嗓子干痛怎么办", null,
+                        List.of(), null, "", "", "SUCCESS", "2026-12-01 22:00:00")
         ));
         mockMvc.perform(get("/api/app/consult/sessions/1001/messages")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken))

@@ -13,6 +13,9 @@ import com.aihealth.common.result.ErrorCode;
 import com.aihealth.common.result.PageVO;
 import com.aihealth.config.AppProperties;
 import com.aihealth.module.auth.vo.LibraryTagSummaryVO;
+import com.aihealth.module.library.client.AiDocumentParseGatewayClient;
+import com.aihealth.module.library.client.DocumentParseGatewayRequest;
+import com.aihealth.module.library.client.DocumentParseGatewayResponse;
 import com.aihealth.module.library.dto.CreateHealthDocDTO;
 import com.aihealth.module.library.entity.HealthDoc;
 import com.aihealth.module.library.entity.HealthFile;
@@ -32,6 +35,7 @@ import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.concurrent.Executor;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,6 +45,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
 
@@ -338,5 +343,117 @@ class HealthLibraryServiceImplTest {
         libraryService.deleteConsultTempFile(101L, 901L);
         verify(healthFileMapper).deleteById(901L);
         assertThat(Files.exists(tempUploadDir.resolve(saved.getStorageKey()))).isFalse();
+    }
+
+    @Test
+    @DisplayName("新建资料应自动触发后台解析并回写提取结果，支持重新解析、防越权与问诊上下文透传")
+    void shouldAutoParseOnCreateAndSupportReparseAndConsultContexts() throws Exception {
+        AppProperties parseProps = new AppProperties();
+        parseProps.getStorage().setUploadDir(tempUploadDir.toString());
+        parseProps.getAi().setDocParseEnabled(true);
+        AiDocumentParseGatewayClient parseGateway = Mockito.mock(AiDocumentParseGatewayClient.class);
+        Executor syncExecutor = Runnable::run;
+
+        HealthLibraryServiceImpl autoService = new HealthLibraryServiceImpl(
+                healthDocMapper,
+                healthFileMapper,
+                localFileStorageService,
+                parseGateway,
+                parseProps,
+                syncExecutor
+        );
+
+        String relKey = "library/101/20261215/lab.pdf";
+        Path physicalFile = tempUploadDir.resolve(relKey);
+        Files.createDirectories(physicalFile.getParent());
+        Files.writeString(physicalFile, "%PDF-1.4\n%ok");
+
+        HealthFile fileEntity = new HealthFile();
+        fileEntity.setId(601L);
+        fileEntity.setUserId(101L);
+        fileEntity.setBizType("HEALTH_DOC");
+        fileEntity.setDocId(null);
+        fileEntity.setOriginalName("lab.pdf");
+        fileEntity.setStorageKey(relKey);
+        fileEntity.setFileExt("pdf");
+        fileEntity.setMimeType("application/pdf");
+        fileEntity.setFileSize(20L);
+
+        HealthDoc savedDoc = new HealthDoc();
+        savedDoc.setId(501L);
+        savedDoc.setUserId(101L);
+        savedDoc.setTitle("近期检验报告");
+        savedDoc.setDocType("LAB_REPORT");
+        savedDoc.setVisitDate(LocalDate.of(2026, 12, 10));
+        savedDoc.setOcrStatus("SUCCESS");
+        savedDoc.setOcrText("【检验指标摘录】空腹血糖 7.1 mmol/L");
+        savedDoc.setCreatedAt(LocalDateTime.now());
+
+        when(healthFileMapper.selectList(any())).thenReturn(List.of(fileEntity));
+        when(healthFileMapper.update(isNull(), any())).thenReturn(1);
+        doAnswer(inv -> {
+            HealthDoc docArg = inv.getArgument(0);
+            docArg.setId(501L);
+            return 1;
+        }).when(healthDocMapper).insert(any(HealthDoc.class));
+        when(healthDocMapper.selectById(501L)).thenReturn(savedDoc);
+        when(parseGateway.parseDocuments(any(DocumentParseGatewayRequest.class)))
+                .thenReturn(
+                        new DocumentParseGatewayResponse(
+                                "SUCCESS", "LAB_REPORT", "GOOD", "2026-12-10", 1, 1, "共1页，已全部解析",
+                                "空腹血糖偏高", "【检验指标摘录】空腹血糖 7.1 mmol/L", false, "", List.of(), "openai", false
+                        )
+                )
+                .thenReturn(
+                        new DocumentParseGatewayResponse(
+                                "FAILED", "UNKNOWN", "UNKNOWN", "", 0, 0, "",
+                                "", "解析超时", false, "", List.of("解析服务超时"), "fallback", true
+                        )
+                );
+
+        HealthDocVO created = autoService.createDoc(101L, new CreateHealthDocDTO(
+                "LAB_REPORT", LocalDate.of(2026, 12, 10), "近期检验报告", "复查", List.of(601L)
+        ));
+        assertThat(created.ocrStatus()).isEqualTo("PENDING");
+
+        ArgumentCaptor<DocumentParseGatewayRequest> reqCaptor = ArgumentCaptor.forClass(DocumentParseGatewayRequest.class);
+        verify(parseGateway).parseDocuments(reqCaptor.capture());
+        assertThat(reqCaptor.getValue().files()).hasSize(1);
+        assertThat(reqCaptor.getValue().files().get(0).filePath()).isEqualTo(physicalFile.toAbsolutePath().normalize().toString());
+
+        // 非本人调用重新解析应被 40300 拦截
+        assertThatThrownBy(() -> autoService.reparseDoc(202L, 501L))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode()));
+
+        // 本人重新解析（第二次返回 FAILED）应走完状态置 PENDING 与 FAILED 回写
+        autoService.reparseDoc(101L, 501L);
+        verify(parseGateway, Mockito.times(2)).parseDocuments(any());
+        verify(healthDocMapper, Mockito.times(3)).update(isNull(), any());
+
+        // 问诊上下文查询应带出已提取文本与受控文件路径
+        when(healthDocMapper.selectList(any())).thenReturn(List.of(savedDoc));
+        fileEntity.setDocId(501L);
+        List<HealthLibraryService.OwnedDocConsultContext> docContexts =
+                autoService.listOwnedDocContextsByIds(101L, List.of(501L));
+        assertThat(docContexts).hasSize(1);
+        assertThat(docContexts.get(0).ocrText()).contains("空腹血糖 7.1 mmol/L");
+        assertThat(docContexts.get(0).files()).hasSize(1);
+        assertThat(docContexts.get(0).files().get(0).filePath()).isEqualTo(physicalFile.toAbsolutePath().normalize().toString());
+
+        HealthFile tempFile = new HealthFile();
+        tempFile.setId(701L);
+        tempFile.setUserId(101L);
+        tempFile.setBizType("CONSULT_TEMP");
+        tempFile.setOriginalName("temp.pdf");
+        tempFile.setStorageKey(relKey);
+        tempFile.setFileExt("pdf");
+        tempFile.setMimeType("application/pdf");
+        when(healthFileMapper.selectList(any())).thenReturn(List.of(tempFile));
+
+        List<HealthLibraryService.OwnedFileConsultContext> fileContexts =
+                autoService.listOwnedConsultFileContextsByIds(101L, List.of(701L));
+        assertThat(fileContexts).hasSize(1);
+        assertThat(fileContexts.get(0).filePath()).isEqualTo(physicalFile.toAbsolutePath().normalize().toString());
     }
 }

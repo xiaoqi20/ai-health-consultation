@@ -1,0 +1,22 @@
+[Unit]
+Description=AI Health Backend (Blue-Green Slot %i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# 请根据云服务器实际部署用户调整（首次初始化需创建 aihealth 用户或改为对应用户）
+User=aihealth
+Group=aihealth
+WorkingDirectory=/opt/ai-health/backend
+EnvironmentFile=/opt/ai-health/.env
+Environment=SERVER_PORT=%i
+# 2C4G 轻量服务器推荐堆内存控制，避免双槽位切换期间内存溢出
+ExecStart=/usr/bin/java -Xms256m -Xmx768m -XX:+UseG1GC -jar /opt/ai-health/backend/slot-%i/app.jar
+KillSignal=SIGTERM
+TimeoutStopSec=40
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

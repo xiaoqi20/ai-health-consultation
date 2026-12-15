@@ -17,7 +17,9 @@ from app.graph.workflow import build_consult_graph
 from app.services.document_parser import DocumentParser
 from app.services.embeddings import EmbeddingService
 from app.services.llm_client import LlmClientService
+from app.services.medical_doc_parser import MedicalDocumentParser
 from app.services.milvus_store import MilvusStore
+from app.services.vlm_client import VlmClientService
 from app.services.voice_asr import VoiceAsrService
 
 
@@ -30,7 +32,9 @@ class AppContainer:
     @param milvus_store Milvus 向量库混合检索存储服务
     @param embedding_service 文本向量化服务
     @param llm_client 对话大模型客户端服务
+    @param vlm_client 多模态视觉大模型客户端服务
     @param document_parser 医学文档解析与切片服务
+    @param medical_doc_parser 病历与检验资料多模态解析引擎
     @param consult_graph 已编译的 LangGraph 问诊状态图
     @param voice_asr_service 语音流式与整段转写服务
     @author xiaoqi
@@ -41,7 +45,9 @@ class AppContainer:
     milvus_store: MilvusStore
     embedding_service: EmbeddingService
     llm_client: LlmClientService
+    vlm_client: VlmClientService
     document_parser: DocumentParser
+    medical_doc_parser: MedicalDocumentParser
     consult_graph: CompiledStateGraph
     voice_asr_service: VoiceAsrService
 
@@ -55,21 +61,24 @@ def create_container(settings: Settings) -> AppContainer:
     @author xiaoqi
     @date 2026-12-04
     """
-    # 1、初始化底层向量存储、向量化服务、大模型客户端与医学文档解析器
+    # 1、初始化底层向量存储、向量化服务、大模型客户端、视觉客户端与医学文档解析器
     milvus_store = MilvusStore(settings)
     embedding_service = EmbeddingService(settings)
     llm_client = LlmClientService(settings)
+    vlm_client = VlmClientService(settings)
     document_parser = DocumentParser(
         chunk_size=settings.rag_chunk_size,
         chunk_overlap=settings.rag_chunk_overlap,
     )
+    medical_doc_parser = MedicalDocumentParser(settings=settings, vlm_client=vlm_client)
 
-    # 2、组装并编译五节点医疗 RAG 状态图与语音识别服务
+    # 2、组装并编译医疗 RAG 状态图与语音识别服务
     consult_graph = build_consult_graph(
         milvus_store=milvus_store,
         embedding_service=embedding_service,
         llm_client=llm_client,
         settings=settings,
+        medical_doc_parser=medical_doc_parser,
     )
     voice_asr_service = VoiceAsrService(settings)
     return AppContainer(
@@ -77,7 +86,9 @@ def create_container(settings: Settings) -> AppContainer:
         milvus_store=milvus_store,
         embedding_service=embedding_service,
         llm_client=llm_client,
+        vlm_client=vlm_client,
         document_parser=document_parser,
+        medical_doc_parser=medical_doc_parser,
         consult_graph=consult_graph,
         voice_asr_service=voice_asr_service,
     )
@@ -181,6 +192,48 @@ def get_voice_asr_service(
     @date 2026-12-07
     """
     return container.voice_asr_service
+
+
+def get_vlm_client(
+    container: Annotated[AppContainer, Depends(get_container)],
+) -> VlmClientService:
+    """
+    注入多模态视觉模型客户端服务
+
+    @param container 应用级依赖容器
+    @return VlmClientService 实例
+    @author xiaoqi
+    @date 2026-12-15
+    """
+    return container.vlm_client
+
+
+def get_medical_doc_parser(
+    container: Annotated[AppContainer, Depends(get_container)],
+) -> MedicalDocumentParser:
+    """
+    注入病历与检验资料多模态解析引擎
+
+    @param container 应用级依赖容器
+    @return MedicalDocumentParser 实例
+    @author xiaoqi
+    @date 2026-12-15
+    """
+    return container.medical_doc_parser
+
+
+def get_settings_dep(
+    container: Annotated[AppContainer, Depends(get_container)],
+) -> Settings:
+    """
+    注入当前容器关联的全局配置实例
+
+    @param container 应用级依赖容器
+    @return Settings 实例
+    @author xiaoqi
+    @date 2026-12-15
+    """
+    return container.settings
 
 
 # 导出内部鉴权依赖函数别名供路由声明使用

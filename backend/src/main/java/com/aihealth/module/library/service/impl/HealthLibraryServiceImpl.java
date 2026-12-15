@@ -3,7 +3,11 @@ package com.aihealth.module.library.service.impl;
 import com.aihealth.common.exception.BusinessException;
 import com.aihealth.common.result.ErrorCode;
 import com.aihealth.common.result.PageVO;
+import com.aihealth.config.AppProperties;
 import com.aihealth.module.auth.vo.LibraryTagSummaryVO;
+import com.aihealth.module.library.client.AiDocumentParseGatewayClient;
+import com.aihealth.module.library.client.DocumentParseGatewayRequest;
+import com.aihealth.module.library.client.DocumentParseGatewayResponse;
 import com.aihealth.module.library.dto.CreateHealthDocDTO;
 import com.aihealth.module.library.entity.HealthDoc;
 import com.aihealth.module.library.entity.HealthFile;
@@ -28,8 +32,15 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,12 +54,17 @@ import org.springframework.web.multipart.MultipartFile;
  * @author xiaoqi
  * @date 2026-12-01
  */
+@Slf4j
 @Service
 public class HealthLibraryServiceImpl implements HealthLibraryService {
 
     private static final String BIZ_TYPE_HEALTH_DOC = "HEALTH_DOC";
     private static final String BIZ_TYPE_CONSULT_TEMP = "CONSULT_TEMP";
     private static final String OCR_STATUS_NONE = "NONE";
+    private static final String OCR_STATUS_PENDING = "PENDING";
+    private static final String OCR_STATUS_SUCCESS = "SUCCESS";
+    private static final String OCR_STATUS_FAILED = "FAILED";
+    private static final int MAX_OCR_TEXT_LEN = 8000;
     private static final String OCR_DISCLAIMER = "以上文本仅用于个人资料辅助检索，不构成医生面诊、诊断或处方结论。";
     private static final LocalDate MIN_VISIT_DATE = LocalDate.of(1900, 1, 1);
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
@@ -56,15 +72,36 @@ public class HealthLibraryServiceImpl implements HealthLibraryService {
     private final HealthDocMapper healthDocMapper;
     private final HealthFileMapper healthFileMapper;
     private final LocalFileStorageService localFileStorageService;
+    private final AiDocumentParseGatewayClient aiDocumentParseGatewayClient;
+    private final AppProperties appProperties;
+    private final Executor libraryOcrExecutor;
+
+    /** 进程内正在执行后台解析的资料编号集合，防止同一资料被并发重复投递 */
+    private final Set<Long> runningDocIds = ConcurrentHashMap.newKeySet();
+
+    @Autowired
+    public HealthLibraryServiceImpl(
+            HealthDocMapper healthDocMapper,
+            HealthFileMapper healthFileMapper,
+            LocalFileStorageService localFileStorageService,
+            AiDocumentParseGatewayClient aiDocumentParseGatewayClient,
+            AppProperties appProperties,
+            @Qualifier("libraryOcrExecutor") Executor libraryOcrExecutor
+    ) {
+        this.healthDocMapper = healthDocMapper;
+        this.healthFileMapper = healthFileMapper;
+        this.localFileStorageService = localFileStorageService;
+        this.aiDocumentParseGatewayClient = aiDocumentParseGatewayClient;
+        this.appProperties = appProperties;
+        this.libraryOcrExecutor = libraryOcrExecutor;
+    }
 
     public HealthLibraryServiceImpl(
             HealthDocMapper healthDocMapper,
             HealthFileMapper healthFileMapper,
             LocalFileStorageService localFileStorageService
     ) {
-        this.healthDocMapper = healthDocMapper;
-        this.healthFileMapper = healthFileMapper;
-        this.localFileStorageService = localFileStorageService;
+        this(healthDocMapper, healthFileMapper, localFileStorageService, null, null, null);
     }
 
     /**
@@ -177,6 +214,7 @@ public class HealthLibraryServiceImpl implements HealthLibraryService {
                 : trimmedTitle;
         String finalRemark = dto.remark() == null ? "" : dto.remark().trim();
 
+        boolean autoParseEnabled = isAutoDocParseReady();
         LocalDateTime now = LocalDateTime.now();
         HealthDoc doc = new HealthDoc();
         doc.setUserId(currentUserId);
@@ -184,14 +222,14 @@ public class HealthLibraryServiceImpl implements HealthLibraryService {
         doc.setDocType(docType.getCode());
         doc.setVisitDate(visitDate);
         doc.setRemark(finalRemark);
-        doc.setOcrStatus(OCR_STATUS_NONE);
+        doc.setOcrStatus(autoParseEnabled ? OCR_STATUS_PENDING : OCR_STATUS_NONE);
         doc.setOcrText(null);
         doc.setDeleted(0);
         doc.setCreatedAt(now);
         doc.setUpdatedAt(now);
         healthDocMapper.insert(doc);
 
-        // 4、原子绑定附件的 doc_id，防止并发重复绑定
+        // 4、原子绑定附件关联，防止并发重复绑定
         for (HealthFile file : orderedFiles) {
             int updated = healthFileMapper.update(
                     null,
@@ -205,6 +243,11 @@ public class HealthLibraryServiceImpl implements HealthLibraryService {
                 throw new BusinessException(ErrorCode.BAD_REQUEST, "附件绑定冲突，请刷新后重试");
             }
             file.setDocId(doc.getId());
+        }
+
+        // 5、事务提交后投递后台异步解析任务，提取脱敏辅助参考文本
+        if (autoParseEnabled) {
+            dispatchBackgroundParseAfterCommit(doc.getId());
         }
 
         return toDocVO(doc, orderedFiles);
@@ -542,6 +585,282 @@ public class HealthLibraryServiceImpl implements HealthLibraryService {
                         .isNull(HealthFile::getBizId)
                         .set(HealthFile::getBizId, messageId)
         );
+    }
+
+    /**
+     * 手动触发重新解析指定健康资料（校验本人归属权并防并发重复投递）
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @param docId         健康资料 ID
+     * @return 更新状态后的资料详情视图
+     * @author xiaoqi
+     * @date 2026-12-15
+     */
+    @Override
+    public HealthDocDetailVO reparseDoc(Long currentUserId, Long docId) {
+        requireOwnedDoc(currentUserId, docId);
+        if (aiDocumentParseGatewayClient == null || libraryOcrExecutor == null) {
+            throw new BusinessException(ErrorCode.INTERNAL_ERROR, "文档解析服务暂不可用，请稍后重试");
+        }
+        if (runningDocIds.contains(docId)) {
+            return getDocDetail(currentUserId, docId);
+        }
+
+        List<HealthFile> files = healthFileMapper.selectList(
+                new LambdaQueryWrapper<HealthFile>()
+                        .eq(HealthFile::getUserId, currentUserId)
+                        .eq(HealthFile::getDocId, docId)
+                        .orderByAsc(HealthFile::getId)
+        );
+        if (files == null || files.isEmpty()) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "当前资料未绑定可解析附件");
+        }
+
+        updateDocOcrState(docId, OCR_STATUS_PENDING, null);
+        dispatchBackgroundParse(docId);
+        return getDocDetail(currentUserId, docId);
+    }
+
+    /**
+     * 批量校验资料归属权并返回提取摘要及关联附件受控路径，供问诊链路实时或缓存复用
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @param docIds        资料 ID 列表
+     * @return 校验通过且含提取文本与受控文件路径的资料上下文列表
+     * @author xiaoqi
+     * @date 2026-12-15
+     */
+    @Override
+    public List<OwnedDocConsultContext> listOwnedDocContextsByIds(Long currentUserId, List<Long> docIds) {
+        if (docIds == null || docIds.isEmpty()) {
+            return List.of();
+        }
+        List<Long> uniqueIds = new ArrayList<>(new LinkedHashSet<>(docIds));
+        List<HealthDoc> docs = healthDocMapper.selectList(
+                new LambdaQueryWrapper<HealthDoc>().in(HealthDoc::getId, uniqueIds)
+        );
+        Map<Long, HealthDoc> docMap = docs.stream()
+                .collect(Collectors.toMap(HealthDoc::getId, Function.identity()));
+
+        for (Long docId : uniqueIds) {
+            HealthDoc doc = docMap.get(docId);
+            if (doc == null) {
+                throw new BusinessException(ErrorCode.BAD_REQUEST, "所选健康资料不存在或已被删除");
+            }
+            if (!Objects.equals(doc.getUserId(), currentUserId)) {
+                throw new BusinessException(ErrorCode.FORBIDDEN, "无权引用他人的健康资料");
+            }
+        }
+
+        // 批量查询全部关联附件并分组，避免循环逐条查询
+        Map<Long, List<HealthFile>> filesByDocId = healthFileMapper.selectList(
+                        new LambdaQueryWrapper<HealthFile>()
+                                .eq(HealthFile::getUserId, currentUserId)
+                                .in(HealthFile::getDocId, uniqueIds)
+                                .orderByAsc(HealthFile::getId)
+                ).stream()
+                .collect(Collectors.groupingBy(HealthFile::getDocId));
+
+        List<OwnedDocConsultContext> result = new ArrayList<>(uniqueIds.size());
+        for (Long docId : uniqueIds) {
+            HealthDoc doc = docMap.get(docId);
+            List<OwnedFileConsultContext> fileContexts = filesByDocId.getOrDefault(docId, List.of()).stream()
+                    .map(this::toOwnedFileContext)
+                    .toList();
+            String safeOcrText = OCR_STATUS_SUCCESS.equalsIgnoreCase(doc.getOcrStatus()) ? doc.getOcrText() : null;
+            result.add(new OwnedDocConsultContext(
+                    doc.getId(),
+                    doc.getTitle(),
+                    HealthDocType.labelOf(doc.getDocType()),
+                    doc.getVisitDate() != null ? doc.getVisitDate().toString() : "",
+                    doc.getRemark() == null ? "" : doc.getRemark(),
+                    safeOcrText,
+                    fileContexts
+            ));
+        }
+        return result;
+    }
+
+    /**
+     * 批量校验临时问诊附件归属权并返回受控本机路径上下文
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @param fileIds       临时附件 ID 列表
+     * @return 校验通过且含受控本机路径的附件上下文列表
+     * @author xiaoqi
+     * @date 2026-12-15
+     */
+    @Override
+    public List<OwnedFileConsultContext> listOwnedConsultFileContextsByIds(Long currentUserId, List<Long> fileIds) {
+        if (fileIds == null || fileIds.isEmpty()) {
+            return List.of();
+        }
+        List<Long> uniqueIds = new ArrayList<>(new LinkedHashSet<>(fileIds));
+        List<HealthFile> files = healthFileMapper.selectList(
+                new LambdaQueryWrapper<HealthFile>().in(HealthFile::getId, uniqueIds)
+        );
+        Map<Long, HealthFile> fileMap = files.stream()
+                .collect(Collectors.toMap(HealthFile::getId, Function.identity()));
+
+        List<OwnedFileConsultContext> result = new ArrayList<>(uniqueIds.size());
+        for (Long fileId : uniqueIds) {
+            HealthFile file = fileMap.get(fileId);
+            if (file == null) {
+                throw new BusinessException(ErrorCode.BAD_REQUEST, "所选问诊附件不存在或已被删除");
+            }
+            if (!Objects.equals(file.getUserId(), currentUserId)) {
+                throw new BusinessException(ErrorCode.FORBIDDEN, "无权引用他人上传的问诊附件");
+            }
+            if (!BIZ_TYPE_CONSULT_TEMP.equals(file.getBizType())) {
+                throw new BusinessException(ErrorCode.BAD_REQUEST, "附件类型不匹配，请重新上传");
+            }
+            result.add(toOwnedFileContext(file));
+        }
+        return result;
+    }
+
+    private OwnedFileConsultContext toOwnedFileContext(HealthFile file) {
+        String resolvedPath = localFileStorageService.exists(file.getStorageKey())
+                ? localFileStorageService.resolveSafeAbsolutePath(file.getStorageKey()).toString()
+                : null;
+        return new OwnedFileConsultContext(
+                file.getId(),
+                file.getOriginalName(),
+                file.getFileExt(),
+                resolvedPath,
+                file.getMimeType()
+        );
+    }
+
+    private boolean isAutoDocParseReady() {
+        return appProperties != null
+                && appProperties.getAi().isDocParseEnabled()
+                && aiDocumentParseGatewayClient != null
+                && libraryOcrExecutor != null;
+    }
+
+    private void dispatchBackgroundParseAfterCommit(Long docId) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    dispatchBackgroundParse(docId);
+                }
+            });
+        } else {
+            dispatchBackgroundParse(docId);
+        }
+    }
+
+    private void dispatchBackgroundParse(Long docId) {
+        if (aiDocumentParseGatewayClient == null || libraryOcrExecutor == null) {
+            return;
+        }
+        if (!runningDocIds.add(docId)) {
+            return;
+        }
+        try {
+            libraryOcrExecutor.execute(() -> runBackgroundParse(docId));
+        } catch (RejectedExecutionException ex) {
+            runningDocIds.remove(docId);
+            log.warn("后台解析队列已满，暂标记解析失败: docId={}", docId);
+            updateDocOcrState(docId, OCR_STATUS_FAILED, "后台解析任务队列繁忙，请稍后点击重新解析");
+        } catch (RuntimeException ex) {
+            runningDocIds.remove(docId);
+            log.warn("投递后台解析任务异常: docId={}, reason={}", docId, ex.getMessage());
+            updateDocOcrState(docId, OCR_STATUS_FAILED, "文档后台解析启动失败，请点击重新解析或直接查看原件");
+        }
+    }
+
+    private void runBackgroundParse(Long docId) {
+        try {
+            HealthDoc doc = healthDocMapper.selectById(docId);
+            if (doc == null) {
+                return;
+            }
+            List<HealthFile> attachedFiles = healthFileMapper.selectList(
+                    new LambdaQueryWrapper<HealthFile>()
+                            .eq(HealthFile::getUserId, doc.getUserId())
+                            .eq(HealthFile::getDocId, docId)
+                            .orderByAsc(HealthFile::getId)
+            );
+            List<DocumentParseGatewayRequest.FileInput> fileInputs = new ArrayList<>();
+            if (attachedFiles != null) {
+                for (HealthFile file : attachedFiles) {
+                    if (!localFileStorageService.exists(file.getStorageKey())) {
+                        continue;
+                    }
+                    String absPath = localFileStorageService.resolveSafeAbsolutePath(file.getStorageKey()).toString();
+                    fileInputs.add(new DocumentParseGatewayRequest.FileInput(
+                            file.getId(),
+                            file.getOriginalName(),
+                            absPath,
+                            file.getMimeType(),
+                            file.getFileExt()
+                    ));
+                }
+            }
+            if (fileInputs.isEmpty()) {
+                updateDocOcrState(docId, OCR_STATUS_FAILED, "本地原始附件不存在或已被清理，请重新上传后再解析");
+                return;
+            }
+
+            DocumentParseGatewayRequest req = new DocumentParseGatewayRequest(
+                    doc.getUserId(),
+                    doc.getId(),
+                    doc.getTitle(),
+                    HealthDocType.labelOf(doc.getDocType()),
+                    doc.getVisitDate() != null ? doc.getVisitDate().toString() : null,
+                    fileInputs,
+                    null
+            );
+            DocumentParseGatewayResponse resp = aiDocumentParseGatewayClient.parseDocuments(req);
+
+            HealthDoc latest = healthDocMapper.selectById(docId);
+            if (latest == null) {
+                return;
+            }
+
+            if ("SUCCESS".equalsIgnoreCase(resp.status()) || "BLOCKED".equalsIgnoreCase(resp.status())) {
+                String textToSave = truncateOcrText(resp.formattedText());
+                updateDocOcrState(docId, OCR_STATUS_SUCCESS, textToSave);
+            } else {
+                String fallbackMsg = (resp.warnings() != null && !resp.warnings().isEmpty())
+                        ? String.join("；", resp.warnings())
+                        : resp.formattedText();
+                if (fallbackMsg == null || fallbackMsg.isBlank()) {
+                    fallbackMsg = "文档自动解析暂未成功，请点击重新解析或直接查看原件";
+                }
+                updateDocOcrState(docId, OCR_STATUS_FAILED, truncateOcrText(fallbackMsg));
+            }
+        } catch (Throwable ex) {
+            log.warn("后台执行健康资料解析发生异常: docId={}, reason={}", docId, ex.getMessage());
+            updateDocOcrState(docId, OCR_STATUS_FAILED, "文档自动解析暂时不可用，请点击重新解析或直接查看原件");
+        } finally {
+            runningDocIds.remove(docId);
+        }
+    }
+
+    private void updateDocOcrState(Long docId, String status, String ocrText) {
+        healthDocMapper.update(
+                null,
+                new LambdaUpdateWrapper<HealthDoc>()
+                        .eq(HealthDoc::getId, docId)
+                        .set(HealthDoc::getOcrStatus, status)
+                        .set(HealthDoc::getOcrText, ocrText)
+                        .set(HealthDoc::getUpdatedAt, LocalDateTime.now())
+        );
+    }
+
+    private String truncateOcrText(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String trimmed = raw.trim();
+        if (trimmed.length() <= MAX_OCR_TEXT_LEN) {
+            return trimmed;
+        }
+        return trimmed.substring(0, MAX_OCR_TEXT_LEN - 20) + "\n...(内容过长已截断)";
     }
 
     private HealthDoc requireOwnedDoc(Long currentUserId, Long docId) {

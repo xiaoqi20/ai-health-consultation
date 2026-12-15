@@ -223,15 +223,18 @@ class ConsultServiceImplTest {
 
         assertThat(reply1.sessionId()).isEqualTo(500L);
         assertThat(reply1.sessionType()).isEqualTo("RECORD_ANALYSIS");
+        assertThat(reply1.replyType()).isEqualTo("ANALYSIS");
+        assertThat(reply1.urgentNotice()).isEmpty();
         assertThat(reply1.disclaimer()).contains("不能替代");
         assertThat(reply1.answerText()).doesNotContain("90%").doesNotContain("确诊");
+        assertThat(reply1.summaryCard()).isNotNull();
         assertThat(reply1.summaryCard().references())
                 .extracting("sourceType")
                 .containsExactly("LIBRARY_DOC", "UPLOAD_FILE", "PROFILE");
         assertThat(reply1.summaryCard().focusPoints()).anyMatch(p -> p.contains("青霉素"));
         verify(healthLibraryService).markConsultFilesBound(eq(101L), eq(List.of(88L)), any());
 
-        // 2、关闭授权并追问高危症状时：references 不应包含 PROFILE，且强化急诊提醒
+        // 2、关闭授权并追问高危症状时：应独立输出 URGENT 安全提醒且不再绑定普通卡片
         ConsultSession existingSession = new ConsultSession();
         existingSession.setId(500L);
         existingSession.setUserId(101L);
@@ -257,8 +260,9 @@ class ConsultServiceImplTest {
                 List.of()
         ));
 
-        assertThat(reply2.summaryCard().references()).isEmpty();
-        assertThat(reply2.summaryCard().urgentNotice()).contains("急危重症").contains("急诊");
+        assertThat(reply2.replyType()).isEqualTo("URGENT");
+        assertThat(reply2.summaryCard()).isNull();
+        assertThat(reply2.urgentNotice()).contains("急危重症").contains("急诊");
         // 验证两轮问答均走数据库原子自增（每轮 2 次 update：用户消息 +1、AI 消息 +1），禁止用覆盖写回
         verify(consultSessionMapper, times(4)).update(isNull(), any());
         verify(consultSessionMapper, never()).updateById(any(ConsultSession.class));
@@ -310,12 +314,33 @@ class ConsultServiceImplTest {
         userMsg.setContent("嗓子有点干痛");
         userMsg.setStatus("SUCCESS");
         userMsg.setCreatedAt(LocalDateTime.now());
-        when(consultMessageMapper.selectList(any())).thenReturn(List.of(userMsg));
+
+        // 模拟历史库中未记录 replyType 的旧 AI 消息（含旧默认红色 urgentNotice），验证回看时兼容清洗且不误触发 URGENT
+        ConsultMessage legacyAiMsg = new ConsultMessage();
+        legacyAiMsg.setId(2L);
+        legacyAiMsg.setSessionId(702L);
+        legacyAiMsg.setRole("ASSISTANT");
+        legacyAiMsg.setContent("建议多喝温水并注意休息。");
+        legacyAiMsg.setReplyType("");
+        legacyAiMsg.setSummaryCardJson("""
+                {"title":"健康参考分析","focusPoints":["注意补水"],"references":[],"nextStepActions":["EXP_CONSULT"],"urgentNotice":"若出现持续高热请急诊就医"}
+                """);
+        legacyAiMsg.setUrgentNotice("");
+        legacyAiMsg.setDisclaimer("以上内容仅供健康参考");
+        legacyAiMsg.setStatus("SUCCESS");
+        legacyAiMsg.setCreatedAt(LocalDateTime.now());
+
+        when(consultMessageMapper.selectList(any())).thenReturn(List.of(userMsg, legacyAiMsg));
         when(attachmentMapper.selectList(any())).thenReturn(List.of());
 
         List<ConsultMessageVO> messages = consultService.listSessionMessages(101L, 702L);
-        assertThat(messages).hasSize(1);
+        assertThat(messages).hasSize(2);
         assertThat(messages.get(0).content()).isEqualTo("嗓子有点干痛");
+        assertThat(messages.get(0).replyType()).isNull();
+        assertThat(messages.get(1).replyType()).isEqualTo("ANALYSIS");
+        assertThat(messages.get(1).urgentNotice()).isEmpty();
+        assertThat(messages.get(1).summaryCard()).isNotNull();
+        assertThat(messages.get(1).summaryCard().urgentNotice()).isEmpty();
 
         consultService.deleteSession(101L, 702L);
         verify(consultSessionMapper).deleteById(702L);
@@ -349,7 +374,7 @@ class ConsultServiceImplTest {
         ConsultReplyVO reply = consultService.ask(101L, new ConsultAskDTO(
                 null,
                 "GENERAL_QA",
-                "最近容易疲劳是什么原因？",
+                "请帮我综合分析最近容易疲劳是什么原因？",
                 List.of(),
                 List.of()
         ));
@@ -357,6 +382,7 @@ class ConsultServiceImplTest {
         ArgumentCaptor<AiConsultGatewayRequest> captor = ArgumentCaptor.forClass(AiConsultGatewayRequest.class);
         verify(gatewayClient).consult(captor.capture());
         assertThat(captor.getValue().profileSummary()).isNull();
+        assertThat(reply.replyType()).isEqualTo("ANALYSIS");
         assertThat(reply.summaryCard().references())
                 .extracting("sourceType")
                 .doesNotContain("PROFILE");
@@ -390,7 +416,7 @@ class ConsultServiceImplTest {
         ConsultReplyVO reply = consultService.ask(101L, new ConsultAskDTO(
                 null,
                 "GENERAL_QA",
-                "日常作息和饮食有什么建议？",
+                "请结合我的档案分析日常作息和饮食有什么建议？",
                 List.of(),
                 List.of()
         ));
@@ -402,6 +428,7 @@ class ConsultServiceImplTest {
         assertThat(summary.gender()).isEqualTo("FEMALE");
         assertThat(summary.bloodType()).isEmpty();
         assertThat(summary.heightCm()).isEqualTo("165.0");
+        assertThat(reply.replyType()).isEqualTo("ANALYSIS");
         assertThat(reply.summaryCard().references())
                 .extracting("sourceType")
                 .contains("PROFILE");
@@ -439,5 +466,62 @@ class ConsultServiceImplTest {
         assertThat(result.text()).contains("二甲双胍");
         assertThat(result.durationSec()).isEqualTo(1);
         assertThat(result.degraded()).isTrue();
+    }
+
+    @Test
+    @DisplayName("发起问诊时应将健康资料提取文本与受控附件文件路径透传至 AI 网关")
+    void shouldForwardDocOcrTextAndControlledFilePathsToAiGateway() {
+        HealthDocVO docVO = new HealthDocVO(
+                31L, "生化检验单", "LAB_REPORT", "检验报告",
+                "2026-12-10", "空腹检查", "SUCCESS", "2026-12-10 09:00:00", List.of()
+        );
+        HealthFileVO fileVO = new HealthFileVO(
+                91L, "visit.pdf", "pdf", "application/pdf", 2048L, "/api/app/library/files/91/download"
+        );
+        when(healthLibraryService.listOwnedDocsByIds(101L, List.of(31L))).thenReturn(List.of(docVO));
+        when(healthLibraryService.listOwnedConsultFilesByIds(101L, List.of(91L))).thenReturn(List.of(fileVO));
+        when(healthLibraryService.listOwnedDocContextsByIds(101L, List.of(31L))).thenReturn(List.of(
+                new HealthLibraryService.OwnedDocConsultContext(
+                        31L, "生化检验单", "检验报告", "2026-12-10", "空腹检查",
+                        "空腹血糖 7.0 mmol/L（偏高）",
+                        List.of(new HealthLibraryService.OwnedFileConsultContext(
+                                15L, "biochem.png", "png", "/app/uploads/library/101/biochem.png", "image/png"
+                        ))
+                )
+        ));
+        when(healthLibraryService.listOwnedConsultFileContextsByIds(101L, List.of(91L))).thenReturn(List.of(
+                new HealthLibraryService.OwnedFileConsultContext(
+                        91L, "visit.pdf", "pdf", "/app/uploads/consult/101/visit.pdf", "application/pdf"
+                )
+        ));
+        when(healthProfileService.getHealthArchive(101L)).thenReturn(null);
+
+        doAnswer(inv -> {
+            ConsultSession session = inv.getArgument(0);
+            session.setId(900L);
+            return 1;
+        }).when(consultSessionMapper).insert(any(ConsultSession.class));
+
+        AtomicLong msgSeq = new AtomicLong(3000L);
+        doAnswer(inv -> {
+            ConsultMessage msg = inv.getArgument(0);
+            msg.setId(msgSeq.incrementAndGet());
+            return 1;
+        }).when(consultMessageMapper).insert(any(ConsultMessage.class));
+
+        consultService.ask(101L, new ConsultAskDTO(
+                null, "RECORD_ANALYSIS", "请结合报告解释血糖结果", List.of(31L), List.of(91L)
+        ));
+
+        ArgumentCaptor<AiConsultGatewayRequest> captor = ArgumentCaptor.forClass(AiConsultGatewayRequest.class);
+        verify(gatewayClient).consult(captor.capture());
+        AiConsultGatewayRequest req = captor.getValue();
+        assertThat(req.libraryDocs()).hasSize(1);
+        assertThat(req.libraryDocs().get(0).ocrText()).contains("空腹血糖 7.0 mmol/L");
+        assertThat(req.libraryDocs().get(0).files()).hasSize(1);
+        assertThat(req.libraryDocs().get(0).files().get(0).filePath()).isEqualTo("/app/uploads/library/101/biochem.png");
+        assertThat(req.uploadedFiles()).hasSize(1);
+        assertThat(req.uploadedFiles().get(0).filePath()).isEqualTo("/app/uploads/consult/101/visit.pdf");
+        assertThat(req.uploadedFiles().get(0).mimeType()).isEqualTo("application/pdf");
     }
 }

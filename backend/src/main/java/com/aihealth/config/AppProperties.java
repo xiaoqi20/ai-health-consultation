@@ -148,6 +148,8 @@ public class AppProperties {
         private boolean fallbackEnabled = true;
         /** 是否启用 AI 问诊流式语音链路（关闭时走整段转写兜底） */
         private boolean voiceStreamEnabled = true;
+        /** 是否在新建健康资料后自动触发 AI 文档解析（VLM-OCR 与文本提取） */
+        private boolean docParseEnabled = true;
     }
 
     /**

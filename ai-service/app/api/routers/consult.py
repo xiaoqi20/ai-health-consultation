@@ -63,8 +63,10 @@ def _to_gateway_response(state: dict[str, Any]) -> ConsultGatewayResponse:
     """
     return ConsultGatewayResponse.model_validate(
         {
+            "reply_type": state.get("reply_type") or "TEXT",
             "answer_text": state["answer_text"],
-            "summary_card": state["summary_card"],
+            "summary_card": state.get("summary_card"),
+            "urgent_notice": state.get("urgent_notice") or "",
             "disclaimer": state["disclaimer"],
             "provider": state["provider"],
             "degraded": bool(state.get("degraded", False)),

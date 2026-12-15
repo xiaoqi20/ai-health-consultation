@@ -14,6 +14,9 @@ from app.schemas.common import CamelModel
 # 支持的 AI 会话模式枚举类型
 ConsultSessionType = Literal["GENERAL_QA", "SYMPTOM_ANALYSIS", "RECORD_ANALYSIS"]
 
+# 支持的 AI 单次回复展示类型枚举
+ConsultReplyType = Literal["TEXT", "CLARIFICATION", "ANALYSIS", "URGENT"]
+
 # 支持的引用溯源来源类型枚举
 ReferenceSourceType = Literal["PROFILE", "LIBRARY_DOC", "UPLOAD_FILE", "KNOWLEDGE"]
 
@@ -56,15 +59,37 @@ class ProfileSummary(CamelModel):
     family_histories: list[str] = Field(default_factory=list, description="家族病史列表")
 
 
+class FileContext(CamelModel):
+    """
+    本次上传或资料库关联的病历附件元信息与受控本地路径
+
+    @param file_id 附件记录标识
+    @param file_name 原始文件名
+    @param file_type 文件类型或扩展名
+    @param file_path 本机受控目录下的绝对路径（可选）
+    @param mime_type 真实媒体类型（可选）
+    @author xiaoqi
+    @date 2026-12-04
+    """
+
+    file_id: int = Field(..., description="附件记录 ID")
+    file_name: str = Field(..., min_length=1, description="原始文件名")
+    file_type: str | None = Field(default=None, description="文件类型或扩展名")
+    file_path: str | None = Field(default=None, description="本机受控目录下的绝对路径")
+    mime_type: str | None = Field(default=None, description="真实媒体类型")
+
+
 class DocContext(CamelModel):
     """
-    用户显式关联的个人健康资料元信息
+    用户显式关联的个人健康资料元信息、已提取摘要及附件列表
 
     @param doc_id 资料记录标识
     @param title 资料标题
     @param doc_type_label 资料分类标签
     @param visit_date 就诊或检查日期
     @param remark 用户补充说明
+    @param ocr_text 已解析落库的辅助文本摘要（可选）
+    @param files 关联附件清单（当尚未完成后台解析时供实时抽取，可选）
     @author xiaoqi
     @date 2026-12-04
     """
@@ -74,22 +99,8 @@ class DocContext(CamelModel):
     doc_type_label: str | None = Field(default=None, description="资料分类标签")
     visit_date: str | None = Field(default=None, description="就诊或检查日期")
     remark: str | None = Field(default=None, description="用户补充说明")
-
-
-class FileContext(CamelModel):
-    """
-    本次上传的临时病历附件元信息
-
-    @param file_id 附件记录标识
-    @param file_name 原始文件名
-    @param file_type 文件类型或扩展名
-    @author xiaoqi
-    @date 2026-12-04
-    """
-
-    file_id: int = Field(..., description="附件记录 ID")
-    file_name: str = Field(..., min_length=1, description="原始文件名")
-    file_type: str | None = Field(default=None, description="文件类型或扩展名")
+    ocr_text: str | None = Field(default=None, description="已解析的辅助文本摘要")
+    files: list[FileContext] = Field(default_factory=list, description="关联附件清单")
 
 
 class ConsultGatewayRequest(CamelModel):
@@ -152,7 +163,8 @@ class ConsultSummaryCard(CamelModel):
     @param focus_points 建议重点关注方向列表
     @param references 引用参考来源列表
     @param next_step_actions 进一步就医引导动作编码列表
-    @param urgent_notice 急危重症线下就医提示文案
+    @param visit_advice 常规按需就医建议（非紧急红色警示）
+    @param urgent_notice 历史兼容急诊警示文案字段（常规卡片默认留空）
     @author xiaoqi
     @date 2026-12-04
     """
@@ -164,15 +176,18 @@ class ConsultSummaryCard(CamelModel):
         default_factory=list,
         description="进一步就医引导动作编码（如 EXP_CONSULT / NEARBY_HOSPITAL）",
     )
-    urgent_notice: str = Field(default="", description="急危重症线下就医提示文案")
+    visit_advice: str = Field(default="", description="常规按需就医建议（非紧急警示）")
+    urgent_notice: str = Field(default="", description="历史兼容急诊警示文案字段")
 
 
 class ConsultGatewayResponse(CamelModel):
     """
     AI 问诊与病历参考分析内部调用出参
 
+    @param reply_type 单次回复类型（TEXT / CLARIFICATION / ANALYSIS / URGENT）
     @param answer_text 健康参考正文
-    @param summary_card 结构化健康参考卡片
+    @param summary_card 结构化健康参考卡片（仅 ANALYSIS 类型返回，否则为 None）
+    @param urgent_notice 独立紧急风险提示文案（仅 URGENT 场景返回）
     @param disclaimer 固定医疗安全免责声明
     @param provider 实际执行路径标识（mock / openai / rag / fallback）
     @param degraded 是否触发安全降级兜底
@@ -180,8 +195,13 @@ class ConsultGatewayResponse(CamelModel):
     @date 2026-12-04
     """
 
+    reply_type: ConsultReplyType = Field(default="TEXT", description="单次回复展示类型")
     answer_text: str = Field(..., description="健康参考正文")
-    summary_card: ConsultSummaryCard = Field(..., description="结构化健康参考卡片")
+    summary_card: ConsultSummaryCard | None = Field(
+        default=None,
+        description="结构化健康参考卡片，仅 ANALYSIS 类型填充",
+    )
+    urgent_notice: str = Field(default="", description="独立紧急风险提示文案，仅 URGENT 场景填充")
     disclaimer: str = Field(..., description="固定医疗安全免责声明")
     provider: str = Field(..., description="实际执行路径标识（mock / openai / rag）")
     degraded: bool = Field(default=False, description="是否触发安全降级兜底")

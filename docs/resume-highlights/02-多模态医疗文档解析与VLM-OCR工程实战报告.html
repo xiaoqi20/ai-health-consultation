@@ -1,0 +1,1197 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>亮点 02 · 多模态医疗文档解析与 VLM-OCR 工程实战报告</title>
+<style>
+  :root {
+    --primary: #165DFF;
+    --primary-dark: #0E42D2;
+    --primary-light: #E8F3FF;
+    --primary-border: #BEDAFF;
+    --cyan: #0FC6C2;
+    --cyan-bg: #E8FFFB;
+    --success: #00B42A;
+    --success-bg: #E8FFEA;
+    --warning: #FF7D00;
+    --warning-bg: #FFF7E8;
+    --danger: #F53F3F;
+    --danger-bg: #FFECE8;
+    --purple: #722ED1;
+    --purple-bg: #F5E8FF;
+    --bg: #F5F7FA;
+    --card: #FFFFFF;
+    --surface: #F7F8FA;
+    --border: #E5E6EB;
+    --text-1: #1D2129;
+    --text-2: #4E5969;
+    --text-3: #86909C;
+    --code-bg: #1E2433;
+    --code-fg: #E6EDF3;
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --shadow-sm: 0 1px 4px rgba(29, 33, 41, 0.05);
+    --shadow-md: 0 6px 20px rgba(29, 33, 41, 0.08);
+    --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+    --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, "Courier New", monospace;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body { background: var(--bg); color: var(--text-1); font-family: var(--font-sans); font-size: 14.5px; line-height: 1.72; }
+
+  /* 顶部阅读进度条 */
+  .progress-bar {
+    position: fixed; top: 0; left: 0; height: 3px; width: 0%; z-index: 100;
+    background: linear-gradient(90deg, var(--cyan), var(--primary), var(--purple));
+    transition: width 0.1s linear;
+  }
+
+  /* 顶部 Hero */
+  .hero {
+    background: linear-gradient(135deg, #0A1B47 0%, #165DFF 58%, #0EA5A4 100%);
+    color: #fff; padding: 34px 28px 28px;
+    box-shadow: 0 6px 24px rgba(22, 93, 255, 0.22);
+  }
+  .hero-inner { max-width: 1420px; margin: 0 auto; }
+  .hero-badges { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .hero-badge {
+    font-size: 11.5px; font-weight: 600; padding: 3px 10px; border-radius: 999px;
+    background: rgba(255,255,255,0.16); border: 1px solid rgba(255,255,255,0.28);
+  }
+  .hero h1 { font-size: 26px; font-weight: 800; letter-spacing: 0.3px; margin-bottom: 8px; }
+  .hero-sub { font-size: 14px; color: rgba(255,255,255,0.88); max-width: 960px; }
+
+  .kpi-grid {
+    display: grid; grid-template-columns: repeat(4, minmax(180px, 1fr)); gap: 14px; margin-top: 22px;
+  }
+  @media (max-width: 920px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 520px) { .kpi-grid { grid-template-columns: 1fr; } }
+  .kpi-card {
+    background: rgba(255,255,255,0.13); border: 1px solid rgba(255,255,255,0.22);
+    border-radius: var(--radius-md); padding: 14px 16px; backdrop-filter: blur(8px);
+  }
+  .kpi-val { font-size: 23px; font-weight: 800; line-height: 1.25; }
+  .kpi-lbl { font-size: 12.5px; font-weight: 600; margin-top: 4px; }
+  .kpi-desc { font-size: 11.5px; color: rgba(255,255,255,0.78); margin-top: 2px; }
+
+  /* 页面主布局：左侧固定目录 + 右侧正文 */
+  .layout {
+    max-width: 1420px; margin: 0 auto; padding: 24px 24px 64px;
+    display: grid; grid-template-columns: 250px 1fr; gap: 24px; align-items: start;
+  }
+  @media (max-width: 1080px) { .layout { grid-template-columns: 1fr; } }
+
+  .toc {
+    position: sticky; top: 20px; background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius-lg); padding: 16px; box-shadow: var(--shadow-sm);
+  }
+  @media (max-width: 1080px) { .toc { position: static; } }
+  .toc-title {
+    font-size: 13px; font-weight: 700; color: var(--text-2); margin-bottom: 10px;
+    padding-bottom: 8px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center;
+  }
+  .toc-list { list-style: none; display: flex; flex-direction: column; gap: 4px; }
+  .toc-link {
+    display: block; padding: 6px 10px; border-radius: var(--radius-sm);
+    color: var(--text-2); text-decoration: none; font-size: 13px; font-weight: 500;
+    transition: all 0.15s; border-left: 3px solid transparent;
+  }
+  .toc-link:hover { background: var(--primary-light); color: var(--primary); }
+  .toc-link.active { background: var(--primary-light); color: var(--primary); font-weight: 700; border-left-color: var(--primary); }
+  .print-btn {
+    margin-top: 14px; width: 100%; padding: 8px 12px; border-radius: 8px;
+    border: 1px solid var(--primary-border); background: var(--primary-light); color: var(--primary);
+    font-size: 12.5px; font-weight: 600; cursor: pointer; transition: 0.15s;
+  }
+  .print-btn:hover { background: var(--primary); color: #fff; }
+
+  .content { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+  .section {
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg);
+    padding: 24px 26px; box-shadow: var(--shadow-sm); scroll-margin-top: 20px;
+  }
+  .section-head {
+    display: flex; align-items: center; gap: 10px; margin-bottom: 14px;
+    padding-bottom: 10px; border-bottom: 1px solid var(--border);
+  }
+  .sec-num {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 28px; height: 28px; border-radius: 8px; background: var(--primary); color: #fff;
+    font-size: 13px; font-weight: 700; flex: none;
+  }
+  .section-head h2 { font-size: 19px; font-weight: 700; color: var(--text-1); }
+  h3 { font-size: 15.5px; font-weight: 700; color: var(--text-1); margin: 18px 0 8px; }
+  p { color: var(--text-2); margin-bottom: 10px; }
+  ul, ol { padding-left: 20px; color: var(--text-2); margin-bottom: 12px; }
+  li + li { margin-top: 5px; }
+
+  code {
+    font-family: var(--font-mono); font-size: 12.5px; background: #F0F3F9; color: #0E42D2;
+    padding: 1px 6px; border-radius: 4px;
+  }
+  pre {
+    background: var(--code-bg); color: var(--code-fg); border-radius: var(--radius-md);
+    padding: 14px 16px; overflow-x: auto; font-family: var(--font-mono); font-size: 12.5px;
+    line-height: 1.6; margin: 10px 0 14px; border: 1px solid #2E374D;
+  }
+  pre code { background: transparent; color: inherit; padding: 0; }
+
+  /* 提示框 */
+  .callout {
+    border-radius: var(--radius-md); padding: 12px 15px; margin: 12px 0;
+    border-left: 4px solid var(--primary); background: var(--primary-light); color: var(--text-1); font-size: 13.5px;
+  }
+  .callout.warn { border-left-color: var(--warning); background: var(--warning-bg); }
+  .callout.danger { border-left-color: var(--danger); background: var(--danger-bg); }
+  .callout.success { border-left-color: var(--success); background: var(--success-bg); }
+
+  /* 表格 */
+  .table-wrap { overflow-x: auto; margin: 10px 0 14px; border: 1px solid var(--border); border-radius: var(--radius-md); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
+  th { background: var(--surface); color: var(--text-1); font-weight: 700; padding: 10px 12px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  td { padding: 10px 12px; border-bottom: 1px solid var(--border); color: var(--text-2); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: #FAFBFD; }
+
+  /* 标签 */
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+  .pill-blue { background: var(--primary-light); color: var(--primary); }
+  .pill-green { background: var(--success-bg); color: #008026; }
+  .pill-orange { background: var(--warning-bg); color: #B85200; }
+  .pill-red { background: var(--danger-bg); color: #CB2634; }
+  .pill-purple { background: var(--purple-bg); color: var(--purple); }
+  .pill-cyan { background: var(--cyan-bg); color: #007A78; }
+
+  /* 图表容器 */
+  .diagram-card {
+    background: #FAFBFD; border: 1px solid var(--border); border-radius: var(--radius-md);
+    padding: 14px; margin: 14px 0; overflow-x: auto;
+  }
+  .diagram-card svg { display: block; width: 100%; min-width: 720px; height: auto; margin: 0 auto; }
+  .diagram-cap { text-align: center; font-size: 12.5px; color: var(--text-3); margin-top: 8px; font-weight: 500; }
+
+  /* 双栏小卡片 */
+  .two-col { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; margin: 12px 0; }
+  @media (max-width: 780px) { .two-col { grid-template-columns: 1fr; } }
+  .mini-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px 16px;
+  }
+  .mini-card-title { font-size: 14px; font-weight: 700; color: var(--text-1); margin-bottom: 6px; display: flex; align-items: center; gap: 6px; }
+
+  /* 简历 Tabs 与复制 */
+  .resume-tabs { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+  .tab-group { display: flex; flex-wrap: wrap; gap: 6px; }
+  .r-tab {
+    border: 1px solid var(--border); background: var(--surface); color: var(--text-2);
+    padding: 6px 13px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; transition: 0.15s;
+  }
+  .r-tab.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+  .copy-btn {
+    border: 1px solid var(--primary-border); background: var(--primary-light); color: var(--primary);
+    padding: 6px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  }
+  .copy-btn:hover { background: var(--primary); color: #fff; }
+  .resume-pane {
+    display: none; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md);
+    padding: 16px 18px;
+  }
+  .resume-pane.active { display: block; }
+
+  /* 面试 QA 手风琴 */
+  .qa-toolbar { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 10px; }
+  .qa-list { display: flex; flex-direction: column; gap: 10px; }
+  .qa-item { border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; background: #fff; }
+  .qa-q {
+    width: 100%; text-align: left; background: var(--surface); border: none; padding: 13px 16px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    cursor: pointer; font-size: 14px; font-weight: 700; color: var(--text-1); font-family: inherit;
+  }
+  .qa-q:hover { background: #F0F4FF; }
+  .qa-q-left { display: flex; align-items: center; gap: 10px; }
+  .qa-idx {
+    display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
+    border-radius: 6px; background: var(--primary-light); color: var(--primary); font-size: 12px; font-weight: 700; flex: none;
+  }
+  .qa-arrow { font-size: 12px; color: var(--text-3); transition: transform 0.2s; flex: none; }
+  .qa-item.open .qa-arrow { transform: rotate(180deg); color: var(--primary); }
+  .qa-a { display: none; padding: 14px 18px; border-top: 1px solid var(--border); color: var(--text-2); font-size: 13.5px; }
+  .qa-item.open .qa-a { display: block; }
+
+  @media print {
+    .progress-bar, .toc, .print-btn, .copy-btn, .qa-toolbar { display: none !important; }
+    .layout { grid-template-columns: 1fr; padding: 0; }
+    .section { break-inside: avoid; box-shadow: none; border: 1px solid #ccc; }
+    .qa-a { display: block !important; }
+    .resume-pane { display: block !important; margin-bottom: 10px; }
+  }
+</style>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+
+<header class="hero">
+  <div class="hero-inner">
+    <div class="hero-badges">
+      <span class="hero-badge">AI 健康问诊平台 · Phase 6.1</span>
+      <span class="hero-badge">Java 17 + Spring Boot 4 + Python 3.13 FastAPI + LangGraph + Vue 3</span>
+      <span class="hero-badge">VLM-OCR 多模态医疗文档解析工程实战</span>
+    </div>
+    <h1>多模态医疗文档解析与 VLM-OCR 工程实战报告</h1>
+    <p class="hero-sub">
+      盘活既有多模态预留字段实现零数据库改表，打通「资料库异步提取 + 问诊附件实时解析 + 知识库扫描 PDF 视觉兜底」全栈闭环；
+      针对混合 PDF、图像畸变、原始影像误读、化验单跨行错位与敏感隐私泄露构建 5 重安全防线，兼顾离线 Mock 可测性与生产可演进性。
+    </p>
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-val">0 次改表</div>
+        <div class="kpi-lbl">盘活历史预留字段</div>
+        <div class="kpi-desc">直接复用 <code>ocr_status</code> 与 <code>ocr_text</code>，零 Flyway 破坏性变更</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-val">5 重防线</div>
+        <div class="kpi-lbl">复杂医疗数据护栏</div>
+        <div class="kpi-desc">路径白名单 / 25MP防爆 / 原始影像拦截 / 区间复核 / PII 脱敏</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-val">3 条链路</div>
+        <div class="kpi-lbl">全栈业务闭环打通</div>
+        <div class="kpi-desc">资料库异步 + 问诊 LangGraph 6节点实时提取 + RAG 扫描 PDF 兜底</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-val">295+0</div>
+        <div class="kpi-lbl">四端实测全量通过</div>
+        <div class="kpi-desc"><code>ai-service</code> 29/29 · <code>backend</code> 266/266 · <code>miniapp</code> 0 报错</div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="toc">
+    <div class="toc-title">
+      <span>报告大纲目录</span>
+      <span class="pill pill-blue">8 大章节</span>
+    </div>
+    <ul class="toc-list" id="tocList">
+      <li><a class="toc-link active" href="#sec1">1. 业务痛点与技术选型</a></li>
+      <li><a class="toc-link" href="#sec2">2. 全栈架构与安全隔离</a></li>
+      <li><a class="toc-link" href="#sec3">3. 五阶段复杂解析管线</a></li>
+      <li><a class="toc-link" href="#sec4">4. Java 异步工程与并发</a></li>
+      <li><a class="toc-link" href="#sec5">5. LangGraph 与 RAG 兜底</a></li>
+      <li><a class="toc-link" href="#sec6">6. 源码地图与测试矩阵</a></li>
+      <li><a class="toc-link" href="#sec7">7. 面试实战军火库</a></li>
+      <li><a class="toc-link" href="#sec8">8. 二期演进路线规划</a></li>
+    </ul>
+    <button class="print-btn" onclick="window.print()">打印 / 导出 PDF 复习</button>
+  </aside>
+
+  <main class="content">
+    <!-- 第 1 章 -->
+    <section class="section" id="sec1">
+      <div class="section-head">
+        <span class="sec-num">1</span>
+        <h2>业务痛点与技术选型权衡</h2>
+      </div>
+      <p>
+        在本次改造前，患者上传到「健康资料库」或「AI 问一问」的检查单图片与 PDF 仅落盘留存，后端传给 Python <code>ai-service</code> 的上下文只有文件名、标题与备注，AI 回复中固定写死<code>"未解析原件数值"</code>；同时管理端上传扫描版医学指南 PDF 入库时，<code>pypdf</code> 抽字为空即直接报错失败。
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>业务痛点维度</th>
+              <th>改造前（Phase 4 基线）</th>
+              <th>改造后（Phase 6.1 首版落地）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>健康资料库</strong></td>
+              <td><code>ocr_status</code> 写死 <code>NONE</code>，<code>ocr_text</code> 永远为 <code>null</code></td>
+              <td>新建提交后自动异步提取，支持 <code>POST /reparse</code> 手动重试与状态轮询刷新</td>
+            </tr>
+            <tr>
+              <td><strong>AI 问诊附件</strong></td>
+              <td><code>DocContext</code>/<code>FileContext</code> 仅传文件名，提示未解析原件</td>
+              <td>优先复用已提取文本，未提取或临时附件按预算实时解析，多资料按检查时间倒序注入</td>
+            </tr>
+            <tr>
+              <td><strong>知识库扫描 PDF</strong></td>
+              <td>纯扫描版指南 PDF 抽不出字直接入库失败</td>
+              <td><code>pypdf</code> 逐页检出稀疏页后由 <code>pypdfium2</code> 渲染并调 VLM 视觉转录补全入库</td>
+            </tr>
+            <tr>
+              <td><strong>医疗安全与隐私</strong></td>
+              <td>无原始胶片拦截，无化验数值核对，无报告 PII 脱敏</td>
+              <td>CT/X光/心电图拦截不读片、模糊项强制 <code>[模糊待核对]</code>、参考区间数学校验、身份证/住院号脱敏</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>为什么选择「文本层优先 + VLM-OCR」而不是本地部署 PaddleOCR / Tesseract？</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>对比维度</th>
+              <th>本地部署传统 OCR（PaddleOCR / Tesseract）</th>
+              <th>本项目方案：pypdf 文本直抽 + OpenAI 兼容 VLM（如 Qwen-VL）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>版面与多栏化验单理解</strong></td>
+              <td>仅产出散乱坐标框与纯文本，双栏化验单极易把 A 指标值配到 B 指标，无法直接识别 <code>↑/↓</code> 含义</td>
+              <td><span class="pill pill-green">胜出</span> 直接结合视觉空间结构输出对齐 JSON（项目、数值、单位、参考区间、异常标记）</td>
+            </tr>
+            <tr>
+              <td><strong>工程体积与部署成本</strong></td>
+              <td>依赖数 GB 深度学习推理框架与模型权重，本地 Docker/macOS/Windows 跨平台环境配置复杂</td>
+              <td><span class="pill pill-green">胜出</span> 仅新增轻量 <code>pillow</code> + <code>pypdfium2</code>，通过统一 OpenAI 兼容协议调用百炼接口，无本地模型显存压力</td>
+            </tr>
+            <tr>
+              <td><strong>混合 PDF 成本控制</strong></td>
+              <td>整份 PDF 转图片识别浪费算力</td>
+              <td><span class="pill pill-green">胜出</span> <strong>逐页分流探测</strong>：有文字层页面零成本 <code>pypdf</code> 直抽，仅空白/含图扫描页走 VLM 视觉模型</td>
+            </tr>
+            <tr>
+              <td><strong>确定性兜底</strong></td>
+              <td>无语义拦截能力，直接把 CT 胶片上水印当正文识别</td>
+              <td>通过 VLM 前置分类护栏拦截 <code>RAW_MEDICAL_IMAGE</code>，并叠加 Python 数学代码复核参考区间消除 VLM 算术幻觉</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 第 2 章 -->
+    <section class="section" id="sec2">
+      <div class="section-head">
+        <span class="sec-num">2</span>
+        <h2>全栈架构与三层安全隔离边界</h2>
+      </div>
+      <p>
+        遵循项目既定的 Monorepo 服务红线：前端 <code>miniapp</code> 严禁直连 <code>ai-service</code> 或本地文件路径；所有文件上传由 Java <code>backend</code> 做魔数校验并受控落盘至 <code>backend/uploads/</code>，再通过内部网关携 <code>X-Internal-Token</code> 将受控绝对路径传递至同机 <code>ai-service</code>（与既有 RAG 知识库入库架构完全复用同一跨进程本地传递机制）。
+      </p>
+
+      <div class="diagram-card">
+        <svg viewBox="0 0 980 410" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="全栈四端协作与零越权边界全景架构图">
+          <defs>
+            <marker id="arr1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#165DFF" />
+            </marker>
+            <marker id="arr-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#0EA5A4" />
+            </marker>
+            <marker id="arr-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748B" />
+            </marker>
+          </defs>
+
+          <!-- 背景分区 -->
+          <rect x="14" y="16" width="215" height="378" rx="12" fill="#F0F5FF" stroke="#BEDAFF" stroke-width="1.5" />
+          <text x="121" y="42" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0E42D2">患者端 / 管理端</text>
+          <text x="121" y="60" text-anchor="middle" font-size="11" fill="#4E5969">严禁直连 AI 服务与本地存储</text>
+
+          <rect x="255" y="16" width="320" height="378" rx="12" fill="#FFFFFF" stroke="#94BFFF" stroke-width="1.5" />
+          <text x="415" y="42" text-anchor="middle" font-size="13.5" font-weight="700" fill="#165DFF">Java 业务网关（backend :8080）</text>
+          <text x="415" y="60" text-anchor="middle" font-size="11" fill="#4E5969">JWT 鉴权 · 归属校验 · 事务管理 · 线程池</text>
+
+          <rect x="602" y="16" width="364" height="378" rx="12" fill="#F0FDFA" stroke="#7CE5DE" stroke-width="1.5" />
+          <text x="784" y="42" text-anchor="middle" font-size="13.5" font-weight="700" fill="#007A78">AI 微服务（ai-service 127.0.0.1:8000）</text>
+          <text x="784" y="60" text-anchor="middle" font-size="11" fill="#4E5969">X-Internal-Token 鉴权 · ALLOWED_UPLOAD_ROOT 隔离</text>
+
+          <!-- 左侧端卡片 -->
+          <rect x="30" y="82" width="183" height="96" rx="9" fill="#FFFFFF" stroke="#BEDAFF" />
+          <text x="121" y="106" text-anchor="middle" font-size="13" font-weight="700" fill="#1D2129">微信小程序 miniapp</text>
+          <text x="121" y="128" text-anchor="middle" font-size="11" fill="#4E5969">资料上传 / 详情状态徽章</text>
+          <text x="121" y="146" text-anchor="middle" font-size="11" fill="#4E5969">刷新状态 &amp; 重新解析按钮</text>
+          <text x="121" y="164" text-anchor="middle" font-size="11" fill="#165DFF">AI 问一问（选资料/传附件）</text>
+
+          <rect x="30" y="210" width="183" height="72" rx="9" fill="#FFFFFF" stroke="#BEDAFF" />
+          <text x="121" y="236" text-anchor="middle" font-size="13" font-weight="700" fill="#1D2129">管理端 admin</text>
+          <text x="121" y="256" text-anchor="middle" font-size="11" fill="#4E5969">上传医学科普/指南 PDF</text>
+          <text x="121" y="272" text-anchor="middle" font-size="11" fill="#4E5969">触发后台切片入库</text>
+
+          <rect x="30" y="305" width="183" height="72" rx="9" fill="#FFF7E8" stroke="#FFD591" />
+          <text x="121" y="328" text-anchor="middle" font-size="12.5" font-weight="700" fill="#B85200">外部多模态模型</text>
+          <text x="121" y="347" text-anchor="middle" font-size="11" fill="#4E5969">OpenAI 兼容 VLM (Qwen-VL)</text>
+          <text x="121" y="364" text-anchor="middle" font-size="11" fill="#86909C">默认 VLM_PROVIDER=mock 离线</text>
+
+          <!-- 中间 Java 模块 -->
+          <rect x="272" y="80" width="286" height="68" rx="8" fill="#F7F8FA" stroke="#D9DCE1" />
+          <text x="415" y="102" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1D2129">HealthLibraryServiceImpl</text>
+          <text x="415" y="120" text-anchor="middle" font-size="11" fill="#4E5969">createDoc (PENDING) · afterCommit 投递</text>
+          <text x="415" y="136" text-anchor="middle" font-size="11" fill="#165DFF">reparseDoc · runningDocIds 并发去重</text>
+
+          <rect x="272" y="162" width="286" height="58" rx="8" fill="#F7F8FA" stroke="#D9DCE1" />
+          <text x="415" y="184" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1D2129">ConsultServiceImpl &amp; GatewayClient</text>
+          <text x="415" y="204" text-anchor="middle" font-size="11" fill="#4E5969">透传 ocrText + 受控 filePath / mimeType</text>
+
+          <rect x="272" y="234" width="138" height="56" rx="8" fill="#E8FFEA" stroke="#AFF0B5" />
+          <text x="341" y="256" text-anchor="middle" font-size="12" font-weight="700" fill="#008026">libraryOcrExecutor</text>
+          <text x="341" y="274" text-anchor="middle" font-size="10.5" fill="#4E5969">核心2/最大4/队列100</text>
+
+          <rect x="420" y="234" width="138" height="56" rx="8" fill="#E8F3FF" stroke="#BEDAFF" />
+          <text x="489" y="256" text-anchor="middle" font-size="12" font-weight="700" fill="#0E42D2">MySQL 8.4</text>
+          <text x="489" y="274" text-anchor="middle" font-size="10.5" fill="#4E5969">复用 ocr_status/ocr_text</text>
+
+          <rect x="272" y="305" width="286" height="72" rx="8" fill="#FFF7E8" stroke="#FFD591" />
+          <text x="415" y="328" text-anchor="middle" font-size="12.5" font-weight="700" fill="#B85200">LocalFileStorageService</text>
+          <text x="415" y="347" text-anchor="middle" font-size="11" fill="#4E5969">魔数校验 PDF/JPG/PNG (≤10MB)</text>
+          <text x="415" y="364" text-anchor="middle" font-size="11" fill="#4E5969">落盘 backend/uploads/{scope}/{uid}/...</text>
+
+          <!-- 右侧 ai-service 模块 -->
+          <rect x="620" y="80" width="328" height="68" rx="8" fill="#FFFFFF" stroke="#7CE5DE" />
+          <text x="784" y="102" text-anchor="middle" font-size="12.5" font-weight="700" fill="#007A78">POST /internal/ai/documents/parse</text>
+          <text x="784" y="120" text-anchor="middle" font-size="11" fill="#4E5969">MedicalDocumentParser（5 阶段解析引擎）</text>
+          <text x="784" y="136" text-anchor="middle" font-size="11" fill="#0EA5A4">path.is_relative_to(ALLOWED_UPLOAD_ROOT)</text>
+
+          <rect x="620" y="162" width="328" height="72" rx="8" fill="#FFFFFF" stroke="#7CE5DE" />
+          <text x="784" y="184" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1D2129">LangGraph 6 节点问诊图</text>
+          <text x="784" y="203" text-anchor="middle" font-size="11" fill="#4E5969">guardrail → document_extractor → rewriter</text>
+          <text x="784" y="220" text-anchor="middle" font-size="11" fill="#4E5969">→ retriever → grader → generator</text>
+
+          <rect x="620" y="248" width="160" height="58" rx="8" fill="#FFFFFF" stroke="#7CE5DE" />
+          <text x="700" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#1D2129">RAG DocumentParser</text>
+          <text x="700" y="289" text-anchor="middle" font-size="10.5" fill="#4E5969">扫描 PDF VLM 兜底</text>
+
+          <rect x="790" y="248" width="158" height="58" rx="8" fill="#FFFFFF" stroke="#7CE5DE" />
+          <text x="869" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#1D2129">VlmClientService</text>
+          <text x="869" y="289" text-anchor="middle" font-size="10.5" fill="#4E5969">base64 图文多模态调用</text>
+
+          <rect x="620" y="320" width="328" height="57" rx="8" fill="#F5E8FF" stroke="#DDBEF6" />
+          <text x="784" y="343" text-anchor="middle" font-size="12" font-weight="700" fill="#722ED1">Milvus 向量库 &amp; 医疗安全边界</text>
+          <text x="784" y="361" text-anchor="middle" font-size="10.5" fill="#4E5969">PII 脱敏 · 原始胶片拦截 · 严禁确诊与处方</text>
+
+          <!-- 连线 -->
+          <line x1="213" y1="115" x2="270" y2="115" stroke="#165DFF" stroke-width="1.8" marker-end="url(#arr1)" />
+          <line x1="213" y1="158" x2="270" y2="188" stroke="#165DFF" stroke-width="1.8" marker-end="url(#arr1)" />
+          <line x1="558" y1="114" x2="618" y2="114" stroke="#0EA5A4" stroke-width="1.8" marker-end="url(#arr-teal)" />
+          <line x1="558" y1="192" x2="618" y2="192" stroke="#0EA5A4" stroke-width="1.8" marker-end="url(#arr-teal)" />
+          <line x1="558" y1="341" x2="618" y2="128" stroke="#64748B" stroke-width="1.4" stroke-dasharray="5,4" marker-end="url(#arr-gray)" />
+          <text x="588" y="282" text-anchor="middle" font-size="10.5" fill="#64748B" transform="rotate(-62 588 282)">同机受控直读</text>
+          <path d="M 869 306 L 869 385 L 215 385" fill="none" stroke="#FF7D00" stroke-width="1.5" stroke-dasharray="4,3" />
+        </svg>
+        <div class="diagram-cap">图 1：全栈四端协作与三层安全隔离边界全景架构图（端口与服务边界严格对齐仓库配置）</div>
+      </div>
+
+      <div class="callout">
+        <strong>多机部署演进预判（面试高频考点）：</strong>当前单机采用传递受控本地路径 <code>filePath</code>，零内存拷贝且与知识库链路一致；若未来扩展至多节点容器部署，只需在 <code>DocumentFileInput</code> 增加 <code>fileUrl</code>（OSS 预签名短时下载链接）并在 <code>MedicalDocumentParser</code> 增加安全下载适配器即可平滑升级，调用方接口契约无需推翻重来。
+      </div>
+    </section>
+
+    <!-- 第 3 章 -->
+    <section class="section" id="sec3">
+      <div class="section-head">
+        <span class="sec-num">3</span>
+        <h2>核心难点深挖：复杂医疗文档 5 阶段解析管线</h2>
+      </div>
+      <p>
+        真实临床病历与化验单并非清晰平整的单页白底图。<code>ai-service/app/services/medical_doc_parser.py</code> 针对复杂数据落地了五阶段安全解析管线，把「图像畸变、混合型 PDF 漏页、原始胶片误诊、VLM 数值幻觉、个人隐私泄露」逐一在工程层兜底化解。
+      </p>
+
+      <div class="diagram-card">
+        <svg viewBox="0 0 980 280" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="复杂医疗文档五阶段解析管线与安全护栏流程图">
+          <defs>
+            <marker id="arr2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#165DFF" />
+            </marker>
+            <marker id="arr2-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#F53F3F" />
+            </marker>
+          </defs>
+
+          <!-- Stage 1 -->
+          <rect x="16" y="26" width="174" height="145" rx="10" fill="#E8F3FF" stroke="#94BFFF" stroke-width="1.5" />
+          <text x="103" y="48" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0E42D2">① 路径安全与预处理</text>
+          <text x="103" y="72" text-anchor="middle" font-size="11" fill="#1D2129">is_relative_to 白名单</text>
+          <text x="103" y="92" text-anchor="middle" font-size="11" fill="#4E5969">Pillow 25MP 像素防爆</text>
+          <text x="103" y="112" text-anchor="middle" font-size="11" fill="#4E5969">EXIF 旋正 + 透明铺白底</text>
+          <text x="103" y="132" text-anchor="middle" font-size="11" fill="#4E5969">长边缩放 &lt;= 1536px</text>
+          <text x="103" y="152" text-anchor="middle" font-size="10.5" fill="#165DFF">统一输出标准 JPEG</text>
+
+          <!-- Stage 2 -->
+          <rect x="210" y="26" width="174" height="145" rx="10" fill="#E8FFFB" stroke="#7CE5DE" stroke-width="1.5" />
+          <text x="297" y="48" text-anchor="middle" font-size="12.5" font-weight="700" fill="#007A78">② PDF 逐页分流探测</text>
+          <text x="297" y="72" text-anchor="middle" font-size="11" fill="#1D2129">pypdf 逐页检查正文/图片</text>
+          <text x="297" y="92" text-anchor="middle" font-size="11" fill="#008026">纯文本页(&gt;=120字)：直抽</text>
+          <text x="297" y="112" text-anchor="middle" font-size="11" fill="#4E5969">稀疏/混合页：进视觉队列</text>
+          <text x="297" y="132" text-anchor="middle" font-size="11" fill="#4E5969">pypdfium2 2x 渲染闭句柄</text>
+          <text x="297" y="152" text-anchor="middle" font-size="10.5" fill="#007A78">生成精确 pageCoverage</text>
+
+          <!-- Stage 3 -->
+          <rect x="404" y="26" width="174" height="145" rx="10" fill="#FFF7E8" stroke="#FFD591" stroke-width="1.5" />
+          <text x="491" y="48" text-anchor="middle" font-size="12.5" font-weight="700" fill="#B85200">③ VLM 前置分类护栏</text>
+          <text x="491" y="72" text-anchor="middle" font-size="11" fill="#1D2129">识别文档类别与清晰度</text>
+          <text x="491" y="92" text-anchor="middle" font-size="11" fill="#4E5969">强结构化抽取 labItems</text>
+          <text x="491" y="112" text-anchor="middle" font-size="11" fill="#B85200">模糊/手写禁猜数字：</text>
+          <text x="491" y="132" text-anchor="middle" font-size="11" font-weight="700" fill="#B85200">强制 [模糊待核对]</text>
+          <text x="491" y="152" text-anchor="middle" font-size="10.5" fill="#4E5969">mock 时降级不伪造值</text>
+
+          <!-- Stage 4 -->
+          <rect x="598" y="26" width="174" height="145" rx="10" fill="#E8FFEA" stroke="#AFF0B5" stroke-width="1.5" />
+          <text x="685" y="48" text-anchor="middle" font-size="12.5" font-weight="700" fill="#008026">④ 确定性数值复核</text>
+          <text x="685" y="72" text-anchor="middle" font-size="11" fill="#1D2129">剥离箭头与常见医学单位</text>
+          <text x="685" y="92" text-anchor="middle" font-size="11" fill="#4E5969">跳过定性值与模糊占位</text>
+          <text x="685" y="112" text-anchor="middle" font-size="11" fill="#4E5969">解析双边(a-b)/单边(&lt;/&gt;)</text>
+          <text x="685" y="132" text-anchor="middle" font-size="11" fill="#008026">自动补标 HIGH/LOW/NORMAL</text>
+          <text x="685" y="152" text-anchor="middle" font-size="10.5" fill="#CB2634">冲突打标 needsReview=true</text>
+
+          <!-- Stage 5 -->
+          <rect x="792" y="26" width="174" height="145" rx="10" fill="#F5E8FF" stroke="#DDBEF6" stroke-width="1.5" />
+          <text x="879" y="48" text-anchor="middle" font-size="12.5" font-weight="700" fill="#722ED1">⑤ PII 脱敏与摘要拼装</text>
+          <text x="879" y="72" text-anchor="middle" font-size="11" fill="#1D2129">标签字段整值 -&gt; [已脱敏]</text>
+          <text x="879" y="92" text-anchor="middle" font-size="11" fill="#4E5969">裸身份证/手机 -&gt; 掩码</text>
+          <text x="879" y="112" text-anchor="middle" font-size="11" fill="#4E5969">摘要拼装控长 &lt;= 8000 字</text>
+          <text x="879" y="132" text-anchor="middle" font-size="11" fill="#4E5969">落库 ocr_text / 送问诊图</text>
+          <text x="879" y="152" text-anchor="middle" font-size="10.5" fill="#722ED1">日志零原文、零化验数值</text>
+
+          <!-- 短路分支 -->
+          <rect x="330" y="205" width="320" height="58" rx="9" fill="#FFECE8" stroke="#F53F3F" stroke-width="1.5" />
+          <text x="490" y="228" text-anchor="middle" font-size="12.5" font-weight="700" fill="#CB2634">安全护栏拦截（RAW_MEDICAL_IMAGE）</text>
+          <text x="490" y="248" text-anchor="middle" font-size="11" fill="#4E5969">遇 CT/MRI/X 光/ECG 波形立即中止抽取并清空结果，提示上传文字报告</text>
+
+          <!-- 连接箭头 -->
+          <line x1="190" y1="98" x2="208" y2="98" stroke="#165DFF" stroke-width="2" marker-end="url(#arr2)" />
+          <line x1="384" y1="98" x2="402" y2="98" stroke="#165DFF" stroke-width="2" marker-end="url(#arr2)" />
+          <line x1="578" y1="98" x2="596" y2="98" stroke="#165DFF" stroke-width="2" marker-end="url(#arr2)" />
+          <line x1="772" y1="98" x2="790" y2="98" stroke="#165DFF" stroke-width="2" marker-end="url(#arr2)" />
+          <line x1="491" y1="171" x2="491" y2="203" stroke="#F53F3F" stroke-width="1.8" stroke-dasharray="4,3" marker-end="url(#arr2-red)" />
+        </svg>
+        <div class="diagram-cap">图 2：复杂医疗文档五阶段解析管线与安全护栏短路机制（对应 <code>MedicalDocumentParser</code>）</div>
+      </div>
+
+      <div class="two-col">
+        <div class="mini-card">
+          <div class="mini-card-title"><span class="pill pill-blue">细节 1</span> 图像预处理防坑（Pillow）</div>
+          <ul>
+            <li><strong>防解压炸弹（Decompression Bomb）</strong>：设置 <code>Image.MAX_IMAGE_PIXELS = 25_000_000</code> 并在读取尺寸后额外校验 <code>width * height</code>，直接拦截超大畸形图 OOM。</li>
+            <li><strong>手机拍照倒置纠正</strong>：调用 <code>ImageOps.exif_transpose(image)</code> 消除竖拍照片横躺送入 VLM 识别率骤降的问题。</li>
+            <li><strong>PNG 透明底变黑字遮蔽</strong>：检测 <code>RGBA / LA / PA</code> 或含 <code>transparency</code> 调色板图像，铺纯白画布后再转 RGB；长边等比缩至 <code>&lt;= 1536px</code>。</li>
+          </ul>
+        </div>
+        <div class="mini-card">
+          <div class="mini-card-title"><span class="pill pill-cyan">细节 2</span> 混合型 PDF 逐页分流防漏页</div>
+          <ul>
+            <li>传统「整文平均字数」判定遇到<strong>混合 PDF</strong>（前几页纯文本病历 + 尾页插扫描化验图）会漏掉图片页。</li>
+            <li>改进为<strong>逐页探测</strong>：非空白字符 <code>&gt;= 120</code> 或 <code>&gt;= 30</code> 且无嵌入图走 <code>pypdf</code> 零成本直抽；其余页进视觉队列用 <code>pypdfium2</code> 以 2x（约 144 DPI）渲染，并在 <code>finally</code> 显式关闭 page/bitmap/doc 句柄防止句柄泄漏。</li>
+            <li>受单次视觉上限（资料库默认 6 页、问诊默认 4 页）约束时，在 <code>pageCoverage</code> 中明确披露未解析页数。</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>重点攻克：消除 VLM 数值判断幻觉 + 双层 PII 隐私脱敏</h3>
+      <div class="diagram-card">
+        <svg viewBox="0 0 980 265" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="参考区间数学交叉复核与双层PII脱敏对照图">
+          <defs>
+            <marker id="arr5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#00B42A" />
+            </marker>
+            <marker id="arr5p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#722ED1" />
+            </marker>
+          </defs>
+
+          <!-- 左半：参考区间复核 -->
+          <rect x="14" y="16" width="465" height="234" rx="10" fill="#FFFFFF" stroke="#BEDAFF" stroke-width="1.5" />
+          <text x="246" y="40" text-anchor="middle" font-size="13" font-weight="700" fill="#165DFF">确定性参考区间交叉复核（verify_lab_item_against_ref_range）</text>
+
+          <rect x="30" y="56" width="190" height="72" rx="8" fill="#FFF7E8" stroke="#FFD591" />
+          <text x="125" y="76" text-anchor="middle" font-size="11.5" font-weight="700" fill="#B85200">场景 A：VLM 跨行误判</text>
+          <text x="125" y="95" text-anchor="middle" font-size="11" fill="#4E5969">白细胞：6.2（参考 3.5-9.5）</text>
+          <text x="125" y="113" text-anchor="middle" font-size="11" fill="#CB2634">VLM 误标：flag = "HIGH"</text>
+
+          <rect x="268" y="56" width="196" height="72" rx="8" fill="#FFECE8" stroke="#F53F3F" />
+          <text x="366" y="76" text-anchor="middle" font-size="11.5" font-weight="700" fill="#CB2634">代码数学复核纠正提示</text>
+          <text x="366" y="95" text-anchor="middle" font-size="11" fill="#1D2129">3.5 &lt;= 6.2 &lt;= 9.5 → NORMAL</text>
+          <text x="366" y="113" text-anchor="middle" font-size="10.5" font-weight="700" fill="#CB2634">置 needsReview=true 提示核原件</text>
+
+          <rect x="30" y="148" width="190" height="84" rx="8" fill="#F7F8FA" stroke="#D9DCE1" />
+          <text x="125" y="168" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1D2129">场景 B：边界与防误伤</text>
+          <text x="125" y="187" text-anchor="middle" font-size="11" fill="#4E5969">LDL-C：4.2（参考 &lt;3.4）</text>
+          <text x="125" y="204" text-anchor="middle" font-size="11" fill="#4E5969">VLM 未标：flag = "UNKNOWN"</text>
+          <text x="125" y="221" text-anchor="middle" font-size="10.5" fill="#86909C">定性值/2-3/HP/[模糊] 自动跳过</text>
+
+          <rect x="268" y="148" width="196" height="84" rx="8" fill="#E8FFEA" stroke="#AFF0B5" />
+          <text x="366" y="168" text-anchor="middle" font-size="11.5" font-weight="700" fill="#008026">自动补全与安全放行</text>
+          <text x="366" y="189" text-anchor="middle" font-size="11" fill="#1D2129">严格比对 &lt; / &lt;= / &gt; / &gt;=</text>
+          <text x="366" y="209" text-anchor="middle" font-size="11" font-weight="700" fill="#008026">自动补标 flag = "HIGH"</text>
+
+          <line x1="220" y1="92" x2="266" y2="92" stroke="#00B42A" stroke-width="1.8" marker-end="url(#arr5)" />
+          <line x1="220" y1="190" x2="266" y2="190" stroke="#00B42A" stroke-width="1.8" marker-end="url(#arr5)" />
+
+          <!-- 右半：PII 脱敏 -->
+          <rect x="498" y="16" width="468" height="234" rx="10" fill="#FFFFFF" stroke="#DDBEF6" stroke-width="1.5" />
+          <text x="732" y="40" text-anchor="middle" font-size="13" font-weight="700" fill="#722ED1">双层医疗 PII 正则脱敏（redact_medical_pii）</text>
+
+          <rect x="514" y="56" width="436" height="78" rx="8" fill="#FAF5FF" stroke="#E8D6FF" />
+          <text x="528" y="76" font-size="11.5" font-weight="700" fill="#722ED1">规则 1：带标签个人标识整值替换（防止住址/姓名残余泄露）</text>
+          <text x="528" y="97" font-size="11" fill="#4E5969">原文：姓名：张三  住院号 202600988  家庭住址：北京市朝阳区建国路88号</text>
+          <text x="528" y="118" font-size="11" font-weight="700" fill="#008026">脱敏：姓名：[已脱敏]  住院号 [已脱敏]  家庭住址：[已脱敏]（空格停靠不误伤后续字段）</text>
+
+          <rect x="514" y="148" width="436" height="84" rx="8" fill="#F7F8FA" stroke="#D9DCE1" />
+          <text x="528" y="168" font-size="11.5" font-weight="700" fill="#1D2129">规则 2：无标签裸号段边界掩码（支持末尾 X 校验位）</text>
+          <text x="528" y="190" font-size="11" fill="#4E5969">原文：复诊关联 11010119900307123X ，备用联系 13812345678</text>
+          <text x="528" y="213" font-size="11" font-weight="700" fill="#165DFF">脱敏：复诊关联 110*************3X ，备用联系 138****5678</text>
+        </svg>
+        <div class="diagram-cap">图 5：参考区间数学交叉复核与双层 PII 隐私脱敏对照（均已在 <code>test_document_parsing.py</code> 实测验证）</div>
+      </div>
+    </section>
+
+    <!-- 第 4 章 -->
+    <section class="section" id="sec4">
+      <div class="section-head">
+        <span class="sec-num">4</span>
+        <h2>Java 后端异步工程与并发一致性细节</h2>
+      </div>
+      <p>
+        为了在不阻塞用户提交响应、不长时间占用 HikariCP 数据库连接池的前提下，安全把后台解析结果回写进 <code>health_doc</code>（复用既有 <code>ocr_status</code> 与 <code>ocr_text</code>，零改表），[HealthLibraryServiceImpl.java](file:///Users/xiaoqi/dev/ai-health-consultation/backend/src/main/java/com/aihealth/module/library/service/impl/HealthLibraryServiceImpl.java) 设计了事务解耦、防重与删除竞态保护闭环。
+      </p>
+
+      <div class="diagram-card">
+        <svg viewBox="0 0 980 340" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="健康资料库异步解析与事务并发保护时序图">
+          <defs>
+            <marker id="arr3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#165DFF" />
+            </marker>
+            <marker id="arr3-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#00B42A" />
+            </marker>
+            <marker id="arr3-o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#FF7D00" />
+            </marker>
+          </defs>
+
+          <!-- 生命线标题 -->
+          <rect x="20" y="14" width="130" height="36" rx="7" fill="#E8F3FF" stroke="#94BFFF" />
+          <text x="85" y="36" text-anchor="middle" font-size="12" font-weight="700" fill="#0E42D2">小程序 / Controller</text>
+
+          <rect x="205" y="14" width="170" height="36" rx="7" fill="#E8F3FF" stroke="#94BFFF" />
+          <text x="290" y="36" text-anchor="middle" font-size="12" font-weight="700" fill="#165DFF">HealthLibraryServiceImpl</text>
+
+          <rect x="430" y="14" width="130" height="36" rx="7" fill="#E8FFEA" stroke="#AFF0B5" />
+          <text x="495" y="36" text-anchor="middle" font-size="12" font-weight="700" fill="#008026">MySQL 事务/连接</text>
+
+          <rect x="615" y="14" width="150" height="36" rx="7" fill="#FFF7E8" stroke="#FFD591" />
+          <text x="690" y="36" text-anchor="middle" font-size="12" font-weight="700" fill="#B85200">libraryOcrExecutor</text>
+
+          <rect x="815" y="14" width="145" height="36" rx="7" fill="#E8FFFB" stroke="#7CE5DE" />
+          <text x="887" y="36" text-anchor="middle" font-size="12" font-weight="700" fill="#007A78">ai-service /parse</text>
+
+          <!-- 生命线虚线 -->
+          <line x1="85" y1="50" x2="85" y2="325" stroke="#CBD5E1" stroke-dasharray="4,4" />
+          <line x1="290" y1="50" x2="290" y2="325" stroke="#CBD5E1" stroke-dasharray="4,4" />
+          <line x1="495" y1="50" x2="495" y2="325" stroke="#CBD5E1" stroke-dasharray="4,4" />
+          <line x1="690" y1="50" x2="690" y2="325" stroke="#CBD5E1" stroke-dasharray="4,4" />
+          <line x1="887" y1="50" x2="887" y2="325" stroke="#CBD5E1" stroke-dasharray="4,4" />
+
+          <!-- 步骤连线 -->
+          <line x1="85" y1="78" x2="288" y2="78" stroke="#165DFF" stroke-width="1.6" marker-end="url(#arr3)" />
+          <text x="186" y="72" text-anchor="middle" font-size="11" fill="#1D2129">1. POST /docs (createDoc)</text>
+
+          <line x1="290" y1="104" x2="493" y2="104" stroke="#00B42A" stroke-width="1.6" marker-end="url(#arr3-g)" />
+          <text x="392" y="98" text-anchor="middle" font-size="11" fill="#008026">2. 写库 ocrStatus=PENDING &amp; 绑定附件</text>
+
+          <line x1="288" y1="130" x2="87" y2="130" stroke="#165DFF" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arr3)" />
+          <text x="186" y="124" text-anchor="middle" font-size="11" fill="#165DFF">3. 事务提交并立即返回 PENDING</text>
+
+          <line x1="290" y1="164" x2="688" y2="164" stroke="#FF7D00" stroke-width="1.6" marker-end="url(#arr3-o)" />
+          <text x="489" y="158" text-anchor="middle" font-size="11" fill="#B85200">4. afterCommit() 回调 + runningDocIds.add(docId) 去重投递</text>
+
+          <line x1="690" y1="194" x2="497" y2="194" stroke="#00B42A" stroke-width="1.5" marker-end="url(#arr3-g)" />
+          <text x="593" y="188" text-anchor="middle" font-size="11" fill="#4E5969">5. 查最新资料与附件绝对路径</text>
+
+          <line x1="690" y1="224" x2="885" y2="224" stroke="#165DFF" stroke-width="1.6" marker-end="url(#arr3)" />
+          <text x="788" y="218" text-anchor="middle" font-size="11" fill="#007A78">6. POST /internal/ai/documents/parse</text>
+
+          <line x1="885" y1="252" x2="692" y2="252" stroke="#165DFF" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arr3)" />
+          <text x="788" y="246" text-anchor="middle" font-size="11" fill="#4E5969">7. 返回 SUCCESS / BLOCKED / FAILED</text>
+
+          <line x1="690" y1="282" x2="497" y2="282" stroke="#00B42A" stroke-width="1.6" marker-end="url(#arr3-g)" />
+          <text x="593" y="276" text-anchor="middle" font-size="11" fill="#008026">8. 二次查库防删竞态 → 回写 ocrText(&lt;=8000字)</text>
+
+          <rect x="615" y="294" width="150" height="26" rx="5" fill="#FFF7E8" stroke="#FFD591" />
+          <text x="690" y="311" text-anchor="middle" font-size="10.5" font-weight="700" fill="#B85200">finally: 释放 runningDocIds</text>
+        </svg>
+        <div class="diagram-cap">图 3：Java 后端事务提交后异步投递、防并发重入与删除竞态防护时序图</div>
+      </div>
+
+      <ul>
+        <li><strong>为何必须用 <code>TransactionSynchronization.afterCommit()</code>？</strong>若在 <code>@Transactional</code> 方法体内直接把 <code>docId</code> 丢进异步线程池，异步线程极大概率在主事务尚未 Commit 前执行 <code>selectById(docId)</code>，查不到刚插入的记录导致解析直接跳过或报错；挂在 <code>afterCommit</code> 回调确保异步线程 100% 看到已提交快照。</li>
+        <li><strong>为什么选用 <code>AbortPolicy</code> + 并发集合去重？</strong><code>libraryOcrExecutor</code> 配置 <code>core=2, max=4, queue=100</code> 与 <code>AbortPolicy</code>（不回退到 Web 请求线程执行耗时解析，防止把 Tomcat 工作线程拖死），捕获 <code>RejectedExecutionException</code> 后显式回写 <code>FAILED</code> 提示“后台队列繁忙，请稍后重试”；同时用进程内 <code>ConcurrentHashMap.newKeySet()</code> 维护 <code>runningDocIds</code>，防止用户狂点「重新解析」重复烧 VLM 费用。</li>
+        <li><strong>零破坏向后兼容策略</strong>：<code>HealthLibraryServiceImpl</code> 保留旧 3 参构造器（供现有单测直调），主构造器加 <code>@Autowired</code>；<code>AiConsultGatewayRequest.DocContext</code> 与 <code>FileContext</code> 也均保留旧 5 参 / 3 参构造器；<code>ConsultServiceImpl</code> 在 Mockito 未 stub 新上下文方法时自动平滑回退，实现新旧测试零冲突。</li>
+      </ul>
+    </section>
+    <!-- 第 5 章 -->
+    <section class="section" id="sec5">
+      <div class="section-head">
+        <span class="sec-num">5</span>
+        <h2>LangGraph 六节点编排与 RAG 扫描件兜底</h2>
+      </div>
+      <p>
+        在问诊引擎 [workflow.py](file:///Users/xiaoqi/dev/ai-health-consultation/ai-service/app/graph/workflow.py) 中，状态图由原来的 5 节点升级为确定性 6 节点，并打通「预解析缓存复用 + 按预算实时解析 + 时间轴排序 + 异常指标反哺检索」的问诊知识增强闭环；同时 [document_parser.py](file:///Users/xiaoqi/dev/ai-health-consultation/ai-service/app/services/document_parser.py) 升级为异步逐页扫描兜底，彻底解决扫描版医学指南 PDF 无法向量化入库的问题。
+      </p>
+
+      <div class="diagram-card">
+        <svg viewBox="0 0 980 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="LangGraph 六节点医疗问诊状态图与时间轴上下文注入图">
+          <defs>
+            <marker id="arr4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#165DFF" />
+            </marker>
+            <marker id="arr4-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#F53F3F" />
+            </marker>
+          </defs>
+
+          <!-- 状态流主线 -->
+          <rect x="16" y="34" width="76" height="44" rx="22" fill="#1D2129" />
+          <text x="54" y="61" text-anchor="middle" font-size="12" font-weight="700" fill="#FFFFFF">START</text>
+
+          <rect x="116" y="24" width="124" height="64" rx="9" fill="#FFECE8" stroke="#F53F3F" stroke-width="1.5" />
+          <text x="178" y="48" text-anchor="middle" font-size="12.5" font-weight="700" fill="#CB2634">guardrail</text>
+          <text x="178" y="67" text-anchor="middle" font-size="10.5" fill="#4E5969">仅扫描当前提问</text>
+          <text x="178" y="81" text-anchor="middle" font-size="10" fill="#86909C">胸痛/40℃+ 立即短路</text>
+
+          <rect x="266" y="24" width="166" height="64" rx="9" fill="#E8FFFB" stroke="#0EA5A4" stroke-width="2" />
+          <text x="349" y="47" text-anchor="middle" font-size="12.5" font-weight="700" fill="#007A78">document_extractor</text>
+          <text x="349" y="65" text-anchor="middle" font-size="10.5" fill="#1D2129">复用 ocrText / 实时抽附件</text>
+          <text x="349" y="80" text-anchor="middle" font-size="10" fill="#0EA5A4">日期倒序 + 4页总预算</text>
+
+          <rect x="458" y="24" width="126" height="64" rx="9" fill="#E8F3FF" stroke="#94BFFF" stroke-width="1.5" />
+          <text x="521" y="48" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0E42D2">rewriter</text>
+          <text x="521" y="66" text-anchor="middle" font-size="10.5" fill="#4E5969">注入异常指标词</text>
+          <text x="521" y="81" text-anchor="middle" font-size="10" fill="#86909C">(最多前 4 项)</text>
+
+          <rect x="610" y="24" width="114" height="64" rx="9" fill="#E8F3FF" stroke="#94BFFF" stroke-width="1.5" />
+          <text x="667" y="48" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0E42D2">retriever</text>
+          <text x="667" y="66" text-anchor="middle" font-size="10.5" fill="#4E5969">Milvus 混合检索</text>
+          <text x="667" y="81" text-anchor="middle" font-size="10" fill="#86909C">Dense+BM25+RRF</text>
+
+          <rect x="750" y="24" width="102" height="64" rx="9" fill="#FFF7E8" stroke="#FFD591" stroke-width="1.5" />
+          <text x="801" y="48" text-anchor="middle" font-size="12.5" font-weight="700" fill="#B85200">grader</text>
+          <text x="801" y="66" text-anchor="middle" font-size="10.5" fill="#4E5969">证据充足性筛选</text>
+          <text x="801" y="81" text-anchor="middle" font-size="10" fill="#86909C">不足则保守提示</text>
+
+          <rect x="876" y="24" width="90" height="64" rx="9" fill="#E8FFEA" stroke="#00B42A" stroke-width="1.5" />
+          <text x="921" y="48" text-anchor="middle" font-size="12.5" font-weight="700" fill="#008026">generator</text>
+          <text x="921" y="66" text-anchor="middle" font-size="10.5" fill="#4E5969">时间轴生成</text>
+          <text x="921" y="81" text-anchor="middle" font-size="10" fill="#008026">+ 溯源卡片</text>
+
+          <!-- 主线连线 -->
+          <line x1="92" y1="56" x2="114" y2="56" stroke="#165DFF" stroke-width="1.8" marker-end="url(#arr4)" />
+          <line x1="240" y1="56" x2="264" y2="56" stroke="#165DFF" stroke-width="1.8" marker-end="url(#arr4)" />
+          <line x1="432" y1="56" x2="456" y2="56" stroke="#165DFF" stroke-width="1.8" marker-end="url(#arr4)" />
+          <line x1="584" y1="56" x2="608" y2="56" stroke="#165DFF" stroke-width="1.8" marker-end="url(#arr4)" />
+          <line x1="724" y1="56" x2="748" y2="56" stroke="#165DFF" stroke-width="1.8" marker-end="url(#arr4)" />
+          <line x1="852" y1="56" x2="874" y2="56" stroke="#165DFF" stroke-width="1.8" marker-end="url(#arr4)" />
+
+          <!-- urgent 短路边 -->
+          <path d="M 178 88 L 178 122 L 921 122 L 921 90" fill="none" stroke="#F53F3F" stroke-width="1.8" stroke-dasharray="5,3" marker-end="url(#arr4-r)" />
+          <text x="550" y="116" text-anchor="middle" font-size="11" font-weight="700" fill="#CB2634">急危重症命中 urgent 短路（跳过文档视觉提取与大模型，毫秒级直出 120 急诊警示）</text>
+
+          <!-- 下半区：时间轴与预算控制示意 -->
+          <rect x="16" y="148" width="950" height="136" rx="10" fill="#FFFFFF" stroke="#BEDAFF" />
+          <text x="36" y="173" font-size="13" font-weight="700" fill="#165DFF">多份资料时间轴注入 &amp; 上下文预算防爆（generator.py + record_analysis.txt）</text>
+
+          <rect x="36" y="188" width="278" height="78" rx="8" fill="#E8FFEA" stroke="#AFF0B5" />
+          <text x="50" y="210" font-size="12" font-weight="700" fill="#008026">[最新 · 2026-12-10] 近期体检单</text>
+          <text x="50" y="230" font-size="11" fill="#4E5969">空腹血糖 6.9 mmol/L（偏高）</text>
+          <text x="50" y="248" font-size="10.5" fill="#008026">单份截断 &lt;= 1200 字，优先保留</text>
+
+          <rect x="342" y="188" width="278" height="78" rx="8" fill="#F7F8FA" stroke="#D9DCE1" />
+          <text x="356" y="210" font-size="12" font-weight="700" fill="#4E5969">[历史 · 2025-05-01] 去年化验单</text>
+          <text x="356" y="230" font-size="11" fill="#4E5969">空腹血糖 5.4 mmol/L（正常）</text>
+          <text x="356" y="248" font-size="10.5" fill="#86909C">明确标示历史时期，防误判急症</text>
+
+          <rect x="648" y="188" width="298" height="78" rx="8" fill="#FFF7E8" stroke="#FFD591" />
+          <text x="662" y="210" font-size="12" font-weight="700" fill="#B85200">总上下文预算硬控制</text>
+          <text x="662" y="230" font-size="11" fill="#4E5969">资料库上下文 &lt;= 3600 字</text>
+          <text x="662" y="248" font-size="11" fill="#4E5969">临时附件 &lt;= 2400 字（未解析按实标注）</text>
+
+          <line x1="314" y1="227" x2="340" y2="227" stroke="#165DFF" stroke-width="1.6" marker-end="url(#arr4)" />
+          <line x1="620" y1="227" x2="646" y2="227" stroke="#165DFF" stroke-width="1.6" marker-end="url(#arr4)" />
+        </svg>
+        <div class="diagram-cap">图 4：LangGraph 六节点医疗问诊状态图拓扑及多报告时间轴排序注入机制</div>
+      </div>
+
+      <div class="two-col">
+        <div class="mini-card">
+          <div class="mini-card-title"><span class="pill pill-purple">RAG 兜底</span> 扫描版医学指南 PDF 入库</div>
+          <p>
+            管理端触发入库时，[rag.py](file:///Users/xiaoqi/dev/ai-health-consultation/ai-service/app/api/routers/rag.py) 调用 <code>DocumentParser.parse_and_split_async()</code>：逐页用 <code>pypdf</code> 抽字，仅对非空白字数 <code>&lt; 30</code> 的扫描页在 <code>vlm_max_pages_per_knowledge_doc</code>（默认 15 页）预算内调用 <code>render_pdf_page_to_jpeg</code> + VLM 转录为 Markdown 表格/纯文本，保留<code>第 X 页（视觉提取）</code>出处后按天然页序切块写进 Milvus。
+          </p>
+        </div>
+        <div class="mini-card">
+          <div class="mini-card-title"><span class="pill pill-orange">同构降级</span> <code>VLM_PROVIDER=mock</code> 离线零阻断</div>
+          <p>
+            未配置真实视觉模型密钥时，<strong>纯文本 PDF 依然能 100% 走 <code>pypdf</code> 直抽并返回真实摘录</strong>（<code>degraded=false</code>）；纯图片或纯扫描 PDF 不编造任何假数值，明确返回 <code>degraded=true</code> 与提示“当前未启用多模态视觉模型，仅保留元信息，请结合原件评估”。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 第 6 章 -->
+    <section class="section" id="sec6">
+      <div class="section-head">
+        <span class="sec-num">6</span>
+        <h2>四端源码地图与实测验证矩阵</h2>
+      </div>
+
+      <h3>核心改动文件清单（面试速记定位）</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>服务端</th>
+              <th>核心文件</th>
+              <th>职责说明</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="pill pill-cyan">ai-service</span></td>
+              <td><code>services/vlm_client.py</code><br><code>prompts/document_vlm_extract.txt</code></td>
+              <td>OpenAI 兼容多模态客户端（base64 图文请求）、强结构化 JSON 提取与纯文本转录</td>
+            </tr>
+            <tr>
+              <td><span class="pill pill-cyan">ai-service</span></td>
+              <td><code>services/medical_doc_parser.py</code><br><code>schemas/document.py</code> · <code>routers/documents.py</code></td>
+              <td>五阶段解析引擎：路径白名单、Pillow 预处理、PDF 逐页分流、<code>RAW_MEDICAL_IMAGE</code> 护栏、参考区间复核与 PII 脱敏；提供 <code>POST /internal/ai/documents/parse</code></td>
+            </tr>
+            <tr>
+              <td><span class="pill pill-cyan">ai-service</span></td>
+              <td><code>graph/nodes/document_extractor.py</code><br><code>workflow.py</code> · <code>rewriter.py</code> · <code>generator.py</code></td>
+              <td>LangGraph 第 6 节点实时抽取、时间轴排序、异常指标反哺检索词与上下文预算控制</td>
+            </tr>
+            <tr>
+              <td><span class="pill pill-cyan">ai-service</span></td>
+              <td><code>services/document_parser.py</code> · <code>routers/rag.py</code></td>
+              <td>知识库 <code>parse_and_split_async()</code> 扫描 PDF 视觉识别兜底</td>
+            </tr>
+            <tr>
+              <td><span class="pill pill-blue">backend</span></td>
+              <td><code>module/library/client/*</code> · <code>AsyncTaskConfig.java</code></td>
+              <td><code>AiDocumentParseGatewayClient</code> 内部网关代理与 <code>libraryOcrExecutor</code> 独立线程池</td>
+            </tr>
+            <tr>
+              <td><span class="pill pill-blue">backend</span></td>
+              <td><code>LocalFileStorageService.java</code><br><code>HealthLibraryServiceImpl.java</code> · <code>AppHealthLibraryController.java</code></td>
+              <td>受控绝对路径解析、新建资料提交后异步解析、<code>POST /api/app/library/docs/{id}/reparse</code>、批量上下文查库</td>
+            </tr>
+            <tr>
+              <td><span class="pill pill-blue">backend</span></td>
+              <td><code>AiConsultGatewayRequest.java</code> · <code>ConsultServiceImpl.java</code></td>
+              <td>透传已提取 <code>ocrText</code> 与受控 <code>filePath</code> / <code>mimeType</code>，保留旧构造器向后兼容</td>
+            </tr>
+            <tr>
+              <td><span class="pill pill-green">miniapp</span></td>
+              <td><code>src/api/library.ts</code> · <code>pages-sub/library/index.vue</code></td>
+              <td>资料详情弹窗展示提取状态徽章、<code>PENDING</code> 刷新状态与非 <code>PENDING</code> 重新解析按钮</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>全量自动化测试与验证基线（全部在最终代码落盘后实测通过）</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>端 / 套件</th>
+              <th>精确命令</th>
+              <th>覆盖重点</th>
+              <th>实测结果</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>ai-service</strong></td>
+              <td><code>uv --directory ai-service run pytest -v</code></td>
+              <td>路径穿越拦截、EXIF 旋转与 25MP 防爆、混合 PDF 逐页分流、原始影像护栏、模糊占位、参考区间校验、PII 脱敏、时间轴、扫描 RAG 兜底等</td>
+              <td><span class="pill pill-green">29 passed, 0 failed</span></td>
+            </tr>
+            <tr>
+              <td><strong>backend</strong></td>
+              <td><code>mvn -f backend/pom.xml test</code></td>
+              <td><code>AiDocumentParseGatewayClientTest</code>（MockRestServiceServer）、异步解析 <code>SUCCESS/FAILED</code>、<code>reparse</code> 防越权 403、问诊透传与既有全量单测</td>
+              <td><span class="pill pill-green">266 passed, 0 errors</span></td>
+            </tr>
+            <tr>
+              <td><strong>miniapp</strong></td>
+              <td><code>npm --prefix miniapp run type-check</code></td>
+              <td>全量 Vue 3 SFC 与 TypeScript 严格类型检查（<code>vue-tsc --noEmit</code>）</td>
+              <td><span class="pill pill-green">0 报错通过</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 第 7 章 -->
+    <section class="section" id="sec7">
+      <div class="section-head">
+        <span class="sec-num">7</span>
+        <h2>面试实战军火库：简历写法与高频追问应答</h2>
+      </div>
+
+      <h3>一、3 套可直接复制的简历项目表述</h3>
+      <div class="resume-tabs">
+        <div class="tab-group">
+          <button class="r-tab active" data-target="r-star">标准校招 STAR 简历版（推荐）</button>
+          <button class="r-tab" data-target="r-deep">核心项目深度展开版</button>
+          <button class="r-tab" data-target="r-short">超精简一句话版</button>
+        </div>
+        <button class="copy-btn" id="copyResumeBtn">复制当前版本</button>
+      </div>
+
+      <div class="resume-pane active" id="r-star">
+        <ul>
+          <li><strong>多模态医疗文档解析与安全护栏闭环</strong>：针对患者上传的病历图片与扫描/混合 PDF 无法参与 AI 问诊及知识库入库的痛点，设计<strong>「pypdf 文本直抽 + VLM-OCR（OpenAI 兼容多模态）+ 代码确定性复核」</strong>三段式解析引擎。基于 <code>Pillow</code> 实现 25MP 像素防爆、EXIF 自动旋正与白底合成；使用 <code>pypdf</code> + <code>pypdfium2</code> 对混合 PDF 逐页分流，兼顾识别覆盖率与大模型成本；针对医疗风险落地前置分类护栏（自动拦截原始 CT/X 光/心电图胶片拒做临床读片）、模糊手写强制 <code>[模糊待核对]</code>、双边/单边参考区间数学交叉复核及双层 PII 正则脱敏，并打通资料库异步回写、LangGraph 六节点实时提取与扫描版知识库 PDF 兜底。</li>
+          <li><strong>事务异步解耦与全栈稳健性工程</strong>：在 Java 后端复用预留字段实现<strong>零数据库改表</strong>，通过 <code>TransactionSynchronization.afterCommit()</code> + 独立线程池（<code>AbortPolicy</code>）+ 进程内并发去重防重入与二次查库防删除竞态，贯通新建自动解析与 <code>reparse</code> 重试链路；提供全链路 <code>mock</code> 离线同构降级，<code>ai-service</code> 29 项 pytest、<code>backend</code> 266 项 JUnit 与 <code>miniapp</code> TypeScript 类型检查全量通过。</li>
+        </ul>
+      </div>
+      <div class="resume-pane" id="r-deep">
+        <ul>
+          <li><strong>复杂医疗文档五阶段 VLM-OCR 管线（Python / LangGraph）</strong>：设计受控路径白名单校验（<code>is_relative_to</code>）与 Pillow 图像标准化（防解压炸弹、EXIF 旋正、透明通道铺白底、1536px 等比压缩）；落地 PDF 逐页文本层/嵌入图分流算法解决混合型 PDF 漏页，并输出明确 <code>pageCoverage</code>；引入 VLM 类别前置护栏拦截原始医学影像、<code>[模糊待核对]</code> 防脑补协议与参考区间数学校验消除跨行误判，辅以标签字段整值替换 + 裸号段掩码双层 PII 脱敏。</li>
+          <li><strong>LangGraph 六节点时间轴增强与扫描 RAG 兜底</strong>：在急危重症 <code>guardrail</code> 节点后接入 <code>document_extractor</code>，按页数预算实时解析未缓存附件并按检查日期倒序标注最新/历史顺序（总上下文预算控长防溢出），将异常指标名称反哺 <code>rewriter</code> 节点提升知识库检索召回率；升级 <code>DocumentParser.parse_and_split_async</code> 支持扫描版指南 PDF 视觉转录入库。</li>
+          <li><strong>Spring Boot 异步解析与零破坏向后兼容（Java 17）</strong>：通过 <code>afterCommit</code> 钩子与 <code>libraryOcrExecutor</code> 线程池隔离耗时 I/O，使用 <code>ConcurrentHashMap.newKeySet()</code> 抑制重复投递并用二次查库规避删除并发写回；保留旧构造器维持既有 260+ 单元测试平滑兼容。</li>
+        </ul>
+      </div>
+      <div class="resume-pane" id="r-short">
+        <p><strong>多模态医疗文档解析与 VLM-OCR 架构</strong>：落地「<code>pypdf</code> 逐页分流 + VLM 多模态抽取 + 确定性参考区间复核 + 双层 PII 脱敏」五阶段解析管线，拦截原始医学影像误读并盘活历史字段实现零改表，结合 Java <code>afterCommit</code> 异步解析与 LangGraph 六节点时间轴问诊注入，全端 295 项自动化测试零失败通过。</p>
+      </div>
+
+      <h3>二、10 道高频面试深度追问 &amp; 结构化答法</h3>
+      <div class="qa-toolbar">
+        <button class="btn-sm copy-btn" id="toggleAllQaBtn">展开全部追问</button>
+      </div>
+      <div class="qa-list" id="qaList">
+        <div class="qa-item open">
+          <button class="qa-q"><span class="qa-q-left"><span class="qa-idx">Q1</span>为什么用 pypdf 文本直抽 + VLM-OCR，而不是本地部署 PaddleOCR 或 Tesseract？</span><span class="qa-arrow">▼</span></button>
+          <div class="qa-a">
+            <strong>答法拆解（场景痛点 → 版面能力 → 成本与工程复杂度）：</strong><br>
+            1）<strong>化验单版面难点</strong>：医院生化全套、血常规往往是双栏密集表格带 <code>↑/↓/H/L</code> 箭头，传统 OCR 只给散乱坐标行，很容易发生指标名与数值串行错位；VLM 直接理解视觉表格结构并输出 JSON 数组（<code>name/value/unit/refRange/flag</code>）。<br>
+            2）<strong>降本与跨平台工程性</strong>：本地跑大模型 OCR 框架依赖几 GB 权重与 GPU/跨平台 C++ 库；而我们的方案只加了轻量的 <code>pillow</code> 和 <code>pypdfium2</code>，通过 OpenAI 兼容协议即可无缝切阿里云百炼 <code>qwen-vl-plus</code>，并且通过<strong>逐页文本探测</strong>让纯文字 PDF 零视觉成本直抽。<br>
+            3）<strong>可信度补足</strong>：VLM 容易做算术错判或猜字，我们在 Python 层又加了一道确定性数学复核和 <code>[模糊待核对]</code> 强制占位。
+          </div>
+        </div>
+
+        <div class="qa-item">
+          <button class="qa-q"><span class="qa-q-left"><span class="qa-idx">Q2</span>医疗场景最怕大模型幻觉，你们从哪些工程细节防止读片越界和数值乱猜？</span><span class="qa-arrow">▼</span></button>
+          <div class="qa-a">
+            我们做了<strong>四道硬防线</strong>，不把风险只压在 Prompt 口头提醒上：<br>
+            1）<strong>前置类型拦截</strong>：Prompt 强制先判别 <code>contentCategory</code>，遇到 CT/MRI/X 光胶片、心电图波形等 <code>RAW_MEDICAL_IMAGE</code> 时立即在 Python 代码层中断后续页解析、清空指标列表、返回 <code>status="BLOCKED"</code> 引导上传文字报告单。<br>
+            2）<strong>拒答占位协议</strong>：凡印章遮挡、反光、潦草手写无法 100% 辨认的数字或药名，强制填入 <code>[模糊待核对]</code> 并置 <code>uncertain=true</code>，下游复核与问诊 Prompt 对这类项明确提示用户核对纸质原件。<br>
+            3）<strong>参考区间数学交叉复核</strong>：代码把提取的浮点值与 <code>refRange</code> 做比较，一旦与 VLM 给出的 <code>HIGH/LOW/NORMAL</code> 冲突，立刻打标 <code>needsReview=true</code>。<br>
+            4）<strong>统一合规声明与时间轴区隔</strong>：固定附带非确诊免责声明，多份报告显式区分「最新」与「历史」日期。
+          </div>
+        </div>
+
+        <div class="qa-item">
+          <button class="qa-q"><span class="qa-q-left"><span class="qa-idx">Q3</span>LangGraph 中为什么把 document_extractor 放在 guardrail 之后、rewriter 之前？</span><span class="qa-arrow">▼</span></button>
+          <div class="qa-a">
+            这是出于<strong>延迟与安全性 + 检索精度</strong>的双重权衡：<br>
+            1）<strong>为什么在 <code>guardrail</code> 之后</strong>：首先，当用户提问出现「胸痛、呼吸困难、40℃+ 超高热」等急危重症信号时，<code>guardrail</code> 必须毫秒级短路直达 <code>generator</code> 弹出 120 就医提醒，绝对不能先卡几秒钟去做多模态视觉识别；其次，<code>guardrail</code> 只扫用户当前提问与最近两轮提问而不扫历史病历正文，防止用户拿半年前的旧出院小结提问时被旧病历字眼误触急诊短路。<br>
+            2）<strong>为什么在 <code>rewriter</code> 之前</strong>：提前把资料库 <code>ocrText</code> 和临时附件提取出来后，<code>document_extractor</code> 能抽取其中异常检验项名称（如「空腹血糖」「低密度脂蛋白」，最多前 4 项）喂给 <code>rewriter</code>，让医学知识库检索词更精准。
+          </div>
+        </div>
+
+        <div class="qa-item">
+          <button class="qa-q"><span class="qa-q-left"><span class="qa-idx">Q4</span>混合型 PDF（既有文字页又插了图片化验单）为什么容易漏页？你们怎么解决的？</span><span class="qa-arrow">▼</span></button>
+          <div class="qa-a">
+            如果简单用「整份 PDF 总字数 / 总页数 &lt; 阈值」判断是否为扫描件，前 4 页文字充沛的病历会把整份平均字数拉高，导致第 5 页夹带的纯图片化验单被直接跳过漏读。<br>
+            因此我们在 <code>_inspect_pdf_file</code> 中采用<strong>逐页探测</strong>：对每一页分别统计非空白字符长度和 <code>page.images</code> 嵌入图数量（加 <code>try/except</code> 防畸形 PDF XObject 异常）。单页文本充沛（<code>&gt;=120</code> 字，或 <code>&gt;=30</code> 字且无图）才走 <code>pypdf</code> 直抽，其余空白页和图文稀疏页统一送入视觉候选队列按预算渲染识别，并在响应中输出精确的 <code>pageCoverage</code> 披露给用户。
+          </div>
+        </div>
+
+        <div class="qa-item">
+          <button class="qa-q"><span class="qa-q-left"><span class="qa-idx">Q5</span>Java 后端新建资料时，为什么不能在 @Transactional 方法里直接异步投递线程池？</span><span class="qa-arrow">▼</span></button>
+          <div class="qa-a">
+            两个经典坑：<br>
+            1）<strong>事务可见性竞态</strong>：在 MySQL 默认 <code>REPEATABLE READ</code> 隔离级别下，<code>createDoc</code> 还在主事务未提交前如果立刻丢给子线程 <code>libraryOcrExecutor</code>，子线程在另一条数据库连接执行 <code>healthDocMapper.selectById(docId)</code> 时根本查不到新插入的主记录，或者主事务后续回滚了子线程却去调了外部 VLM 造成脏数据与算力浪费。<br>
+            2）<strong>解法</strong>：通过 <code>TransactionSynchronizationManager.registerSynchronization(...)</code> 的 <code>afterCommit()</code> 回调投递线程池，保证主事务落库提交且附件关联完毕后再启动后台解析。
+          </div>
+        </div>
+
+        <div class="qa-item">
+          <button class="qa-q"><span class="qa-q-left"><span class="qa-idx">Q6</span>后台线程池为什么选 AbortPolicy 而不是 CallerRunsPolicy？并发重试或删除资料怎么防竞态？</span><span class="qa-arrow">▼</span></button>
+          <div class="qa-a">
+            1）<strong>为什么用 <code>AbortPolicy</code></strong>：多模态文档解析需要调用外部视觉 API（超时可达数十秒），如果用 <code>CallerRunsPolicy</code>，队列满时会退化由 Tomcat Web 线程同步执行，瞬间打满工作线程引发整个系统雪崩。采用 <code>AbortPolicy</code> 配合 <code>try/catch(RejectedExecutionException)</code> 主动回写 <code>ocr_status=FAILED</code> 并提示用户稍后点「重新解析」，系统整体可用性更稳。<br>
+            2）<strong>并发去重与删除竞态</strong>：用进程内 <code>ConcurrentHashMap.newKeySet()</code> 维护 <code>runningDocIds</code>，防用户连点重复解析；同时在解析耗时返回准备落库前，<strong>二次查询数据库</strong>确认该资料未被用户删除，才执行 <code>LambdaUpdateWrapper</code> 只更新状态与文本字段，避免覆盖其他信息或复活已删记录。
+          </div>
+        </div>
+
+        <div class="qa-item">
+          <button class="qa-q"><span class="qa-q-left"><span class="qa-idx">Q7</span>为什么传本地 filePath 而不是直接 HTTP 传文件流？如何防路径穿越？多机怎么扩展？</span><span class="qa-arrow">▼</span></button>
+          <div class="qa-a">
+            1）<strong>当前权衡</strong>：本系统 <code>backend</code> 与 <code>ai-service</code> 同机部署（监听 <code>127.0.0.1:8000</code>），且知识库 RAG 入库接口原先已采用 <code>filePath</code> 直读模式。复用该模式避免了在两服务间来回传输 10MB base64/multipart 字节的内存拷贝，同时保留了前端魔数校验与隔离。<br>
+            2）<strong>防路径穿越双保险</strong>：Java 端在 <code>LocalFileStorageService.resolveSafeAbsolutePath</code> 做 <code>normalize()</code> + <code>startsWith(baseDir)</code>；Python 端在收到请求后不轻信入参，再一次用 <code>Path(raw).resolve().is_relative_to(settings.resolved_upload_root)</code> 拦截越权路径（单测验证通过）。<br>
+            3）<strong>多机扩展演进</strong>：一旦拆分多容器或接入阿里云 OSS 存原件，只需在 <code>DocumentFileInput</code> 扩展可选字段 <code>fileUrl</code>（限白名单域名签发短时预签名 URL）即可无缝兼容，不需要改造上层图节点与业务接口。
+          </div>
+        </div>
+
+        <div class="qa-item">
+          <button class="qa-q"><span class="qa-q-left"><span class="qa-idx">Q8</span>PII 正则脱敏为什么分成“带标签字段”和“裸号段”两套规则，遇到什么坑？</span><span class="qa-arrow">▼</span></button>
+          <div class="qa-a">
+            1）<strong>标签紧跟其他字段的误伤坑</strong>：医院报告常见横向排版 <code>姓名：张三 性别：男</code>，如果地址/姓名正则贪婪匹配到换行，会把整行的「性别：男」一起抹掉！因此我们把正则拆细：单值身份字段（姓名、住院号、门诊号等）遇空白或逗号即停，仅对可能带空格的「家庭住址/联系地址」允许跨空格匹配到标点或换行。<br>
+            2）<strong>顺序覆盖验证</strong>：测试中发现对于 <code>身份证号：110101...</code>，前序正则会掩码数字，后续标签规则会进一步整值替换为 <code>身份证号：[已脱敏]</code>，对患者更安全；而对于正文里没带标签的裸身份证号/手机号，则兜底用 <code>110*************3X</code> 和 <code>138****5678</code> 精准掩码。
+          </div>
+        </div>
+
+        <div class="qa-item">
+          <button class="qa-q"><span class="qa-q-left"><span class="qa-idx">Q9</span>参考区间数学复核遇到「2-3/HP」「阴性」「&lt;3.4」这类非标准格式怎么处理不误判？</span><span class="qa-arrow">▼</span></button>
+          <div class="qa-a">
+            在 <code>verify_lab_item_against_ref_range</code> 中采取<strong>保守精确匹配</strong>原则：<br>
+            - 先跳过 <code>uncertain=True</code> 或含 <code>[模糊待核对]</code> 的条目；<br>
+            - 剥离末尾箭头（<code>↑↓*</code>）后用严格单值正则 <code>^[+-]?\d+(?:\.\d+)?(?:\s*[单位字符]+)?$</code> 解析结果，自动排除「阴性」「+++」以及尿检「2-3/HP」这类区间型字符串（避免把 <code>2-3</code> 错拆成数字 <code>2</code>）；<br>
+            - 参考区间分别支持双边（<code>- / ~ / ～ / — / to</code>）与严格区分开闭的单边（<code>&lt; / &lt;= / &gt; / &gt;=</code>），宁可不校验也不误报冲突。
+          </div>
+        </div>
+
+        <div class="qa-item">
+          <button class="qa-q"><span class="qa-q-left"><span class="qa-idx">Q10</span>开发测试没有真实 VLM Key，怎么保证端到端可跑通、可测且不给患者伪造数据？</span><span class="qa-arrow">▼</span></button>
+          <div class="qa-a">
+            设计了与 <code>AI_PROVIDER</code> 解耦的独立开关 <code>VLM_PROVIDER=mock</code>：<br>
+            - <strong>测试可编程性</strong>：在单测中通过继承 <code>VlmClientService</code> 的 <code>_StubVlmClient</code> 注入多页 JSON 桩，覆盖真实 <code>pypdf</code> + <code>pypdfium2</code> 渲染、<code>RAW_MEDICAL_IMAGE</code> 护栏、混合 PDF、时间轴注入全链条（<code>29/29</code> pytest 通过）；<br>
+            - <strong>合规同构降级</strong>：运行时在 mock 模式下，纯文本 PDF 依然如实抽取并返回正常内容，只有纯图片/扫描页才会置 <code>degraded=true</code> 并明确提示「未启用视觉模型，请结合原件评估」，绝不像早期演示那样用模板编造「空腹血糖正常」等假结论。
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 第 8 章 -->
+    <section class="section" id="sec8">
+      <div class="section-head">
+        <span class="sec-num">8</span>
+        <h2>二期演进路线图（已写入开发路线图 <code>Phase 6</code>）</h2>
+      </div>
+      <p>
+        首版遵循 <strong>YAGNI 原则</strong>优先堵住了最高风险的医疗误读、隐私泄露与工程阻塞问题；以下复杂长文档深度能力与其余 AI 模块已明确登记在 [01-阶段拆分与开发路线图.md](file:///Users/xiaoqi/dev/ai-health-consultation/docs/dev/01-阶段拆分与开发路线图.md#L225-L234) 中按需迭代：
+      </p>
+      <div class="two-col">
+        <div class="mini-card">
+          <div class="mini-card-title"><span class="pill pill-blue">Phase 6.1-二期</span> 复杂文档深度增强</div>
+          <ol>
+            <li><strong>30+ 页超长扫描体检报告粗筛路由</strong>：低清缩略图快速定位「总检结论 / 异常汇总页」，再高分辨率精读。</li>
+            <li><strong>超长微信病历截图滑窗切片</strong>：高宽比 &gt; 2.5 时按 10% 重叠率切块并去重合并，防 1536px 缩放模糊。</li>
+            <li><strong>指南 PDF 表格与流程图保真切块</strong>：按 Markdown 标题与完整表格边界切块，防止拦腰截断给药剂量表。</li>
+            <li><strong>结构化落库与前端人工校准</strong>：新增增量列 <code>parsed_json</code>，小程序提供检验指标逐项核对修正表。</li>
+          </ol>
+        </div>
+        <div class="mini-card">
+          <div class="mini-card-title"><span class="pill pill-purple">Phase 6.2 ~ 6.4</span> 其余待建 AI 能力</div>
+          <ol>
+            <li><strong>6.2 AI 文本问诊流式输出（SSE）</strong>：LangGraph <code>astream</code> + 尾部分隔符、Spring <code>SseEmitter</code>、小程序 <code>enableChunked</code> 打字机。</li>
+            <li><strong>6.3 语音热词库管理化与单向 TTS 播报</strong>：<code>ai_voice_hotword</code> 后台与百炼词表同步、单条回答朗读播报（对话级语音留待评估 <code>Qwen-Omni-Realtime</code>）。</li>
+            <li><strong>6.4 个性化风险评估（HLT-05）与小常识 AI 草稿流</strong>：四维白盒分层评估引擎 + <code>DRAFT → APPROVED</code> 人工审校发布闭环。</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+  (function () {
+    // 1. 顶部阅读进度条与左侧目录当前章节联动
+    var bar = document.getElementById('progressBar');
+    var links = Array.prototype.slice.call(document.querySelectorAll('.toc-link'));
+    var sections = links.map(function (a) {
+      return document.querySelector(a.getAttribute('href'));
+    }).filter(Boolean);
+
+    function updateProgressAndToc() {
+      var docH = document.documentElement.scrollHeight - window.innerHeight;
+      var pct = docH > 0 ? Math.min(100, Math.max(0, (window.scrollY / docH) * 100)) : 0;
+      if (bar) bar.style.width = pct.toFixed(1) + '%';
+
+      var activeIdx = 0;
+      for (var i = 0; i < sections.length; i++) {
+        if (sections[i].getBoundingClientRect().top <= 130) {
+          activeIdx = i;
+        }
+      }
+      links.forEach(function (link, idx) {
+        if (idx === activeIdx) link.classList.add('active');
+        else link.classList.remove('active');
+      });
+    }
+    window.addEventListener('scroll', updateProgressAndToc, { passive: true });
+    updateProgressAndToc();
+
+    // 2. 简历版本 Tab 切换与一键复制
+    var tabs = document.querySelectorAll('.r-tab');
+    var panes = document.querySelectorAll('.resume-pane');
+    var copyBtn = document.getElementById('copyResumeBtn');
+
+    tabs.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var targetId = btn.getAttribute('data-target');
+        tabs.forEach(function (t) { t.classList.remove('active'); });
+        panes.forEach(function (p) { p.classList.remove('active'); });
+        btn.classList.add('active');
+        var pane = document.getElementById(targetId);
+        if (pane) pane.classList.add('active');
+      });
+    });
+
+    if (copyBtn) {
+      copyBtn.addEventListener('click', function () {
+        var activePane = document.querySelector('.resume-pane.active');
+        if (!activePane) return;
+        var text = activePane.innerText.trim();
+        function showCopied() {
+          var origin = copyBtn.textContent;
+          copyBtn.textContent = '已复制到剪贴板';
+          setTimeout(function () { copyBtn.textContent = origin; }, 1600);
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(showCopied).catch(fallbackCopy);
+        } else {
+          fallbackCopy();
+        }
+        function fallbackCopy() {
+          var ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          try { document.execCommand('copy'); showCopied(); } catch (e) {}
+          document.body.removeChild(ta);
+        }
+      });
+    }
+
+    // 3. 面试 QA 手风琴与一键展开/收起
+    var qaItems = Array.prototype.slice.call(document.querySelectorAll('.qa-item'));
+    var toggleAllBtn = document.getElementById('toggleAllQaBtn');
+    qaItems.forEach(function (item) {
+      var qBtn = item.querySelector('.qa-q');
+      if (qBtn) {
+        qBtn.addEventListener('click', function () {
+          item.classList.toggle('open');
+        });
+      }
+    });
+    if (toggleAllBtn) {
+      var allExpanded = false;
+      toggleAllBtn.addEventListener('click', function () {
+        allExpanded = !allExpanded;
+        qaItems.forEach(function (item) {
+          if (allExpanded) item.classList.add('open');
+          else item.classList.remove('open');
+        });
+        toggleAllBtn.textContent = allExpanded ? '收起全部追问' : '展开全部追问';
+      });
+    }
+  })();
+</script>
+</body>
+</html>

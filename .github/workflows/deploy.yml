@@ -1,0 +1,297 @@
+name: CD - 单机零停机热更新
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'ai-service/**'
+      - 'admin/**'
+      - 'deploy/release.sh'
+  workflow_dispatch:
+    inputs:
+      deploy_backend:
+        description: 发布 Java 后端
+        type: boolean
+        default: true
+      deploy_ai:
+        description: 发布 Python AI 服务
+        type: boolean
+        default: true
+      deploy_admin:
+        description: 发布管理后台
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: 生成发布计划与密钥检查
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.plan.outputs.backend }}
+      ai: ${{ steps.plan.outputs.ai }}
+      admin: ${{ steps.plan.outputs.admin }}
+      secrets_ready: ${{ steps.plan.outputs.secrets_ready }}
+    steps:
+      - name: 检出仓库历史
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 判定发布模块并校验部署密钥
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          INPUT_BACKEND: ${{ inputs.deploy_backend }}
+          INPUT_AI: ${{ inputs.deploy_ai }}
+          INPUT_ADMIN: ${{ inputs.deploy_admin }}
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+        run: |
+          if [ -n "$SERVER_HOST" ] && [ -n "$SERVER_USER" ] && [ -n "$SERVER_SSH_KEY" ]; then
+            echo "secrets_ready=true" >> "$GITHUB_OUTPUT"
+          else
+            if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+              echo "错误：未配置部署所需的 SERVER_HOST / SERVER_USER / SERVER_SSH_KEY，请先在 GitHub Repository Secrets 中补齐。" >&2
+              exit 1
+            fi
+            echo "提示：尚未配置 SERVER_HOST / SERVER_USER / SERVER_SSH_KEY，本次自动跳过线上部署。"
+            {
+              echo "secrets_ready=false"
+              echo "backend=false"
+              echo "ai=false"
+              echo "admin=false"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            {
+              echo "backend=${INPUT_BACKEND:-false}"
+              echo "ai=${INPUT_AI:-false}"
+              echo "admin=${INPUT_ADMIN:-false}"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ -z "$PUSH_BEFORE_SHA" ] || [ "$PUSH_BEFORE_SHA" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${PUSH_BEFORE_SHA}^{commit}" 2>/dev/null; then
+            {
+              echo "backend=true"
+              echo "ai=true"
+              echo "admin=true"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CHANGED_FILES="$(git diff --name-only "$PUSH_BEFORE_SHA" HEAD)"
+          echo "变更文件列表:"
+          echo "$CHANGED_FILES"
+
+          has_match() {
+            echo "$CHANGED_FILES" | grep -qE "$1" && echo "true" || echo "false"
+          }
+
+          {
+            echo "backend=$(has_match '^backend/')"
+            echo "ai=$(has_match '^ai-service/')"
+            echo "admin=$(has_match '^admin/')"
+          } >> "$GITHUB_OUTPUT"
+
+  build-and-test-backend:
+    name: 测试并构建 Java 后端产物
+    needs: plan
+    if: needs.plan.outputs.secrets_ready == 'true' && needs.plan.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: 运行单测并打包可执行 JAR
+        run: mvn -B -f backend/pom.xml package
+      - name: 收集可执行 JAR 产物
+        run: |
+          mkdir -p dist-backend
+          JAR_FILE="$(find backend/target -maxdepth 1 -type f -name '*.jar' ! -name '*.original' ! -name '*-sources.jar' | head -n 1)"
+          if [ -z "$JAR_FILE" ]; then
+            echo "未在 backend/target 找到可执行 JAR" >&2
+            exit 1
+          fi
+          cp "$JAR_FILE" dist-backend/app.jar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backend-jar
+          path: dist-backend/app.jar
+          retention-days: 1
+
+  test-and-pack-ai:
+    name: 测试并打包 AI 服务代码
+    needs: plan
+    if: needs.plan.outputs.secrets_ready == 'true' && needs.plan.outputs.ai == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: '3.13'
+          enable-cache: true
+      - name: 同步依赖并运行 Pytest
+        run: |
+          uv --directory ai-service sync --frozen
+          uv --directory ai-service run pytest -v
+      - name: 打包 ai-service 源码
+        run: |
+          mkdir -p dist-ai
+          tar -C ai-service \
+            --exclude='.venv' \
+            --exclude='__pycache__' \
+            --exclude='.pytest_cache' \
+            --exclude='.env' \
+            -czf dist-ai/ai-service.tar.gz .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-service-bundle
+          path: dist-ai/ai-service.tar.gz
+          retention-days: 1
+
+  build-admin:
+    name: 构建管理后台静态产物
+    needs: plan
+    if: needs.plan.outputs.secrets_ready == 'true' && needs.plan.outputs.admin == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: pnpm
+          cache-dependency-path: admin/pnpm-lock.yaml
+      - name: 安装依赖并构建 dist
+        run: |
+          pnpm --dir admin install --frozen-lockfile
+          pnpm --dir admin build
+          mkdir -p dist-admin
+          tar -C admin/dist -czf dist-admin/admin-dist.tar.gz .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: admin-dist-bundle
+          path: dist-admin/admin-dist.tar.gz
+          retention-days: 1
+
+  deploy:
+    name: 推送产物并执行服务器蓝绿热更新
+    needs: [plan, build-and-test-backend, test-and-pack-ai, build-admin]
+    if: >-
+      always() &&
+      needs.plan.outputs.secrets_ready == 'true' &&
+      !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled') &&
+      (needs.plan.outputs.backend == 'true' || needs.plan.outputs.ai == 'true' || needs.plan.outputs.admin == 'true')
+    runs-on: ubuntu-latest
+    steps:
+      - name: 下载后端产物
+        if: needs.plan.outputs.backend == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: backend-jar
+          path: artifacts/backend
+
+      - name: 下载 AI 服务源码包
+        if: needs.plan.outputs.ai == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: ai-service-bundle
+          path: artifacts/ai
+
+      - name: 下载管理后台产物
+        if: needs.plan.outputs.admin == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: admin-dist-bundle
+          path: artifacts/admin
+
+      - name: 串行触发服务器蓝绿零停机发布
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_PORT: ${{ secrets.SERVER_PORT }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          SERVER_SSH_KNOWN_HOSTS: ${{ secrets.SERVER_SSH_KNOWN_HOSTS }}
+          DEPLOY_BACKEND: ${{ needs.plan.outputs.backend }}
+          DEPLOY_AI: ${{ needs.plan.outputs.ai }}
+          DEPLOY_ADMIN: ${{ needs.plan.outputs.admin }}
+          REMOTE_TMP_DIR: /tmp/ai-health-ci-${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          SSH_PORT="${SERVER_PORT:-22}"
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+
+          printf '%s\n' "$SERVER_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+
+          if [ -n "$SERVER_SSH_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$SERVER_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+            chmod 644 ~/.ssh/known_hosts
+            STRICT_OPT="StrictHostKeyChecking=yes"
+          else
+            STRICT_OPT="StrictHostKeyChecking=accept-new"
+          fi
+
+          SSH_OPTS=(-i ~/.ssh/id_deploy -p "$SSH_PORT" -o "$STRICT_OPT" -o BatchMode=yes)
+          SCP_OPTS=(-i ~/.ssh/id_deploy -P "$SSH_PORT" -o "$STRICT_OPT" -o BatchMode=yes)
+          REMOTE_TARGET="${SERVER_USER}@${SERVER_HOST}"
+
+          ssh "${SSH_OPTS[@]}" "$REMOTE_TARGET" "mkdir -p '${REMOTE_TMP_DIR}'"
+
+          # 按 admin -> backend -> ai 顺序串行发布，避免单台服务器双实例内存峰值叠加
+          if [ "$DEPLOY_ADMIN" = "true" ]; then
+            scp "${SCP_OPTS[@]}" artifacts/admin/admin-dist.tar.gz "${REMOTE_TARGET}:${REMOTE_TMP_DIR}/"
+            ssh "${SSH_OPTS[@]}" "$REMOTE_TARGET" "mkdir -p '${REMOTE_TMP_DIR}/admin-dist' && tar -C '${REMOTE_TMP_DIR}/admin-dist' -xzf '${REMOTE_TMP_DIR}/admin-dist.tar.gz' && sudo /opt/ai-health/release.sh admin '${REMOTE_TMP_DIR}/admin-dist'"
+          fi
+
+          if [ "$DEPLOY_BACKEND" = "true" ]; then
+            scp "${SCP_OPTS[@]}" artifacts/backend/app.jar "${REMOTE_TARGET}:${REMOTE_TMP_DIR}/app.jar"
+            ssh "${SSH_OPTS[@]}" "$REMOTE_TARGET" "sudo /opt/ai-health/release.sh backend '${REMOTE_TMP_DIR}/app.jar'"
+          fi
+
+          if [ "$DEPLOY_AI" = "true" ]; then
+            scp "${SCP_OPTS[@]}" artifacts/ai/ai-service.tar.gz "${REMOTE_TARGET}:${REMOTE_TMP_DIR}/"
+            ssh "${SSH_OPTS[@]}" "$REMOTE_TARGET" "mkdir -p '${REMOTE_TMP_DIR}/ai-service' && tar -C '${REMOTE_TMP_DIR}/ai-service' -xzf '${REMOTE_TMP_DIR}/ai-service.tar.gz' && sudo /opt/ai-health/release.sh ai '${REMOTE_TMP_DIR}/ai-service'"
+          fi
+
+          ssh "${SSH_OPTS[@]}" "$REMOTE_TARGET" "sudo /opt/ai-health/release.sh status"
+
+      - name: 清理本地临时私钥与服务器临时包
+        if: always()
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_PORT: ${{ secrets.SERVER_PORT }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SERVER_SSH_KNOWN_HOSTS: ${{ secrets.SERVER_SSH_KNOWN_HOSTS }}
+          REMOTE_TMP_DIR: /tmp/ai-health-ci-${{ github.run_id }}
+        run: |
+          SSH_PORT="${SERVER_PORT:-22}"
+          if [ -f ~/.ssh/id_deploy ] && [ -n "$SERVER_HOST" ] && [ -n "$SERVER_USER" ]; then
+            if [ -n "$SERVER_SSH_KNOWN_HOSTS" ]; then
+              STRICT_OPT="StrictHostKeyChecking=yes"
+            else
+              STRICT_OPT="StrictHostKeyChecking=accept-new"
+            fi
+            ssh -i ~/.ssh/id_deploy -p "$SSH_PORT" -o "$STRICT_OPT" -o BatchMode=yes "${SERVER_USER}@${SERVER_HOST}" "rm -rf '${REMOTE_TMP_DIR}'" || true
+          fi
+          rm -f ~/.ssh/id_deploy

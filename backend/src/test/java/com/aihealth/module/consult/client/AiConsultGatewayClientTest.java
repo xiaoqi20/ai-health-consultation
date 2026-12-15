@@ -60,6 +60,7 @@ class AiConsultGatewayClientTest {
     void shouldCallConsultEndpointWithTokenAndParseKnowledgeReference() {
         String responseJson = """
                 {
+                  "replyType": "ANALYSIS",
                   "answerText": "居家测量血压建议安静休息 5 分钟后坐位测量。",
                   "summaryCard": {
                     "title": "健康参考分析",
@@ -68,8 +69,10 @@ class AiConsultGatewayClientTest {
                       {"sourceType": "KNOWLEDGE", "sourceId": 1001, "title": "成人高血压居家监测与生活方式参考指南"}
                     ],
                     "nextStepActions": ["NEARBY_HOSPITAL", "EXP_CONSULT"],
-                    "urgentNotice": "若出现胸痛或呼吸困难，请立即线下急诊就医。"
+                    "visitAdvice": "如持续波动建议预约心内科复查。",
+                    "urgentNotice": ""
                   },
+                  "urgentNotice": "",
                   "disclaimer": "以上内容仅供健康参考，不能替代专业医生的面诊、诊断或处方。",
                   "provider": "rag",
                   "degraded": false
@@ -85,8 +88,10 @@ class AiConsultGatewayClientTest {
         AiConsultGatewayResponse response = gatewayClient.consult(request);
 
         server.verify();
+        assertThat(response.replyType()).isEqualTo("ANALYSIS");
         assertThat(response.provider()).isEqualTo("rag");
         assertThat(response.degraded()).isFalse();
+        assertThat(response.urgentNotice()).isEmpty();
         assertThat(response.summaryCard().references())
                 .hasSize(1)
                 .first()
@@ -97,10 +102,44 @@ class AiConsultGatewayClientTest {
     }
 
     @Test
+    @DisplayName("远端返回 TEXT 且 summaryCard 为 null 时应直接放行，不得误判为不完整降级")
+    void shouldAcceptPlainTextReplyWithoutSummaryCard() {
+        String responseJson = """
+                {
+                  "replyType": "TEXT",
+                  "answerText": "感冒期间通常可以适量吃煮鸡蛋补充蛋白质。",
+                  "summaryCard": null,
+                  "urgentNotice": "",
+                  "disclaimer": "以上内容仅供健康参考，不能替代专业医生的面诊、诊断或处方。",
+                  "provider": "rag",
+                  "degraded": false
+                }
+                """;
+
+        server.expect(requestTo(BASE_URL + "/internal/ai/consult"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("X-Internal-Token", TEST_TOKEN))
+                .andRespond(withSuccess(responseJson, MediaType.APPLICATION_JSON));
+
+        AiConsultGatewayRequest request = new AiConsultGatewayRequest(
+                1001L, "GENERAL_QA", "感冒期间可以吃鸡蛋吗？", List.of(), null, List.of(), List.of()
+        );
+        AiConsultGatewayResponse response = gatewayClient.consult(request);
+
+        server.verify();
+        assertThat(response.replyType()).isEqualTo("TEXT");
+        assertThat(response.summaryCard()).isNull();
+        assertThat(response.urgentNotice()).isEmpty();
+        assertThat(response.degraded()).isFalse();
+        assertThat(response.answerText()).contains("煮鸡蛋");
+    }
+
+    @Test
     @DisplayName("病历分析模式 RECORD_ANALYSIS 应路由至 /internal/ai/analyze-record")
     void shouldRouteRecordAnalysisToAnalyzeRecordEndpoint() {
         String responseJson = """
                 {
+                  "replyType": "ANALYSIS",
                   "answerText": "已围绕体检报告与附件进行参考梳理，具体指标需由接诊医生结合原件评估。",
                   "summaryCard": {
                     "title": "病历资料参考梳理",
@@ -110,8 +149,10 @@ class AiConsultGatewayClientTest {
                       {"sourceType": "UPLOAD_FILE", "sourceId": 88, "title": "report.pdf"}
                     ],
                     "nextStepActions": ["NEARBY_HOSPITAL", "EXP_CONSULT"],
-                    "urgentNotice": "若出现高危症状请立即急诊就医。"
+                    "visitAdvice": "建议携原件预约内分泌科复诊。",
+                    "urgentNotice": ""
                   },
+                  "urgentNotice": "",
                   "disclaimer": "以上内容仅供健康参考，不能替代专业医生的面诊、诊断或处方。",
                   "provider": "rag",
                   "degraded": false
@@ -127,12 +168,13 @@ class AiConsultGatewayClientTest {
         AiConsultGatewayResponse response = gatewayClient.consult(request);
 
         server.verify();
+        assertThat(response.replyType()).isEqualTo("ANALYSIS");
         assertThat(response.summaryCard().title()).isEqualTo("病历资料参考梳理");
         assertThat(response.summaryCard().references()).hasSize(2);
     }
 
     @Test
-    @DisplayName("远端服务返回 500 时：共尝试两次，开启降级返回安全模板，关闭降级抛出业务异常")
+    @DisplayName("远端服务返回 500 时：共尝试两次，开启降级返回纯文本安全提示且不出伪造卡片，关闭降级抛出业务异常")
     void shouldFallbackOrThrowWhenRemoteErrors() {
         server.expect(requestTo(BASE_URL + "/internal/ai/consult"))
                 .andExpect(method(HttpMethod.POST))
@@ -145,6 +187,8 @@ class AiConsultGatewayClientTest {
         server.verify();
         assertThat(fallbackResp.degraded()).isTrue();
         assertThat(fallbackResp.provider()).isEqualTo("fallback");
+        assertThat(fallbackResp.replyType()).isEqualTo("TEXT");
+        assertThat(fallbackResp.summaryCard()).isNull();
         assertThat(fallbackResp.disclaimer()).isEqualTo(AiConsultGatewayClient.STANDARD_DISCLAIMER);
 
         server.reset();
@@ -166,14 +210,10 @@ class AiConsultGatewayClientTest {
     void shouldRetryOnceWhenFirstResponseIsNotJson() {
         String responseJson = """
                 {
+                  "replyType": "TEXT",
                   "answerText": "健康参考答复",
-                  "summaryCard": {
-                    "title": "健康参考分析",
-                    "focusPoints": [],
-                    "references": [],
-                    "nextStepActions": [],
-                    "urgentNotice": ""
-                  },
+                  "summaryCard": null,
+                  "urgentNotice": "",
                   "disclaimer": "以上内容仅供健康参考。",
                   "provider": "rag",
                   "degraded": false
@@ -187,6 +227,8 @@ class AiConsultGatewayClientTest {
 
         AiConsultGatewayResponse response = gatewayClient.consult(buildSampleRequest("GENERAL_QA"));
 
+        assertThat(response.replyType()).isEqualTo("TEXT");
+        assertThat(response.summaryCard()).isNull();
         assertThat(response.answerText()).isEqualTo("健康参考答复");
         assertThat(response.degraded()).isFalse();
         server.verify();
@@ -204,17 +246,30 @@ class AiConsultGatewayClientTest {
         server.verify();
         assertThat(response.degraded()).isTrue();
         assertThat(response.provider()).isEqualTo("fallback");
+        assertThat(response.replyType()).isEqualTo("TEXT");
+        assertThat(response.summaryCard()).isNull();
     }
 
     @Test
-    @DisplayName("provider 为 mock 时不发起远端 HTTP 调用，直接返回本地安全模板")
+    @DisplayName("provider 为 mock 时按意图分流：普通科普返回 TEXT 无卡片，完整症状分析返回 ANALYSIS 含卡片")
     void shouldUseLocalMockWithoutRemoteHttpCall() {
         appProperties.getAi().setProvider("mock");
+
+        AiConsultGatewayRequest plainReq = new AiConsultGatewayRequest(
+                1001L, "GENERAL_QA", "感冒期间可以吃鸡蛋吗？", List.of(), null, List.of(), List.of()
+        );
+        AiConsultGatewayResponse plainResp = gatewayClient.consult(plainReq);
+        server.verify();
+        assertThat(plainResp.provider()).isEqualTo("mock");
+        assertThat(plainResp.replyType()).isEqualTo("TEXT");
+        assertThat(plainResp.summaryCard()).isNull();
+        assertThat(plainResp.urgentNotice()).isEmpty();
 
         AiConsultGatewayResponse mockResp = gatewayClient.consult(buildSampleRequest("SYMPTOM_ANALYSIS"));
         server.verify();
         assertThat(mockResp.provider()).isEqualTo("mock");
         assertThat(mockResp.degraded()).isFalse();
+        assertThat(mockResp.replyType()).isEqualTo("ANALYSIS");
         assertThat(mockResp.summaryCard().references()).hasSize(3);
     }
 
@@ -226,7 +281,7 @@ class AiConsultGatewayClientTest {
         AiConsultGatewayRequest emptyProfileReq = new AiConsultGatewayRequest(
                 1002L,
                 "GENERAL_QA",
-                "最近总是有点犯困，平时需要注意什么？",
+                "请帮我综合分析最近总是犯困要注意什么？",
                 List.of(),
                 new ProfileSummary("UNKNOWN", "UNKNOWN", "", "", List.of(), List.of(), List.of()),
                 List.of(),
@@ -235,6 +290,7 @@ class AiConsultGatewayClientTest {
 
         AiConsultGatewayResponse mockResp = gatewayClient.consult(emptyProfileReq);
         server.verify();
+        assertThat(mockResp.replyType()).isEqualTo("ANALYSIS");
         assertThat(mockResp.summaryCard().references())
                 .extracting("sourceType")
                 .doesNotContain("PROFILE");

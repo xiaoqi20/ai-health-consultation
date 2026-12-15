@@ -124,6 +124,23 @@ public class AppHealthLibraryController {
     }
 
     /**
+     * 重新触发健康资料的多模态文本解析提取
+     *
+     * @param id 资料主键 ID
+     * @return 更新解析状态后的资料详情视图
+     * @author xiaoqi
+     * @date 2026-12-15
+     */
+    @Operation(summary = "重新解析健康资料", description = "需 ROLE_USER 鉴权；触发后台多模态提取，返回最新状态")
+    @PostMapping("/docs/{id}/reparse")
+    public Result<HealthDocDetailVO> reparseDoc(
+            @PathVariable @Positive(message = "资料 ID 必须为正整数") Long id
+    ) {
+        Long userId = SecurityUserContext.getCurrentUserId();
+        return Result.ok(healthLibraryService.reparseDoc(userId, id));
+    }
+
+    /**
      * 删除指定健康资料及其关联附件
      *
      * @param id 资料主键 ID

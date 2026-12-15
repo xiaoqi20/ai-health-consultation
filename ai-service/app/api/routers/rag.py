@@ -5,7 +5,6 @@ RAG 医学知识库切片入库与向量索引管理内部路由
 @date 2026-12-04
 """
 
-import asyncio
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path
@@ -14,13 +13,17 @@ from app.api.deps import (
     get_document_parser,
     get_embedding_service,
     get_milvus_store,
+    get_settings_dep,
+    get_vlm_client,
     require_internal_token,
 )
+from app.core.config import Settings
 from app.core.logging import get_logger
 from app.schemas.rag import RagDocDeleteResponse, RagDocIndexRequest, RagDocIndexResponse
 from app.services.document_parser import DocumentParser
 from app.services.embeddings import EmbeddingService
 from app.services.milvus_store import MilvusStore
+from app.services.vlm_client import VlmClientService
 
 # RAG 路由模块日志记录器
 logger = get_logger(__name__)
@@ -39,6 +42,8 @@ async def index_knowledge_doc(
     parser: Annotated[DocumentParser, Depends(get_document_parser)],
     embeddings: Annotated[EmbeddingService, Depends(get_embedding_service)],
     milvus_store: Annotated[MilvusStore, Depends(get_milvus_store)],
+    vlm_client: Annotated[VlmClientService, Depends(get_vlm_client)],
+    settings: Annotated[Settings, Depends(get_settings_dep)],
 ) -> RagDocIndexResponse:
     """
     解析知识库文档切片、生成向量并幂等写入检索索引
@@ -47,6 +52,8 @@ async def index_knowledge_doc(
     @param parser 医学文档解析切片服务
     @param embeddings 文本向量化服务
     @param milvus_store 向量存储与混合检索服务
+    @param vlm_client 多模态视觉大模型客户端（用于扫描 PDF 兜底提取）
+    @param settings 全局运行时配置
     @return 文档向量入库结果视图
     @author xiaoqi
     @date 2026-12-04
@@ -58,8 +65,12 @@ async def index_knowledge_doc(
         payload.file_ext,
     )
     try:
-        # 1、在线程池中执行文档读取与医学切片，避免阻塞异步事件循环
-        chunks = await asyncio.to_thread(parser.parse_and_split, payload)
+        # 1、异步执行文档读取与医学切片（支持文本 PDF 与扫描件 VLM 兜底）
+        chunks = await parser.parse_and_split_async(
+            payload,
+            vlm_client=vlm_client,
+            max_vlm_pages=settings.vlm_max_pages_per_knowledge_doc,
+        )
 
         # 2、批量生成切片文本的稠密向量表示
         vectors = await embeddings.embed_documents([chunk.content for chunk in chunks])

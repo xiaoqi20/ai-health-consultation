@@ -23,6 +23,8 @@ export interface RequestOptions<D = Record<string, unknown>> {
   data?: D
   showLoading?: boolean
   hideErrorToast?: boolean
+  /** 单次请求超时时间（毫秒），默认 30000 */
+  timeout?: number
 }
 
 /** 文件上传配置项 */
@@ -33,4 +35,6 @@ export interface UploadFileOptions {
   formData?: Record<string, string>
   showLoading?: boolean
   hideErrorToast?: boolean
+  /** 单次请求超时时间（毫秒），默认 30000 */
+  timeout?: number
 }

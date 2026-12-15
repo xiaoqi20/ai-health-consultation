@@ -9,6 +9,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
 from app.core.config import Settings
+from app.graph.nodes.document_extractor import make_document_extractor_node
 from app.graph.nodes.generator import make_generator_node
 from app.graph.nodes.grader import grader_node
 from app.graph.nodes.guardrail import guardrail_node
@@ -17,6 +18,7 @@ from app.graph.nodes.rewriter import make_rewriter_node
 from app.graph.state import ConsultGraphState
 from app.services.embeddings import EmbeddingService
 from app.services.llm_client import LlmClientService
+from app.services.medical_doc_parser import MedicalDocumentParser
 from app.services.milvus_store import MilvusStore
 
 
@@ -49,22 +51,28 @@ def build_consult_graph(
     embedding_service: EmbeddingService | None = None,
     llm_client: LlmClientService | None = None,
     settings: Settings | None = None,
+    medical_doc_parser: MedicalDocumentParser | None = None,
 ) -> CompiledStateGraph:
     """
-    构建并编译五节点医疗健康问诊与病历分析 LangGraph 状态图
+    构建并编译六节点医疗健康问诊与病历分析 LangGraph 状态图
 
     @param milvus_store 向量存储与混合检索服务实例
     @param embedding_service 文本向量化服务实例
     @param llm_client 对话大模型客户端实例
     @param settings 全局运行时配置实例
+    @param medical_doc_parser 病历与检验资料多模态解析引擎
     @return 已编译的可执行状态图对象
     @author xiaoqi
     @date 2026-12-04
     """
-    # 1、声明状态类型并注册五个确定性业务节点
+    # 1、声明状态类型并注册六个确定性业务节点
     workflow = StateGraph(ConsultGraphState)
 
     workflow.add_node("guardrail", guardrail_node)
+    workflow.add_node(
+        "document_extractor",
+        make_document_extractor_node(medical_doc_parser=medical_doc_parser, settings=settings),
+    )
     workflow.add_node("rewriter", make_rewriter_node(llm_client=llm_client, settings=settings))
     workflow.add_node(
         "retriever",
@@ -77,16 +85,17 @@ def build_consult_graph(
     workflow.add_node("grader", grader_node)
     workflow.add_node("generator", make_generator_node(llm_client=llm_client, settings=settings))
 
-    # 2、配置入口边、急危重症短路条件边及检索-评估-生成流转边
+    # 2、配置入口边、急危重症短路条件边及资料提取-改写-检索-评估-生成流转边
     workflow.add_edge(START, "guardrail")
     workflow.add_conditional_edges(
         "guardrail",
         route_after_guardrail,
         {
             "urgent": "generator",
-            "continue": "rewriter",
+            "continue": "document_extractor",
         },
     )
+    workflow.add_edge("document_extractor", "rewriter")
     workflow.add_edge("rewriter", "retriever")
     workflow.add_edge("retriever", "grader")
     workflow.add_conditional_edges(

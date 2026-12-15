@@ -17,6 +17,8 @@ dependencies = [
     "langgraph>=0.2.50",
     "pymilvus>=2.5.0",
     "pypdf>=5.0.0",
+    "pypdfium2>=4.30.0",
+    "pillow>=11.0.0",
     "python-multipart>=0.0.34",
     "websockets>=17.4",
 ]

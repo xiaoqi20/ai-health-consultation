@@ -13,3 +13,4 @@
 | 编号 | 主题 | 涵盖技术栈与核心能力 | 文档链接 |
 |---|---|---|---|
 | 01 | Redis 高并发读写与唯一键竞争优化 | L1+L2 两级缓存、`afterCommit` 异步淘汰、Redis Pub/Sub 广播、`SET NX PX` + Lua 互斥锁、`DuplicateKeyException` 全局兜底、瓶颈定位 | [01-Redis高并发读写与唯一键竞争优化.md](./01-Redis高并发读写与唯一键竞争优化.md) |
+| 02 | 多模态医疗文档解析与 VLM-OCR 工程实战 | `pypdf` 逐页分流 + `pypdfium2` + Pillow 25MP/EXIF 预处理、VLM 前置胶片安全护栏、参考区间数学复核、双层 PII 脱敏、Java `afterCommit` 异步与 LangGraph 6 节点编排 | [02-多模态医疗文档解析与VLM-OCR工程实战报告.html](./02-多模态医疗文档解析与VLM-OCR工程实战报告.html) |

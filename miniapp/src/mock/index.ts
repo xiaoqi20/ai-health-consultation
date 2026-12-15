@@ -21,6 +21,7 @@ import type {
   ConsultHomeVO,
   ConsultMessageVO,
   ConsultReferenceVO,
+  ConsultReplyType,
   ConsultReplyVO,
   ConsultSessionType,
   ConsultSessionVO,
@@ -1022,29 +1023,83 @@ export async function handleMockRequest<T, D = Record<string, unknown>>(
     const userMsgId = mockConsultSeq++
     const aiMsgId = mockConsultSeq++
     const urgent = hasUrgentSymptom(question)
+    const existingList = mockConsultMessages.get(session.id) ?? []
+    const hasUserHistory = existingList.some((m) => m.role === 'USER')
+    const explicitAnalysis = ['综合分析', '帮我分析', '分析一下', '梳理一下', '重新总结'].some((k) =>
+      question.includes(k),
+    )
+    const symptomDetailHit = ['天', '周', '小时', '开始', '持续', '太阳穴', '伴有', '发烧', '头晕'].some((k) =>
+      question.includes(k),
+    )
     const refNames = references.map((r) => r.title).join('、')
-    const answerText = urgent
-      ? `您描述的情况可能提示需要尽快线下评估的症状。${refNames ? `已结合参考范围（${refNames}）进行梳理，` : ''}建议立即停止剧烈活动并尽快前往附近医院急诊或拨打急救电话，由执业医师进行面诊检查。`
-      : `已收到您的健康咨询“${question}”。${refNames ? `本次参考了：${refNames}。` : '本次未关联个人资料，以下仅基于您的文字描述提供通用健康科普参考。'}建议持续观察身体变化并记录症状持续时间、体温或血压波动，如有持续加重请及时前往医院就诊。`
 
-    const summaryCard: ConsultSummaryCardVO = {
-      title: sessionType === 'RECORD_ANALYSIS' ? '病历资料参考梳理' : '健康参考分析',
-      focusPoints: urgent
-        ? [
-            '出现胸痛、呼吸困难等急症信号时，请勿等待观察，立即线下就医',
-            '就医时尽量携带近期就诊记录与正在服用的药物清单',
-            '切勿自行加服强效镇痛或处方药物，以免掩盖病情',
-          ]
-        : [
-            '记录主要不适的发生时间、诱因及伴随症状变化',
-            '注意休息与清淡饮水，避免自行叠加多种药物',
-            '若症状持续超过 3 天或明显加重，请及时线下就医',
+    let replyType: ConsultReplyType = 'TEXT'
+    let answerText = ''
+    let summaryCard: ConsultSummaryCardVO | null = null
+    let urgentNotice = ''
+
+    if (urgent) {
+      replyType = 'URGENT'
+      urgentNotice = '检测到急危重症风险提示词，请立即前往附近医院急诊或拨打 120 急救！'
+      answerText = `您描述的情况可能提示需要尽快线下排查的风险信号。${refNames ? `已结合参考范围（${refNames}）进行提示，` : ''}请避免独自等待或剧烈活动，尽快前往附近医院急诊科或拨打急救电话，由执业医师进行面诊评估。`
+    } else if (sessionType === 'RECORD_ANALYSIS') {
+      if (docIds.length === 0 && fileIds.length === 0) {
+        replyType = 'CLARIFICATION'
+        answerText =
+          '当前尚未关联需要分析的病历或检查报告。请先点击左下角上传清晰的化验单或从健康资料库选择记录后再发送。'
+      } else {
+        replyType = 'ANALYSIS'
+        answerText = `已围绕您的提问“${question}”对关联资料（${refNames || '已传附件'}）完成初步参考梳理。具体检验指标与影像结论需由接诊医生结合报告原件评估。`
+        summaryCard = {
+          title: '病历资料参考梳理',
+          focusPoints: [
+            '复诊时请按时间顺序携带完整化验单与报告原件供医生对比评估',
+            '记录异常指标伴随的日常症状及近期用药清单',
           ],
-      references,
-      nextStepActions: ['NEARBY_HOSPITAL', 'EXP_CONSULT'],
-      urgentNotice: urgent
-        ? '检测到急危重症风险提示词，请立即前往附近急诊或联系专业急救人员！'
-        : '若出现持续高热、胸痛、呼吸困难或意识异常，请立即线下急诊就医。',
+          references,
+          nextStepActions: ['NEARBY_HOSPITAL', 'EXP_CONSULT'],
+          visitAdvice: '涉及临界值或持续异常项目，建议预约对应专科门诊由接诊医生结合原件评估。',
+        }
+      }
+    } else if (sessionType === 'SYMPTOM_ANALYSIS') {
+      if (!explicitAnalysis && !hasUserHistory && !symptomDetailHit && question.length < 24) {
+        replyType = 'CLARIFICATION'
+        answerText =
+          '为了更好地了解您的情况，想进一步确认几个问题：\n1. 从什么时候开始的？持续还是阵发？\n2. 主要是哪个部位不适，程度如何？\n3. 是否伴随发烧、头晕、恶心等其他不适？'
+      } else {
+        replyType = 'ANALYSIS'
+        answerText = `根据您目前提供的信息，为您整理了以下健康参考内容。${refNames ? `本次参考了：${refNames}。` : ''}`
+        summaryCard = {
+          title: '健康参考分析',
+          focusPoints: [
+            '记录主要不适的发生时间、部位变化及诱因',
+            '注意休息与合理补水，避免自行叠加多种对症药物',
+          ],
+          references,
+          nextStepActions: ['NEARBY_HOSPITAL', 'EXP_CONSULT'],
+          visitAdvice: '如症状持续超过 3 天未见好转或反复加重，建议预约相关科室面诊评估。',
+        }
+      }
+    } else if (
+      explicitAnalysis ||
+      ((docIds.length > 0 || fileIds.length > 0 || references.some((r) => r.sourceType === 'PROFILE')) &&
+        ['血压', '血糖', '档案', '体检', '指标', '记录'].some((k) => question.includes(k)))
+    ) {
+      replyType = 'ANALYSIS'
+      answerText = `已结合您提供的健康信息（${refNames || '本次对话'}）为您梳理参考建议。`
+      summaryCard = {
+        title: '健康参考分析',
+        focusPoints: [
+          '结合近期记录持续观察身体状态变化趋势',
+          '如有明确不适或指标波动，可携记录向执业医师咨询',
+        ],
+        references,
+        nextStepActions: ['EXP_CONSULT'],
+        visitAdvice: '',
+      }
+    } else {
+      replyType = 'TEXT'
+      answerText = `针对您咨询的“${question}”：一般健康科普问题建议结合自身作息、饮食耐受度与既往体质综合判断；若身体存在持续不适或用药疑问，请咨询专业医师。`
     }
 
     const list = mockConsultMessages.get(session.id) ?? []
@@ -1053,8 +1108,10 @@ export async function handleMockRequest<T, D = Record<string, unknown>>(
       sessionId: session.id,
       role: 'USER',
       content: question,
+      replyType: null,
       attachments,
       summaryCard: null,
+      urgentNotice: '',
       disclaimer: '',
       status: 'SUCCESS',
       createdAt: now,
@@ -1064,8 +1121,10 @@ export async function handleMockRequest<T, D = Record<string, unknown>>(
       sessionId: session.id,
       role: 'ASSISTANT',
       content: answerText,
+      replyType,
       attachments: [],
       summaryCard,
+      urgentNotice,
       disclaimer: MOCK_DISCLAIMER,
       status: 'SUCCESS',
       createdAt: now,
@@ -1082,8 +1141,10 @@ export async function handleMockRequest<T, D = Record<string, unknown>>(
       messageId: aiMsgId,
       sessionTitle: session.title,
       sessionType: session.sessionType,
+      replyType,
       answerText,
       summaryCard,
+      urgentNotice,
       disclaimer: MOCK_DISCLAIMER,
       degraded: false,
       createdAt: now,

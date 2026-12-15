@@ -9,11 +9,16 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 import re
+from typing import TYPE_CHECKING
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter
+import pypdfium2 as pdfium
 from pypdf import PdfReader
 
 from app.schemas.rag import RagDocIndexRequest
+
+if TYPE_CHECKING:
+    from app.services.vlm_client import VlmClientService
 
 # Markdown 标题行匹配正则（支持 1~4 级标题）
 _MD_HEADING_RE = re.compile(r"^\s{0,3}(#{1,4})\s+(.+?)\s*$")
@@ -85,6 +90,45 @@ class DocumentParser:
         """
         # 1、提取带章节标题的正文段落集合
         sections = self._extract_sections(request)
+        return self._build_chunks_from_sections(request, sections)
+
+    async def parse_and_split_async(
+        self,
+        request: RagDocIndexRequest,
+        vlm_client: "VlmClientService | None" = None,
+        max_vlm_pages: int = 15,
+    ) -> list[ParsedChunk]:
+        """
+        异步解析知识库文档并在遇到纯扫描 PDF 页面时按上限调用 VLM 视觉模型兜底抽取正文
+
+        @param request 知识库文档解析入参
+        @param vlm_client 可选的多模态视觉客户端实例
+        @param max_vlm_pages 单份知识库文档允许视觉识别的最大扫描页数
+        @return 带完整医学元数据的切片列表
+        @author xiaoqi
+        @date 2026-12-15
+        """
+        sections = await self._extract_sections_async(
+            request=request,
+            vlm_client=vlm_client,
+            max_vlm_pages=max_vlm_pages,
+        )
+        return self._build_chunks_from_sections(request, sections)
+
+    def _build_chunks_from_sections(
+        self,
+        request: RagDocIndexRequest,
+        sections: list[tuple[str, str]],
+    ) -> list[ParsedChunk]:
+        """
+        将提取后的章节正文规范化并切分为带医学元数据的切片列表
+
+        @param request 知识库文档解析入参
+        @param sections (章节名称, 章节正文) 二元组列表
+        @return 带完整医学元数据的切片列表
+        @author xiaoqi
+        @date 2026-12-15
+        """
         title = request.title.strip()
         category = request.category.strip()
         updated_at = (
@@ -148,6 +192,115 @@ class DocumentParser:
 
         raw_content = self._read_text_file(file_path)
         return self._split_markdown_or_text_sections(raw_content)
+
+    async def _extract_sections_async(
+        self,
+        *,
+        request: RagDocIndexRequest,
+        vlm_client: "VlmClientService | None",
+        max_vlm_pages: int,
+    ) -> list[tuple[str, str]]:
+        """
+        异步提取知识库文档正文，遇到扫描型 PDF 页且视觉模型可用时执行视觉转录补全
+
+        @param request 知识库文档解析入参
+        @param vlm_client 可选多模态视觉客户端
+        @param max_vlm_pages 扫描页视觉识别上限
+        @return (章节名称, 章节正文) 二元组列表
+        @author xiaoqi
+        @date 2026-12-15
+        """
+        import asyncio
+
+        if request.raw_text and request.raw_text.strip():
+            return await asyncio.to_thread(self._split_markdown_or_text_sections, request.raw_text)
+
+        if not request.file_path or not request.file_path.strip():
+            raise ValueError("必须提供待解析的文件路径或纯文本内容")
+
+        file_path = Path(request.file_path.strip())
+        if not file_path.exists() or not file_path.is_file():
+            raise FileNotFoundError(f"知识库文档文件不存在: {file_path}")
+
+        if request.file_ext == "pdf":
+            return await self._read_pdf_sections_async(
+                file_path=file_path,
+                vlm_client=vlm_client,
+                max_vlm_pages=max_vlm_pages,
+            )
+
+        raw_content = await asyncio.to_thread(self._read_text_file, file_path)
+        return await asyncio.to_thread(self._split_markdown_or_text_sections, raw_content)
+
+    async def _read_pdf_sections_async(
+        self,
+        *,
+        file_path: Path,
+        vlm_client: "VlmClientService | None",
+        max_vlm_pages: int,
+    ) -> list[tuple[str, str]]:
+        """
+        逐页提取 PDF 文本，对文本稀疏的扫描页在允许范围内调用 VLM 视觉模型识别
+
+        @param file_path 本地 PDF 文件路径
+        @param vlm_client 可选多模态视觉客户端
+        @param max_vlm_pages 单文档视觉识别页数上限
+        @return (页码标题, 页面正文) 二元组列表
+        @author xiaoqi
+        @date 2026-12-15
+        """
+        import asyncio
+        from app.services.medical_doc_parser import render_pdf_page_to_jpeg
+
+        def _scan_text_pages() -> list[tuple[int, str]]:
+            reader = PdfReader(str(file_path))
+            return [
+                (idx, self._normalize_text(page.extract_text() or ""))
+                for idx, page in enumerate(reader.pages, start=1)
+            ]
+
+        page_texts = await asyncio.to_thread(_scan_text_pages)
+        sections: list[tuple[str, str]] = []
+        scan_candidates: list[int] = []
+
+        for idx, page_text in page_texts:
+            non_ws_len = len(re.sub(r"\s+", "", page_text))
+            if non_ws_len >= 30:
+                sections.append((f"第 {idx} 页", page_text))
+            else:
+                scan_candidates.append(idx)
+
+        if scan_candidates and vlm_client is not None and vlm_client.is_ready:
+            limited_pages = scan_candidates[: max(1, max_vlm_pages)]
+            pdf_doc = await asyncio.to_thread(pdfium.PdfDocument, str(file_path))
+            try:
+                for page_no in limited_pages:
+                    jpeg_bytes = await asyncio.to_thread(
+                        render_pdf_page_to_jpeg,
+                        pdf_doc,
+                        page_no - 1,
+                    )
+                    ocr_text = self._normalize_text(
+                        await vlm_client.extract_plain_text_from_image(jpeg_bytes, page_no=page_no)
+                    )
+                    if ocr_text:
+                        sections.append((f"第 {page_no} 页（视觉提取）", ocr_text))
+            finally:
+                try:
+                    pdf_doc.close()
+                except Exception:
+                    pass
+
+        if not sections:
+            raise ValueError("PDF 文件未能提取到有效文字内容（可能是纯扫描图片，请启用 VLM 视觉解析后重试）")
+
+        # 保持页码自然顺序
+        def _page_sort_key(item: tuple[str, str]) -> int:
+            m = re.search(r"第\s*(\d+)\s*页", item[0])
+            return int(m.group(1)) if m else 0
+
+        sections.sort(key=_page_sort_key)
+        return sections
 
     def _read_text_file(self, file_path: Path) -> str:
         """

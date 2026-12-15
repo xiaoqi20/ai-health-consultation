@@ -174,5 +174,17 @@ class AppHealthLibraryControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0));
         verify(healthLibraryService).deleteDoc(101L, 22L);
+
+        when(healthLibraryService.reparseDoc(101L, 22L))
+                .thenReturn(new HealthDocDetailVO(
+                        22L, "体检报告", "EXAM_REPORT", "检查报告", "2026-11-28", "", "PENDING",
+                        "2026-12-01 10:00:00", List.of(fileVO), "", "仅供辅助参考"));
+
+        mockMvc.perform(post("/api/app/library/docs/22/reparse")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.ocrStatus").value("PENDING"));
+        verify(healthLibraryService).reparseDoc(101L, 22L);
     }
 }

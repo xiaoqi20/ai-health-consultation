@@ -3,6 +3,9 @@ import type { HealthDocVO, HealthFileVO } from '@/types/library'
 /** 问诊会话模式编码（对应后端 consult_session.session_type） */
 export type ConsultSessionType = 'GENERAL_QA' | 'SYMPTOM_ANALYSIS' | 'RECORD_ANALYSIS'
 
+/** 单次 AI 回复展示类型 */
+export type ConsultReplyType = 'TEXT' | 'CLARIFICATION' | 'ANALYSIS' | 'URGENT'
+
 /** 引用资料来源类型 */
 export type ConsultSourceType = 'PROFILE' | 'LIBRARY_DOC' | 'UPLOAD_FILE' | 'KNOWLEDGE'
 
@@ -38,7 +41,10 @@ export interface ConsultSummaryCardVO {
   focusPoints: string[]
   references: ConsultReferenceVO[]
   nextStepActions: ConsultNextAction[]
-  urgentNotice: string
+  /** 常规按需就医建议（非紧急红色警告） */
+  visitAdvice?: string
+  /** 历史兼容急诊警示字段 */
+  urgentNotice?: string
 }
 
 /** 提问所关联的资料或上传附件快照 */
@@ -65,8 +71,13 @@ export interface ConsultReplyVO {
   messageId: number
   sessionTitle: string
   sessionType: ConsultSessionType
+  /** 单次回复展示类型 */
+  replyType: ConsultReplyType
   answerText: string
-  summaryCard: ConsultSummaryCardVO
+  /** 结构化健康参考卡片（仅 ANALYSIS 场景填充） */
+  summaryCard: ConsultSummaryCardVO | null
+  /** 独立紧急风险提示文案（仅 URGENT 场景填充） */
+  urgentNotice: string
   disclaimer: string
   degraded: boolean
   createdAt: string
@@ -81,8 +92,12 @@ export interface ConsultMessageVO {
   sessionId: number
   role: 'USER' | 'ASSISTANT'
   content: string
+  /** 单次回复展示类型（USER 消息为 null） */
+  replyType: ConsultReplyType | null
   attachments: ConsultAttachmentVO[]
   summaryCard: ConsultSummaryCardVO | null
+  /** 独立紧急风险提示文案（仅 URGENT 场景填充） */
+  urgentNotice: string
   disclaimer: string
   status: ConsultMessageStatus
   createdAt: string

@@ -1,13 +1,17 @@
 server:
-  port: 8080
+  port: ${SERVER_PORT:8080}
+  # 开启优雅停机，蓝绿切流后等待在途请求与异步任务自然收尾
+  shutdown: graceful
 
 spring:
   application:
     name: ai-health-backend
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
   config:
     import: optional:file:../.env[.properties],optional:file:.env[.properties]
   datasource:
-    url: jdbc:mysql://127.0.0.1:3307/${MYSQL_DATABASE:ai_health}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+    url: jdbc:mysql://${MYSQL_HOST:127.0.0.1}:${MYSQL_PORT:3307}/${MYSQL_DATABASE:ai_health}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
     username: ${MYSQL_USER:ai_health}
     password: ${MYSQL_PASSWORD:}
     driver-class-name: com.mysql.cj.jdbc.Driver
@@ -78,6 +82,7 @@ app:
     read-timeout-ms: ${AI_READ_TIMEOUT_MS:30000}
     fallback-enabled: ${AI_FALLBACK_ENABLED:true}
     voice-stream-enabled: ${APP_AI_VOICE_STREAM_ENABLED:true}
+    doc-parse-enabled: ${APP_AI_DOC_PARSE_ENABLED:true}
   wechat:
     mock-enabled: ${WX_MOCK_ENABLED:true}
     app-id: ${WX_APP_ID:}

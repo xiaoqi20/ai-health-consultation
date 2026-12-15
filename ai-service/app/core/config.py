@@ -6,6 +6,7 @@
 """
 
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -25,11 +26,13 @@ class Settings(BaseSettings):
     @param llm_base_url OpenAI 兼容对话大模型服务地址
     @param llm_api_key 对话大模型访问密钥
     @param llm_model 对话大模型名称
+    @param llm_reasoning_effort 推理模型思考强度（留空不传，可选 low / medium / high）
     @param embedding_base_url Embedding 向量模型服务地址
     @param embedding_api_key Embedding 向量模型密钥
     @param embedding_model Embedding 模型名称
     @param embedding_dim 稠密向量维度
-    @param milvus_uri Milvus Standalone 向量库连接地址
+    @param milvus_uri Milvus Standalone 或 Zilliz Cloud 向量库连接地址
+    @param milvus_token Milvus 或 Zilliz Cloud 鉴权令牌（API Key 或 用户名:密码）
     @param milvus_collection_name 医学科普与指南知识库向量集合名称
     @param milvus_enabled 是否启用远端 Milvus（为空时自动跟随非 mock 模式）
     @param milvus_timeout_seconds 向量库连接与查询超时秒数
@@ -44,6 +47,15 @@ class Settings(BaseSettings):
     @param asr_vocabulary_id 云端预设医疗热词表标识（可选）
     @param asr_max_concurrency 单实例并行流式语音识别会话上限
     @param asr_session_max_seconds 单次语音识别会话最大时长秒数
+    @param vlm_provider 多模态视觉模型提供模式（mock 或 openai）
+    @param vlm_base_url OpenAI 兼容多模态视觉模型服务地址
+    @param vlm_api_key 多模态视觉模型访问密钥
+    @param vlm_model 多模态视觉模型名称
+    @param vlm_timeout_seconds 多模态视觉模型单次调用超时秒数
+    @param vlm_max_pages_per_doc 健康资料库单份文档视觉解析页数上限
+    @param vlm_max_pages_per_consult 单次问诊实时视觉解析总页数上限
+    @param vlm_max_pages_per_knowledge_doc 知识库扫描 PDF 兜底视觉解析页数上限
+    @param allowed_upload_root 允许读取本地文件的根目录白名单
     @param log_level 应用日志输出级别
     @author xiaoqi
     @date 2026-12-04
@@ -75,6 +87,10 @@ class Settings(BaseSettings):
     )
     llm_api_key: str = Field(default="", description="对话大模型访问密钥")
     llm_model: str = Field(default="deepseek-chat", description="对话大模型名称")
+    llm_reasoning_effort: str = Field(
+        default="",
+        description="推理模型思考强度（留空不传，可选 low / medium / high）",
+    )
 
     embedding_base_url: str = Field(default="", description="Embedding 向量模型服务地址")
     embedding_api_key: str = Field(default="", description="Embedding 向量模型密钥")
@@ -88,7 +104,11 @@ class Settings(BaseSettings):
 
     milvus_uri: str = Field(
         default="http://127.0.0.1:19530",
-        description="Milvus Standalone 向量库连接地址",
+        description="Milvus Standalone 或 Zilliz Cloud 向量库连接地址",
+    )
+    milvus_token: str = Field(
+        default="",
+        description="Milvus 或 Zilliz Cloud 鉴权令牌（API Key 或 用户名:密码）",
     )
     milvus_collection_name: str = Field(
         default="medical_knowledge_chunks",
@@ -147,6 +167,44 @@ class Settings(BaseSettings):
         ge=5,
         le=120,
         description="单次语音识别会话最大时长秒数",
+    )
+
+    vlm_provider: str = Field(
+        default="mock",
+        description="多模态视觉模型提供模式：mock（离线占位提示）/ openai（OpenAI 兼容视觉接口）",
+    )
+    vlm_base_url: str = Field(
+        default="https://dashscope.aliyuncs.com/compatible-mode/v1",
+        description="OpenAI 兼容多模态视觉模型服务地址",
+    )
+    vlm_api_key: str = Field(default="", description="多模态视觉模型访问密钥（独立于对话模型密钥）")
+    vlm_model: str = Field(default="qwen-vl-plus", description="多模态视觉模型名称")
+    vlm_timeout_seconds: float = Field(
+        default=40.0,
+        gt=0,
+        description="多模态视觉模型单次调用超时秒数",
+    )
+    vlm_max_pages_per_doc: int = Field(
+        default=6,
+        ge=1,
+        le=30,
+        description="健康资料库单份文档视觉解析页数上限",
+    )
+    vlm_max_pages_per_consult: int = Field(
+        default=4,
+        ge=1,
+        le=12,
+        description="单次问诊实时视觉解析总页数上限",
+    )
+    vlm_max_pages_per_knowledge_doc: int = Field(
+        default=15,
+        ge=1,
+        le=50,
+        description="知识库扫描 PDF 兜底视觉解析页数上限",
+    )
+    allowed_upload_root: str = Field(
+        default="",
+        description="允许 ai-service 读取本机医疗文件的根目录白名单（留空时自动解析为仓库上传根目录）",
     )
 
     log_level: str = Field(default="INFO", description="应用日志输出级别")
@@ -227,6 +285,36 @@ class Settings(BaseSettings):
         if custom_url:
             return custom_url
         return "wss://dashscope.aliyuncs.com/api-ws/v1/inference"
+
+    @property
+    def has_vlm_credentials(self) -> bool:
+        """
+        当前是否具备可用的多模态视觉模型访问凭证（独立于对话模型，默认 mock 模式）
+
+        @return 非 mock 模式且配置有效视觉模型密钥与服务地址时返回 True
+        @author xiaoqi
+        @date 2026-12-15
+        """
+        normalized = self.vlm_provider.strip().lower()
+        return (
+            normalized not in {"", "mock"}
+            and bool(self.vlm_api_key.strip())
+            and bool(self.vlm_base_url.strip())
+        )
+
+    @property
+    def resolved_upload_root(self) -> Path:
+        """
+        解析本地安全文件读取白名单根目录，兼容从仓库根目录或 ai-service 子目录启动
+
+        @return 规范化后的上传文件根目录绝对路径
+        @author xiaoqi
+        @date 2026-12-15
+        """
+        configured = self.allowed_upload_root.strip()
+        if configured:
+            return Path(configured).expanduser().resolve()
+        return (Path(__file__).resolve().parents[3] / "backend" / "uploads").resolve()
 
 
 @lru_cache

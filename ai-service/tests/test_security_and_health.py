@@ -8,6 +8,7 @@
 import pytest
 from httpx import AsyncClient
 
+from app.core.config import Settings
 from app.core.security import INTERNAL_TOKEN_HEADER
 from app.schemas.consult import (
     ConsultGatewayRequest,
@@ -15,6 +16,7 @@ from app.schemas.consult import (
     ConsultReference,
     ConsultSummaryCard,
 )
+from app.services.llm_client import LlmClientService
 from tests.conftest import TEST_INTERNAL_TOKEN
 
 # 标准健康问诊测试请求载荷
@@ -152,6 +154,7 @@ def test_consult_schemas_align_with_java_camel_case_contract() -> None:
     assert req.uploaded_files[0].file_id == 88
 
     resp_model = ConsultGatewayResponse(
+        reply_type="ANALYSIS",
         answer_text="参考文本",
         summary_card=ConsultSummaryCard(
             title="健康参考分析",
@@ -160,16 +163,20 @@ def test_consult_schemas_align_with_java_camel_case_contract() -> None:
                 ConsultReference(source_type="KNOWLEDGE", source_id=1001, title="高血压指南"),
             ],
             next_step_actions=["NEARBY_HOSPITAL", "EXP_CONSULT"],
-            urgent_notice="出现胸痛请急诊就医。",
+            visit_advice="如持续偏高请预约心内科复查。",
+            urgent_notice="",
         ),
+        urgent_notice="",
         disclaimer="以上内容仅供健康参考，不能替代专业医生的面诊、诊断或处方。",
         provider="mock",
         degraded=False,
     )
     dumped = resp_model.model_dump(by_alias=True)
     assert set(dumped.keys()) == {
+        "replyType",
         "answerText",
         "summaryCard",
+        "urgentNotice",
         "disclaimer",
         "provider",
         "degraded",
@@ -179,6 +186,62 @@ def test_consult_schemas_align_with_java_camel_case_contract() -> None:
         "focusPoints",
         "references",
         "nextStepActions",
+        "visitAdvice",
         "urgentNotice",
     }
     assert dumped["summaryCard"]["references"][0]["sourceType"] == "KNOWLEDGE"
+
+    text_resp = ConsultGatewayResponse(
+        reply_type="TEXT",
+        answer_text="普通健康科普答复",
+        summary_card=None,
+        urgent_notice="",
+        disclaimer="以上内容仅供健康参考，不能替代专业医生的面诊、诊断或处方。",
+        provider="mock",
+        degraded=False,
+    ).model_dump(by_alias=True)
+    assert text_resp["replyType"] == "TEXT"
+    assert text_resp["summaryCard"] is None
+    assert text_resp["urgentNotice"] == ""
+
+
+async def test_llm_client_initialize_reasoning_effort_vs_temperature(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    校验配置推理思考强度时仅传递 reasoning_effort 并省略 temperature，留空时保留默认温度
+
+    @param monkeypatch pytest 猴子补丁夹具
+    @return None
+    @author xiaoqi
+    @date 2026-12-15
+    """
+    captured_kwargs: list[dict[str, object]] = []
+
+    def fake_chat_openai(**kwargs: object) -> object:
+        captured_kwargs.append(kwargs)
+        return object()
+
+    monkeypatch.setattr("app.services.llm_client.ChatOpenAI", fake_chat_openai)
+
+    high_settings = Settings(
+        ai_provider="openai",
+        llm_api_key="test-key",
+        llm_model="gpt-6.3-astra",
+        llm_reasoning_effort="high",
+    )
+    high_client = LlmClientService(high_settings)
+    await high_client.initialize()
+    assert captured_kwargs[0]["reasoning_effort"] == "high"
+    assert "temperature" not in captured_kwargs[0]
+
+    default_settings = Settings(
+        ai_provider="openai",
+        llm_api_key="test-key",
+        llm_model="deepseek-chat",
+        llm_reasoning_effort="",
+    )
+    default_client = LlmClientService(default_settings)
+    await default_client.initialize()
+    assert captured_kwargs[1]["temperature"] == 0.2
+    assert "reasoning_effort" not in captured_kwargs[1]

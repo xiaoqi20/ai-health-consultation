@@ -110,16 +110,17 @@ class MilvusStore:
             logger.info("Milvus 存储以离线内存混合检索模式运行")
             return
 
-        # 2、尝试连接远端 Milvus Standalone 并初始化集合 Schema
+        # 2、尝试连接远端 Milvus 向量库并初始化集合 Schema
         try:
             self._client = AsyncMilvusClient(
                 uri=self._settings.milvus_uri,
+                token=self._settings.milvus_token.strip(),
                 timeout=self._settings.milvus_timeout_seconds,
             )
             await self.ensure_collection()
             self._mode = "milvus"
             logger.info(
-                "Milvus Standalone 连接与集合就绪: uri=%s collection=%s",
+                "Milvus 向量库连接与集合就绪: uri=%s collection=%s",
                 self._settings.milvus_uri,
                 self._settings.milvus_collection_name,
             )

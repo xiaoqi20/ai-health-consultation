@@ -29,6 +29,7 @@ async def client(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[AsyncClient]:
     @date 2026-12-04
     """
     monkeypatch.setenv("AI_PROVIDER", "mock")
+    monkeypatch.setenv("MILVUS_ENABLED", "false")
     monkeypatch.setenv("AI_INTERNAL_TOKEN", TEST_INTERNAL_TOKEN)
     get_settings.cache_clear()
 
@@ -52,6 +53,7 @@ async def unconfigured_client(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[
     @date 2026-12-04
     """
     monkeypatch.setenv("AI_PROVIDER", "mock")
+    monkeypatch.setenv("MILVUS_ENABLED", "false")
     monkeypatch.setenv("AI_INTERNAL_TOKEN", "")
     get_settings.cache_clear()
 

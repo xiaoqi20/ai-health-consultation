@@ -11,12 +11,9 @@ import {
 
 interface Props {
   card: ConsultSummaryCardVO
-  disclaimer?: string
 }
 
-withDefaults(defineProps<Props>(), {
-  disclaimer: '以上内容仅供健康参考，不能替代专业医生的面诊、诊断或处方。',
-})
+defineProps<Props>()
 
 const emit = defineEmits<{
   (e: 'action', action: ConsultNextAction): void
@@ -35,14 +32,8 @@ function handleAction(action: ConsultNextAction): void {
       <text class="summary-header-title">{{ card.title || '健康参考分析' }}</text>
     </view>
 
-    <!-- 急危重症提示（如有） -->
-    <view v-if="card.urgentNotice" class="urgent-banner">
-      <text class="urgent-badge">就医提示</text>
-      <text class="urgent-text">{{ card.urgentNotice }}</text>
-    </view>
-
-    <!-- 建议关注要点（暖黄建议框，1:1 复刻原型建议措施卡） -->
-    <view v-if="card.focusPoints.length > 0" class="advice-box">
+    <!-- 建议关注要点（仅存在实际分析建议时展示） -->
+    <view v-if="card.focusPoints && card.focusPoints.length > 0" class="advice-box">
       <view class="advice-title">
         <image class="advice-bulb-img" :src="ICON_ADVICE_BULB_ORANGE" mode="aspectFit" />
         <text>健康参考建议</text>
@@ -55,10 +46,16 @@ function handleAction(action: ConsultNextAction): void {
       </view>
     </view>
 
-    <!-- 引用溯源区（确保输入可确认、结果可追溯） -->
-    <view class="ref-section">
+    <!-- 常规按需就医建议（温和蓝灰区块，独立于紧急红框） -->
+    <view v-if="card.visitAdvice" class="visit-advice-box">
+      <text class="visit-advice-badge">就医建议</text>
+      <text class="visit-advice-text">{{ card.visitAdvice }}</text>
+    </view>
+
+    <!-- 引用溯源区：有实际引用时展示标签清单，仅文字对话时简化为单行 -->
+    <view v-if="card.references && card.references.length > 0" class="ref-section">
       <text class="ref-label">参考来源追溯</text>
-      <view v-if="card.references.length > 0" class="ref-tags">
+      <view class="ref-tags">
         <view
           v-for="(refItem, rIdx) in card.references"
           :key="`${refItem.sourceType}-${refItem.sourceId ?? 'none'}-${rIdx}`"
@@ -68,13 +65,15 @@ function handleAction(action: ConsultNextAction): void {
           <text class="ref-tag-title">{{ refItem.title }}</text>
         </view>
       </view>
-      <view v-else class="ref-empty-tip">
-        本次未关联个人资料，仅基于您的文字描述提供通用健康科普参考
-      </view>
     </view>
+    <view v-else class="ref-inline-tip">参考来源：本次对话</view>
 
-    <!-- 进一步就医入口（附近医院 / 专家咨询） -->
-    <view v-if="card.nextStepActions.length > 0" class="service-entry-grid">
+    <!-- 进一步就医入口（按需展示附近医院 / 专家咨询） -->
+    <view
+      v-if="card.nextStepActions && card.nextStepActions.length > 0"
+      class="service-entry-grid"
+      :class="{ 'single-col': card.nextStepActions.length === 1 }"
+    >
       <button
         v-if="card.nextStepActions.includes('NEARBY_HOSPITAL')"
         class="btn-reset service-entry-card"
@@ -96,9 +95,6 @@ function handleAction(action: ConsultNextAction): void {
         <text class="service-entry-label">专家咨询</text>
       </button>
     </view>
-
-    <!-- 强制免责声明快照 -->
-    <view class="card-disclaimer">{{ disclaimer }}</view>
   </view>
 </template>
 
@@ -132,9 +128,8 @@ function handleAction(action: ConsultNextAction): void {
   color: #4E5969;
 }
 
-.urgent-banner {
-  background-color: #FFF2F0;
-  border: 1px solid #FFCCC7;
+.visit-advice-box {
+  background-color: #F2F7FF;
   border-radius: 10px;
   padding: 10px 12px;
   display: flex;
@@ -142,22 +137,22 @@ function handleAction(action: ConsultNextAction): void {
   gap: 8px;
 }
 
-.urgent-badge {
+.visit-advice-badge {
   flex: none;
   padding: 2px 6px;
   border-radius: 4px;
-  background-color: #F53F3F;
-  color: #FFFFFF;
+  background-color: #E8F3FF;
+  color: #165DFF;
   font-size: 11px;
   font-weight: 500;
   line-height: 1.3;
 }
 
-.urgent-text {
+.visit-advice-text {
   flex: 1;
   font-size: 12.5px;
   line-height: 1.5;
-  color: #CF1322;
+  color: #334155;
 }
 
 .advice-box {
@@ -254,10 +249,11 @@ function handleAction(action: ConsultNextAction): void {
   text-overflow: ellipsis;
 }
 
-.ref-empty-tip {
+.ref-inline-tip {
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.4;
   color: #86909C;
+  padding: 0 2px;
 }
 
 .service-entry-grid {
@@ -265,6 +261,10 @@ function handleAction(action: ConsultNextAction): void {
   grid-template-columns: 1fr 1fr;
   gap: 12px;
   margin-top: 2px;
+}
+
+.service-entry-grid.single-col {
+  grid-template-columns: 1fr;
 }
 
 .service-entry-card {
@@ -301,13 +301,5 @@ function handleAction(action: ConsultNextAction): void {
 .service-entry-label {
   font-size: 14px;
   color: var(--text-1);
-}
-
-.card-disclaimer {
-  font-size: 11.5px;
-  line-height: 1.45;
-  color: #86909C;
-  padding-top: 2px;
-  border-top: 1px solid #F2F3F5;
 }
 </style>

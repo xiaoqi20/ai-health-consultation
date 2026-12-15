@@ -1,0 +1,20 @@
+[Unit]
+Description=AI Health Python AI Service (Blue-Green Slot %i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# 请根据云服务器实际部署用户调整（需与后端保持一致以共享本地上传目录读取权限）
+User=aihealth
+Group=aihealth
+WorkingDirectory=/opt/ai-health/ai-service/slot-%i
+EnvironmentFile=/opt/ai-health/.env
+ExecStart=/opt/ai-health/ai-service/slot-%i/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port %i --timeout-graceful-shutdown 30
+KillSignal=SIGTERM
+TimeoutStopSec=40
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

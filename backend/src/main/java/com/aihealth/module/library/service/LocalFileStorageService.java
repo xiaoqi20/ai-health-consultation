@@ -190,6 +190,38 @@ public class LocalFileStorageService {
     }
 
     /**
+     * 解析受控本地存储路径为规范化绝对路径，并执行路径穿越拦截校验
+     *
+     * @param storageKey 相对存储路径
+     * @return 规范化后的本地文件绝对路径
+     * @author xiaoqi
+     * @date 2026-12-15
+     */
+    public Path resolveSafeAbsolutePath(String storageKey) {
+        return resolveSafePath(storageKey);
+    }
+
+    /**
+     * 检查指定相对路径对应的本地文件是否存在且为常规可读文件
+     *
+     * @param storageKey 相对存储路径
+     * @return 文件存在且可读返回 true，否则返回 false
+     * @author xiaoqi
+     * @date 2026-12-15
+     */
+    public boolean exists(String storageKey) {
+        if (storageKey == null || storageKey.isBlank()) {
+            return false;
+        }
+        try {
+            Path path = resolveSafePath(storageKey);
+            return Files.exists(path) && Files.isRegularFile(path);
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    /**
      * 尽力清理本地物理文件（失败只记日志，不中断主流程）
      *
      * @param storageKey 相对存储路径

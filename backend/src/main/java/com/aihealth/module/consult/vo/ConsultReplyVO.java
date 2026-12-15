@@ -10,8 +10,10 @@ import lombok.Builder;
  * @param messageId     落库后的 AI 答复消息 ID
  * @param sessionTitle  会话标题
  * @param sessionType   会话模式
+ * @param replyType     单次回复类型（TEXT / CLARIFICATION / ANALYSIS / URGENT）
  * @param answerText    AI 参考答复正文
- * @param summaryCard   结构化健康参考卡片
+ * @param summaryCard   结构化健康参考卡片（仅 ANALYSIS 类型有值，其余为 null）
+ * @param urgentNotice  独立紧急风险提示文案（仅 URGENT 场景有值）
  * @param disclaimer    医疗免责声明
  * @param degraded      是否为安全降级模板回复
  * @param createdAt     生成时间（yyyy-MM-dd HH:mm:ss）
@@ -25,8 +27,10 @@ public record ConsultReplyVO(
         Long messageId,
         String sessionTitle,
         String sessionType,
+        String replyType,
         String answerText,
         ConsultSummaryCardVO summaryCard,
+        String urgentNotice,
         String disclaimer,
         boolean degraded,
         String createdAt

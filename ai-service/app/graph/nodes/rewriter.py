@@ -20,6 +20,22 @@ logger = get_logger(__name__)
 # 健康档案中表示未填写或未知的占位值集合（统一按小写匹配）
 _EMPTY_PROFILE_MARKERS = {"", "unknown", "未知"}
 
+# 多轮对话中需依赖上下文指代消歧的常见短语与代词
+_CONTEXT_DEICTIC_MARKERS = (
+    "这",
+    "那",
+    "它",
+    "上述",
+    "刚才",
+    "前面",
+    "上面",
+    "该",
+    "此",
+    "能吃吗",
+    "怎么吃",
+    "怎么办",
+)
+
 
 def _clean_profile_text(value: Any, *, treat_markers_as_empty: bool = False) -> str:
     """
@@ -138,6 +154,27 @@ def format_profile_summary(profile: dict[str, Any] | None) -> str:
     return "；".join(parts)
 
 
+def _extract_abnormal_lab_names(state: ConsultGraphState) -> list[str]:
+    """
+    从已解析的资料与附件上下文中提取异常检验指标名称，用于扩展医学检索词
+
+    @param state 当前问诊图状态字典
+    @return 去重后的异常指标名称列表（最多 4 项）
+    @author xiaoqi
+    @date 2026-12-15
+    """
+    names: list[str] = []
+    for ctx_key in ("parsed_file_contexts", "parsed_doc_contexts"):
+        for item in state.get(ctx_key) or []:
+            for name in item.get("abnormalNames") or []:
+                cleaned = str(name or "").strip()
+                if cleaned and cleaned not in names:
+                    names.append(cleaned)
+                    if len(names) >= 4:
+                        return names
+    return names
+
+
 def _build_heuristic_query(state: ConsultGraphState) -> str:
     """
     离线或回退模式下基于规则提取医学检索关键词
@@ -161,6 +198,10 @@ def _build_heuristic_query(state: ConsultGraphState) -> str:
     if doc_titles:
         keywords.append(" ".join(doc_titles[:2]))
 
+    abnormal_names = _extract_abnormal_lab_names(state)
+    if abnormal_names:
+        keywords.append(" ".join(abnormal_names))
+
     history = state.get("history") or []
     recent_user = [
         str(item.get("content") or "").strip()
@@ -172,6 +213,25 @@ def _build_heuristic_query(state: ConsultGraphState) -> str:
 
     merged = " ".join(part for part in keywords if part).strip()
     return merged[:160]
+
+
+def _should_use_llm_rewrite(state: ConsultGraphState) -> bool:
+    """
+    判断当前问诊是否需要调用大模型执行多轮指代消歧改写
+
+    @param state 当前问诊图状态字典
+    @return True 表示需要调用大模型改写检索词，False 表示直接采用确定性规则拼接
+    @author xiaoqi
+    @date 2026-12-15
+    """
+    history = state.get("history") or []
+    if not history:
+        return False
+
+    question = str(state.get("question") or "").strip()
+    if len(question) < 24:
+        return True
+    return any(marker in question for marker in _CONTEXT_DEICTIC_MARKERS)
 
 
 def make_rewriter_node(
@@ -198,9 +258,9 @@ def make_rewriter_node(
         @author xiaoqi
         @date 2026-12-04
         """
-        # 1、先生成确定性规则改写串作为基线与异常兜底
+        # 1、先生成确定性规则改写串作为基线与异常兜底；首轮或独立长问句直接复用规则改写，省去一次串行 LLM 调用
         heuristic_query = _build_heuristic_query(state)
-        if llm_client is None or not llm_client.is_ready:
+        if llm_client is None or not llm_client.is_ready or not _should_use_llm_rewrite(state):
             return {"rewritten_query": heuristic_query}
 
         # 2、拼装最近四条对话摘要、脱敏档案及关联资料标题并调用大模型精炼检索词
@@ -216,6 +276,9 @@ def make_rewriter_node(
             for doc in (state.get("library_docs") or [])
             if doc.get("title")
         ) or "无"
+        abnormal_names = _extract_abnormal_lab_names(state)
+        if abnormal_names:
+            docs_text = f"{docs_text}（关注异常指标：{'、'.join(abnormal_names)}）"
 
         try:
             template = load_prompt("query_rewrite.txt")

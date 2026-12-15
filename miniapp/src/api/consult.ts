@@ -46,6 +46,7 @@ export function askConsult(payload: ConsultAskRequest): Promise<ConsultReplyVO> 
     method: 'POST',
     data: payload,
     hideErrorToast: true,
+    timeout: 180000,
   })
 }
 

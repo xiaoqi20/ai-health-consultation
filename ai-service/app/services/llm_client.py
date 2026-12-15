@@ -7,7 +7,7 @@
 
 import json
 import re
-from typing import TypeVar
+from typing import Any, TypeVar
 
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
@@ -25,6 +25,27 @@ TModel = TypeVar("TModel", bound=BaseModel)
 
 # 提取 Markdown 代码块内 JSON 对象的匹配正则
 _JSON_BLOCK_RE = re.compile(r"```(?:json)?\s*(\{.*\})\s*```", re.DOTALL)
+
+
+def extract_json_text(raw_text: str) -> str:
+    """
+    从大模型或视觉模型原始回复中剥离 Markdown 代码块并截取 JSON 主体字符串
+
+    @param raw_text 模型返回的原始字符串
+    @return 提取出的合法 JSON 候选字符串
+    @author xiaoqi
+    @date 2026-12-15
+    """
+    cleaned = raw_text.strip()
+    block_match = _JSON_BLOCK_RE.search(cleaned)
+    if block_match:
+        return block_match.group(1).strip()
+    if not cleaned.startswith("{"):
+        start = cleaned.find("{")
+        end = cleaned.rfind("}")
+        if start != -1 and end > start:
+            return cleaned[start : end + 1]
+    return cleaned
 
 
 class LlmClientService:
@@ -70,18 +91,26 @@ class LlmClientService:
             logger.info("LLM 服务处于离线 Mock 模式（未配置大模型凭证或 AI_PROVIDER=mock）")
             return
 
-        self._chat_model = ChatOpenAI(
-            model=self._settings.llm_model,
-            api_key=self._settings.llm_api_key,
-            base_url=self._settings.llm_base_url,
-            temperature=0.2,
-            timeout=self._settings.llm_timeout_seconds,
-            max_retries=1,
-        )
+        # 1、仅在具备推理模型思考强度配置时透传 reasoning_effort 并省略 temperature，避免抑制思考输出
+        reasoning_effort = self._settings.llm_reasoning_effort.strip()
+        client_kwargs: dict[str, Any] = {
+            "model": self._settings.llm_model,
+            "api_key": self._settings.llm_api_key,
+            "base_url": self._settings.llm_base_url,
+            "timeout": self._settings.llm_timeout_seconds,
+            "max_retries": 1,
+        }
+        if reasoning_effort:
+            client_kwargs["reasoning_effort"] = reasoning_effort
+        else:
+            client_kwargs["temperature"] = 0.2
+
+        self._chat_model = ChatOpenAI(**client_kwargs)
         logger.info(
-            "LLM 客户端初始化完成: provider=%s model=%s",
+            "LLM 客户端初始化完成: provider=%s model=%s reasoningEffort=%s",
             self._settings.ai_provider,
             self._settings.llm_model,
+            reasoning_effort or "default",
         )
 
     async def generate_text(self, system_prompt: str, user_prompt: str) -> str:
@@ -173,15 +202,7 @@ class LlmClientService:
         @author xiaoqi
         @date 2026-12-04
         """
-        cleaned = raw_text.strip()
-        block_match = _JSON_BLOCK_RE.search(cleaned)
-        if block_match:
-            cleaned = block_match.group(1).strip()
-        elif not cleaned.startswith("{"):
-            start = cleaned.find("{")
-            end = cleaned.rfind("}")
-            if start != -1 and end > start:
-                cleaned = cleaned[start : end + 1]
+        cleaned = extract_json_text(raw_text)
         return output_schema.model_validate_json(cleaned)
 
     async def close(self) -> None:

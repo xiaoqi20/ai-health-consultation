@@ -12,7 +12,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
 from app.api.deps import create_container
-from app.api.routers import consult, health, rag, voice
+from app.api.routers import consult, documents, health, rag, voice
 from app.core.config import get_settings
 from app.core.logging import get_logger, setup_logging
 from app.schemas.common import ApiErrorResponse
@@ -36,11 +36,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     setup_logging(settings.log_level)
 
-    # 2、组装依赖容器并按序初始化向量存储、向量化服务与大模型客户端
+    # 2、组装依赖容器并按序初始化向量存储、向量化服务与大模型/视觉模型客户端
     container = create_container(settings)
     await container.milvus_store.initialize()
     await container.embedding_service.initialize()
     await container.llm_client.initialize()
+    await container.vlm_client.initialize()
 
     # 3、离线内存检索引擎空库启动时自动加载初始医学科普种子文档
     if container.milvus_store.backend_mode == "memory" and container.milvus_store.count_chunks() == 0:
@@ -62,6 +63,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
     finally:
         # 4、服务关闭时逆序优雅释放客户端与向量存储资源
+        await container.vlm_client.close()
         await container.llm_client.close()
         await container.embedding_service.close()
         await container.milvus_store.close()
@@ -108,9 +110,10 @@ def create_app() -> FastAPI:
             content=payload.model_dump(by_alias=True),
         )
 
-    # 2、挂载健康检查、AI 问诊内部网关、RAG 知识库与语音转写路由
+    # 2、挂载健康检查、AI 问诊内部网关、文档解析、RAG 知识库与语音转写路由
     application.include_router(health.router)
     application.include_router(consult.router)
+    application.include_router(documents.router)
     application.include_router(rag.router)
     application.include_router(voice.router)
     return application

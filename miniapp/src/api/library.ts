@@ -62,6 +62,15 @@ export function getHealthDocDetail(docId: number): Promise<HealthDocDetailVO> {
   })
 }
 
+/** 重新触发健康资料的多模态文本解析 */
+export function reparseHealthDoc(docId: number): Promise<HealthDocDetailVO> {
+  return request<HealthDocDetailVO>({
+    url: `/api/app/library/docs/${docId}/reparse`,
+    method: 'POST',
+    showLoading: true,
+  })
+}
+
 /** 删除健康资料及关联附件 */
 export function deleteHealthDoc(docId: number): Promise<void> {
   return request<void>({

@@ -38,8 +38,14 @@ public class ConsultMessage {
     /** 消息正文内容 */
     private String content;
 
+    /** 单次回复展示类型：TEXT / CLARIFICATION / ANALYSIS / URGENT（用户消息为空串） */
+    private String replyType;
+
     /** 结构化参考卡片 JSON 字符串 */
     private String summaryCardJson;
+
+    /** 独立紧急风险提示文案（仅 URGENT 场景有值） */
+    private String urgentNotice;
 
     /** 医疗免责声明文案快照 */
     private String disclaimer;
@@ -73,7 +79,9 @@ public class ConsultMessage {
                 .userId(userId)
                 .role("USER")
                 .content(content)
+                .replyType("")
                 .summaryCardJson(null)
+                .urgentNotice("")
                 .disclaimer("")
                 .status("SUCCESS")
                 .aiProvider("")
@@ -88,7 +96,9 @@ public class ConsultMessage {
      * @param sessionId       所属会话 ID
      * @param userId          患者用户 ID
      * @param content         回复正文
-     * @param summaryCardJson 结构化参考卡片 JSON
+     * @param replyType       单次回复展示类型（TEXT / CLARIFICATION / ANALYSIS / URGENT）
+     * @param summaryCardJson 结构化参考卡片 JSON（仅 ANALYSIS 填充）
+     * @param urgentNotice    独立紧急风险提示文案（仅 URGENT 填充）
      * @param disclaimer      免责声明
      * @param aiProvider      模型提供方（为空时默认 "mock"）
      * @param latencyMs       响应耗时（毫秒）
@@ -101,7 +111,9 @@ public class ConsultMessage {
             Long sessionId,
             Long userId,
             String content,
+            String replyType,
             String summaryCardJson,
+            String urgentNotice,
             String disclaimer,
             String aiProvider,
             int latencyMs,
@@ -112,7 +124,9 @@ public class ConsultMessage {
                 .userId(userId)
                 .role("ASSISTANT")
                 .content(content)
+                .replyType(replyType == null ? "TEXT" : replyType)
                 .summaryCardJson(summaryCardJson)
+                .urgentNotice(urgentNotice == null ? "" : urgentNotice)
                 .disclaimer(disclaimer)
                 .status("SUCCESS")
                 .aiProvider(aiProvider == null ? "mock" : aiProvider)

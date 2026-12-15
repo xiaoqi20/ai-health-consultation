@@ -67,7 +67,7 @@ export async function request<T, D = Record<string, unknown>>(
           method,
           data: (options.data ?? {}) as Record<string, unknown>,
           header,
-          timeout: 30000,
+          timeout: options.timeout ?? 30000,
           success: resolve,
           fail: reject,
         })
@@ -157,7 +157,7 @@ export async function uploadFile<T>(options: UploadFileOptions): Promise<T> {
           name: options.name ?? 'file',
           formData: options.formData,
           header,
-          timeout: 30000,
+          timeout: options.timeout ?? 30000,
           success: resolve,
           fail: reject,
         })

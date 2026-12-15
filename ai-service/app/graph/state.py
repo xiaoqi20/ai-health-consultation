@@ -20,6 +20,9 @@ class ConsultGraphState(TypedDict, total=False):
     @param profile_summary 已授权脱敏健康档案摘要
     @param library_docs 显式关联的健康资料列表
     @param uploaded_files 本次上传的临时附件元信息列表
+    @param parsed_doc_contexts 经多模态解析或复用并按时间轴排序后的资料上下文列表
+    @param parsed_file_contexts 经多模态解析后的临时附件上下文列表
+    @param document_warnings 病历或附件解析过程中的安全护栏与提醒信息
     @param is_urgent 是否触发急危重症安全护栏
     @param urgent_reason 急危重症护栏触发原因说明
     @param rewritten_query 改写后的医学检索查询词
@@ -27,8 +30,10 @@ class ConsultGraphState(TypedDict, total=False):
     @param evidence_sufficient 检索证据是否充足标记
     @param insufficient_reason 证据不足时的提示原因
     @param error_degraded 检索阶段是否发生异常降级
+    @param reply_type 单次回复类型（TEXT / CLARIFICATION / ANALYSIS / URGENT）
     @param answer_text 最终健康参考正文
-    @param summary_card 结构化健康参考卡片字典
+    @param summary_card 结构化健康参考卡片字典（仅 ANALYSIS 场景填充，其余为 None）
+    @param urgent_notice 独立紧急风险提示文案（仅 URGENT 场景填充）
     @param disclaimer 固定医疗安全免责声明
     @param provider 实际执行提供方标识
     @param degraded 是否触发安全降级兜底
@@ -47,6 +52,9 @@ class ConsultGraphState(TypedDict, total=False):
     uploaded_files: list[dict[str, Any]]
 
     # 流水线中间态
+    parsed_doc_contexts: list[dict[str, Any]]
+    parsed_file_contexts: list[dict[str, Any]]
+    document_warnings: list[str]
     is_urgent: bool
     urgent_reason: str
     rewritten_query: str
@@ -56,8 +64,10 @@ class ConsultGraphState(TypedDict, total=False):
     error_degraded: bool
 
     # 结构化输出态
+    reply_type: str
     answer_text: str
-    summary_card: dict[str, Any]
+    summary_card: dict[str, Any] | None
+    urgent_notice: str
     disclaimer: str
     provider: str
     degraded: bool

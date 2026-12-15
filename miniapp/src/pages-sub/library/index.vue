@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { computed, ref } from 'vue'
-import { deleteHealthDoc, downloadLibraryFile, getHealthDocDetail, getHealthDocs } from '@/api/library'
+import { deleteHealthDoc, downloadLibraryFile, getHealthDocDetail, getHealthDocs, reparseHealthDoc } from '@/api/library'
 import AppNavBar from '@/components/AppNavBar.vue'
 import PageState from '@/components/PageState.vue'
-import type { HealthDocDetailVO, HealthDocType, HealthDocVO, HealthFileVO } from '@/types/library'
+import type { HealthDocDetailVO, HealthDocType, HealthDocVO, HealthFileVO, OcrStatus } from '@/types/library'
 import { formatFileSize, getDocTypeLabel, getOcrStatusLabel, summarizeFiles } from '@/types/library'
 import {
   ICON_ARROW_RIGHT_GRAY,
@@ -71,6 +71,8 @@ const actionTarget = ref<HealthDocVO | null>(null)
 const pendingDeleteDoc = ref<HealthDocVO | null>(null)
 const deleting = ref<boolean>(false)
 const detailDoc = ref<HealthDocDetailVO | null>(null)
+const reparsing = ref<boolean>(false)
+const refreshingDetail = ref<boolean>(false)
 
 const hasFilterActive = computed(() => {
   return Boolean(keyword.value.trim() || activeDocType.value || recentMonths.value > 0)
@@ -216,6 +218,44 @@ async function openDetail(item: HealthDocVO): Promise<void> {
 
 function closeDetail(): void {
   detailDoc.value = null
+}
+
+function syncListItemOcrStatus(docId: number, status: OcrStatus): void {
+  list.value = list.value.map((doc) => (doc.id === docId ? { ...doc, ocrStatus: status } : doc))
+}
+
+async function handleRefreshDetail(): Promise<void> {
+  const current = detailDoc.value
+  if (!current || refreshingDetail.value) return
+  refreshingDetail.value = true
+  try {
+    const latest = await getHealthDocDetail(current.id)
+    detailDoc.value = latest
+    syncListItemOcrStatus(latest.id, latest.ocrStatus)
+    if (latest.ocrStatus !== 'PENDING') {
+      uni.showToast({ title: '已更新解析结果', icon: 'none' })
+    }
+  } catch {
+    // 错误提示已由 http.ts 处理
+  } finally {
+    refreshingDetail.value = false
+  }
+}
+
+async function handleReparseDetail(): Promise<void> {
+  const current = detailDoc.value
+  if (!current || reparsing.value) return
+  reparsing.value = true
+  try {
+    const updated = await reparseHealthDoc(current.id)
+    detailDoc.value = updated
+    syncListItemOcrStatus(updated.id, updated.ocrStatus)
+    uni.showToast({ title: '已提交解析，稍后可点击刷新查看', icon: 'none' })
+  } catch {
+    // 错误提示已由 http.ts 处理
+  } finally {
+    reparsing.value = false
+  }
 }
 
 function requestDeleteFromMenu(): void {
@@ -546,7 +586,30 @@ async function handlePreviewFile(file: HealthFileVO): Promise<void> {
           </view>
 
           <!-- 文档正文与医疗合规区隔（PRD DOC-05） -->
-          <view class="detail-section-title">文档提取文本</view>
+          <view class="detail-section-header">
+            <view class="detail-section-title-group">
+              <text class="detail-section-title no-margin">文档提取文本</text>
+              <text class="detail-ocr-badge" :class="`status-${detailDoc.ocrStatus.toLowerCase()}`">
+                {{ getOcrStatusLabel(detailDoc.ocrStatus) }}
+              </text>
+            </view>
+            <button
+              v-if="detailDoc.ocrStatus === 'PENDING'"
+              class="btn-reset detail-ocr-action-btn"
+              :disabled="refreshingDetail"
+              @click="handleRefreshDetail"
+            >
+              {{ refreshingDetail ? '刷新中...' : '刷新状态' }}
+            </button>
+            <button
+              v-else
+              class="btn-reset detail-ocr-action-btn"
+              :disabled="reparsing"
+              @click="handleReparseDetail"
+            >
+              {{ reparsing ? '提交中...' : '重新解析' }}
+            </button>
+          </view>
           <view class="detail-ocr-box">
             <text v-if="detailDoc.ocrText" class="detail-ocr-text">{{ detailDoc.ocrText }}</text>
             <text v-else class="detail-ocr-empty">
@@ -1062,6 +1125,63 @@ async function handlePreviewFile(file: HealthFileVO): Promise<void> {
   font-size: 13px;
   font-weight: 600;
   color: var(--text-1);
+
+  &.no-margin {
+    margin: 0;
+  }
+}
+
+.detail-section-header {
+  margin-top: 14px;
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.detail-section-title-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.detail-ocr-badge {
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  background-color: #EBEEF5;
+  color: var(--text-2);
+
+  &.status-pending {
+    background-color: #E8F3FF;
+    color: var(--primary);
+  }
+
+  &.status-success {
+    background-color: #E8FFEA;
+    color: #00B42A;
+  }
+
+  &.status-failed {
+    background-color: #FFECE8;
+    color: var(--danger);
+  }
+}
+
+.detail-ocr-action-btn {
+  flex: none;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background-color: var(--primary-light);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 500;
+
+  &[disabled] {
+    opacity: 0.6;
+  }
 }
 
 .detail-files-list {

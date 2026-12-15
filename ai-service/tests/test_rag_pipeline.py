@@ -6,8 +6,10 @@
 """
 
 from pathlib import Path
+from typing import Any
 
 from httpx import AsyncClient
+import pytest
 
 from app.core.config import Settings
 from app.core.security import INTERNAL_TOKEN_HEADER
@@ -191,17 +193,18 @@ async def test_rag_routes_index_reindex_validate_and_delete(client: AsyncClient)
     assert reindex_resp.status_code == 200
     assert reindex_resp.json()["indexStatus"] == "INDEXED"
 
-    # 4、问诊应能命中新入库的 9003 文档并在 references 中溯源
+    # 4、问诊在请求结合资料分析时应能命中新入库的 9003 文档并在 references 中溯源
     consult_resp = await client.post(
         "/internal/ai/consult",
         json={
             "userId": 1001,
             "sessionType": "GENERAL_QA",
-            "question": "痛风人群平时血尿酸高在饮水和饮食上需要注意什么？",
+            "question": "痛风人群平时血尿酸高在饮水和饮食上需要注意什么，请帮我综合分析一下？",
         },
         headers=headers,
     )
     assert consult_resp.status_code == 200
+    assert consult_resp.json()["replyType"] == "ANALYSIS"
     refs = consult_resp.json()["summaryCard"]["references"]
     assert any(ref["sourceType"] == "KNOWLEDGE" and ref["sourceId"] == 9003 for ref in refs)
 
@@ -259,4 +262,50 @@ async def test_hybrid_search_ranks_relevant_medical_chunk_first() -> None:
     assert hits[0].doc_id == 502
 
     await embeddings.close()
+    await store.close()
+
+
+async def test_milvus_store_passes_token_to_async_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    校验初始化远端 Milvus/Zilliz Cloud 客户端时正确透传去除空白后的 token 参数
+
+    @param monkeypatch pytest 替换夹具
+    @return None
+    @author xiaoqi
+    @date 2026-12-15
+    """
+    captured_kwargs: dict[str, Any] = {}
+
+    class FakeAsyncMilvusClient:
+        """捕获构造参数的轻量模拟异步客户端"""
+
+        def __init__(self, **kwargs: Any) -> None:
+            captured_kwargs.update(kwargs)
+
+        async def has_collection(self, collection_name: str) -> bool:
+            assert collection_name == "medical_knowledge_chunks"
+            return True
+
+        async def close(self) -> None:
+            return None
+
+    monkeypatch.setattr("app.services.milvus_store.AsyncMilvusClient", FakeAsyncMilvusClient)
+
+    settings = Settings(
+        ai_provider="openai",
+        milvus_enabled=True,
+        milvus_uri="https://example.zillizcloud.com",
+        milvus_token="  demo-token  ",
+        milvus_timeout_seconds=20.0,
+    )
+    store = MilvusStore(settings)
+    await store.initialize()
+
+    assert store.backend_mode == "milvus"
+    assert captured_kwargs == {
+        "uri": "https://example.zillizcloud.com",
+        "token": "demo-token",
+        "timeout": 20.0,
+    }
+
     await store.close()

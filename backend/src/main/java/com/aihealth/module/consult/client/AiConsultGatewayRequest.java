@@ -110,21 +110,63 @@ public record AiConsultGatewayRequest(
         }
     }
 
-    /** 关联的健康资料库记录摘要 */
+    /**
+     * 关联的健康资料库记录摘要（含已提取正文及附件受控本地路径）
+     *
+     * @param docId        资料主键 ID
+     * @param title        资料标题
+     * @param docTypeLabel 资料类型中文名称
+     * @param visitDate    就诊或检查日期
+     * @param remark       用户补充说明
+     * @param ocrText      已提取的辅助参考文本
+     * @param files        关联附件受控路径列表
+     * @author xiaoqi
+     * @date 2026-12-01
+     */
     public record DocContext(
             Long docId,
             String title,
             String docTypeLabel,
             String visitDate,
-            String remark
+            String remark,
+            String ocrText,
+            List<FileContext> files
     ) {
+
+        /** 兼容仅传递元信息的旧五参构造器 */
+        public DocContext(
+                Long docId,
+                String title,
+                String docTypeLabel,
+                String visitDate,
+                String remark
+        ) {
+            this(docId, title, docTypeLabel, visitDate, remark, null, List.of());
+        }
     }
 
-    /** 关联的临时上传附件摘要 */
+    /**
+     * 关联的附件摘要及本机受控绝对路径
+     *
+     * @param fileId   附件主键 ID
+     * @param fileName 原始文件名
+     * @param fileType 扩展名类型
+     * @param filePath 本机受控目录下的规范化绝对路径
+     * @param mimeType 真实媒体类型
+     * @author xiaoqi
+     * @date 2026-12-01
+     */
     public record FileContext(
             Long fileId,
             String fileName,
-            String fileType
+            String fileType,
+            String filePath,
+            String mimeType
     ) {
+
+        /** 兼容仅传递元信息的旧三参构造器 */
+        public FileContext(Long fileId, String fileName, String fileType) {
+            this(fileId, fileName, fileType, null, null);
+        }
     }
 }

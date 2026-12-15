@@ -549,8 +549,10 @@ async function submitQuestion(rawQuestion: string, modeOverride?: ConsultSession
       sessionId: activeSessionId.value ?? 0,
       role: 'USER',
       content: finalQuestion,
+      replyType: null,
       attachments: messageAttachments,
       summaryCard: null,
+      urgentNotice: '',
       disclaimer: '',
       status: 'SUCCESS',
       createdAt: nowStr,
@@ -560,8 +562,10 @@ async function submitQuestion(rawQuestion: string, modeOverride?: ConsultSession
       sessionId: activeSessionId.value ?? 0,
       role: 'ASSISTANT',
       content: '正在结合您提供的信息整理健康参考内容，请稍候...',
+      replyType: null,
       attachments: [],
       summaryCard: null,
+      urgentNotice: '',
       disclaimer: '',
       status: 'PENDING',
       createdAt: nowStr,
@@ -616,7 +620,9 @@ async function executeAsk(aiMsgId: number): Promise<void> {
       replyTarget.id = reply.messageId
       replyTarget.sessionId = reply.sessionId
       replyTarget.content = reply.answerText
+      replyTarget.replyType = reply.replyType
       replyTarget.summaryCard = reply.summaryCard
+      replyTarget.urgentNotice = reply.urgentNotice || ''
       replyTarget.disclaimer = reply.disclaimer
       replyTarget.status = 'SUCCESS'
       replyTarget.createdAt = reply.createdAt
@@ -806,15 +812,32 @@ async function executeAsk(aiMsgId: number): Promise<void> {
                   </button>
                 </view>
 
-                <!-- 成功答复 + 结构化健康参考分析卡片 -->
+                <!-- 成功答复：独立紧急提示（如有） + 正文气泡 + 按需健康参考分析卡片 + 独立免责声明 -->
                 <template v-else>
+                  <view
+                    v-if="msg.replyType === 'URGENT' || Boolean(msg.urgentNotice)"
+                    class="urgent-alert-card"
+                  >
+                    <view class="urgent-alert-head">
+                      <text class="urgent-alert-badge">紧急就医提醒</text>
+                      <button
+                        class="btn-reset urgent-hospital-btn"
+                        @click="handleSummaryAction('NEARBY_HOSPITAL')"
+                      >
+                        附近医院
+                      </button>
+                    </view>
+                    <text class="urgent-alert-text">
+                      {{ msg.urgentNotice || '检测到急危重症风险信号，请立即前往附近医院急诊或拨打 120 急救！' }}
+                    </text>
+                  </view>
                   <view class="ai-bubble">{{ msg.content }}</view>
                   <ConsultSummaryCard
-                    v-if="msg.summaryCard"
+                    v-if="msg.replyType === 'ANALYSIS' && msg.summaryCard"
                     :card="msg.summaryCard"
-                    :disclaimer="msg.disclaimer"
                     @action="handleSummaryAction"
                   />
+                  <view v-if="msg.disclaimer" class="msg-disclaimer">{{ msg.disclaimer }}</view>
                 </template>
               </view>
             </view>
@@ -1273,6 +1296,58 @@ async function executeAsk(aiMsgId: number): Promise<void> {
   color: var(--text-1);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.025);
   word-break: break-word;
+  white-space: pre-wrap;
+}
+
+.urgent-alert-card {
+  background-color: #FFF2F0;
+  border: 1px solid #FFCCC7;
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.urgent-alert-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.urgent-alert-badge {
+  padding: 2px 8px;
+  border-radius: 4px;
+  background-color: #F53F3F;
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.urgent-hospital-btn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background-color: #FFFFFF;
+  border: 1px solid #FFCCC7;
+  color: #CF1322;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.urgent-alert-text {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #CF1322;
+  font-weight: 500;
+}
+
+.msg-disclaimer {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #86909C;
+  padding: 0 4px;
 }
 
 .thinking-bubble {

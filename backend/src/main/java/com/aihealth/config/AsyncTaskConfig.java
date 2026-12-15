@@ -57,4 +57,25 @@ public class AsyncTaskConfig {
         executor.initialize();
         return executor;
     }
+
+    /**
+     * 构造健康资料多模态解析专用线程池，异步执行病历与化验单提取任务
+     *
+     * @return 健康资料后台解析任务执行器
+     * @author xiaoqi
+     * @date 2026-12-15
+     */
+    @Bean("libraryOcrExecutor")
+    public Executor libraryOcrExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(2);
+        executor.setMaxPoolSize(4);
+        executor.setQueueCapacity(100);
+        executor.setThreadNamePrefix("library-ocr-");
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(30);
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
+        executor.initialize();
+        return executor;
+    }
 }

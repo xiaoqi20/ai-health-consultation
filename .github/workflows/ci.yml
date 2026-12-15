@@ -1,0 +1,165 @@
+name: CI - 四端质量门禁检测
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: 检测改动范围
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.detect.outputs.backend }}
+      ai: ${{ steps.detect.outputs.ai }}
+      admin: ${{ steps.detect.outputs.admin }}
+      miniapp: ${{ steps.detect.outputs.miniapp }}
+      deploy: ${{ steps.detect.outputs.deploy }}
+    steps:
+      - name: 检出仓库历史
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 分析受影响模块
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            {
+              echo "backend=true"
+              echo "ai=true"
+              echo "admin=true"
+              echo "miniapp=true"
+              echo "deploy=true"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          BASE_SHA=""
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE_SHA" ]; then
+            BASE_SHA="$PR_BASE_SHA"
+          elif [ -n "$PUSH_BEFORE_SHA" ] && [ "$PUSH_BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            BASE_SHA="$PUSH_BEFORE_SHA"
+          fi
+
+          if [ -z "$BASE_SHA" ] || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            echo "未找到对比基线提交，全量触发各端校验"
+            {
+              echo "backend=true"
+              echo "ai=true"
+              echo "admin=true"
+              echo "miniapp=true"
+              echo "deploy=true"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CHANGED_FILES="$(git diff --name-only "$BASE_SHA" HEAD)"
+          echo "变更文件列表:"
+          echo "$CHANGED_FILES"
+
+          has_match() {
+            echo "$CHANGED_FILES" | grep -qE "$1" && echo "true" || echo "false"
+          }
+
+          {
+            echo "backend=$(has_match '^backend/')"
+            echo "ai=$(has_match '^ai-service/')"
+            echo "admin=$(has_match '^admin/')"
+            echo "miniapp=$(has_match '^miniapp/')"
+            echo "deploy=$(has_match '^deploy/')"
+          } >> "$GITHUB_OUTPUT"
+
+  backend-test:
+    name: Java 后端单元测试
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: 运行 Maven 单元测试
+        run: mvn -B -f backend/pom.xml test
+
+  ai-service-test:
+    name: Python AI 服务测试
+    needs: changes
+    if: needs.changes.outputs.ai == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: '3.13'
+          enable-cache: true
+      - name: 同步依赖
+        run: uv --directory ai-service sync --frozen
+      - name: 运行 Pytest 测试
+        run: uv --directory ai-service run pytest -v
+
+  admin-build:
+    name: Admin 管理端类型检查与构建
+    needs: changes
+    if: needs.changes.outputs.admin == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: pnpm
+          cache-dependency-path: admin/pnpm-lock.yaml
+      - name: 安装依赖并构建
+        run: |
+          pnpm --dir admin install --frozen-lockfile
+          pnpm --dir admin build
+
+  miniapp-typecheck:
+    name: 小程序端 TypeScript 校验
+    needs: changes
+    if: needs.changes.outputs.miniapp == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: pnpm
+          cache-dependency-path: miniapp/pnpm-lock.yaml
+      - name: 安装依赖并运行类型检查
+        run: |
+          pnpm --dir miniapp install --frozen-lockfile
+          pnpm --dir miniapp type-check
+
+  deploy-check:
+    name: 部署脚本语法检查
+    needs: changes
+    if: needs.changes.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 检查 release.sh 语法
+        run: bash -n deploy/release.sh
