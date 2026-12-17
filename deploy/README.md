@@ -1,6 +1,6 @@
 # 单台云服务器零停机热更新与运维手册
 
-本目录提供 **单台 Linux 云服务器（宿主机 systemd + Nginx 蓝绿部署）** 的完整配置与发布脚本，可在不中断在线用户请求的前提下完成后端、AI 服务与管理后台的平滑发布和秒级回滚。
+本目录提供 **单台 Linux 云服务器（宿主机 systemd + Nginx 蓝绿部署）** 的完整配置与发布脚本，可在不中断在线用户请求的前提下完成后端、AI 服务、管理后台及患者端 H5 的平滑发布和秒级回滚。
 
 ---
 
@@ -8,8 +8,9 @@
 
 ```mermaid
 flowchart LR
-  User["小程序 / 管理后台用户"] -->|"HTTP/HTTPS + WS (80/443)"| Nginx["宿主机 Nginx"]
-  Nginx -->|"/ & /assets/"| AdminCurrent["/opt/ai-health/admin/current<br/>(原子软链)"]
+  User["小程序 / 患者端 H5 / 管理后台"] -->|"HTTP/HTTPS + WS (80/443)"| Nginx["宿主机 Nginx"]
+  Nginx -->|"/ & /assets/ & /static/"| H5Current["/opt/ai-health/h5/current<br/>(患者端 H5 原子软链)"]
+  Nginx -->|"/admin/"| AdminCurrent["/opt/ai-health/admin/current<br/>(管理后台原子软链)"]
   Nginx -->|"/api/ & /ws/"| BackendUpstream["Backend 蓝绿槽位<br/>8080 <-> 8081"]
   BackendUpstream -->|"AI_SERVICE_URL=http://127.0.0.1:8009"| NginxInternal["Nginx 内部入口<br/>127.0.0.1:8009"]
   NginxInternal --> AiUpstream["AI 服务蓝绿槽位<br/>8000 <-> 8001"]
@@ -31,7 +32,7 @@ flowchart LR
 # 创建专用运行用户（如使用当前运维用户，请同步修改 deploy/systemd/*.service 中的 User/Group）
 sudo useradd -r -m -s /sbin/nologin aihealth || true
 
-sudo mkdir -p /opt/ai-health/{backend/releases,ai-service/releases,admin/releases,shared/uploads}
+sudo mkdir -p /opt/ai-health/{backend/releases,ai-service/releases,admin/releases,h5/releases,shared/uploads}
 sudo chown -R aihealth:aihealth /opt/ai-health
 ```
 
@@ -113,17 +114,26 @@ sudo /opt/ai-health/release.sh ai /tmp/ai-service
 
 脚本执行流程：自动识别空闲端口 → 复制源码并在新版本目录执行 `uv sync --frozen --no-dev` → 启动并轮询 `/health` 就绪 → 原子切换 `127.0.0.1:8009` 内部 Nginx upstream → 优雅停止旧端口。
 
-### 3.3 发布管理后台（原子软链切换）
+### 3.3 发布管理后台与患者端 H5（原子软链切换）
 
 ```bash
-# 本地构建产物
+# 本地构建并发布管理后台
 pnpm --dir admin build
-
-# 将 admin/dist 上传到服务器 /tmp/admin-dist 后执行
 sudo /opt/ai-health/release.sh admin /tmp/admin-dist
+
+# 本地构建并发布患者端 H5（生产地址按实际域名或 IP 传入）
+VITE_API_BASE_URL=http://<SERVER_HOST> VITE_USE_MOCK=false VITE_ENABLE_CONSULT_STREAM=true pnpm --dir miniapp build:h5
+sudo /opt/ai-health/release.sh h5 /tmp/h5-dist
 ```
 
-### 3.4 查看状态与一键回滚
+### 3.4 更新 Nginx 反代配置
+
+```bash
+# 自动备份至 /opt/ai-health/shared/ 后写入并执行 nginx -t 校验，失败自动回退
+sudo /opt/ai-health/release.sh nginx /tmp/ai-health.conf
+```
+
+### 3.5 查看状态与一键回滚
 
 ```bash
 # 查看各端当前在线端口与版本软链
@@ -133,6 +143,7 @@ sudo /opt/ai-health/release.sh status
 sudo /opt/ai-health/release.sh rollback backend
 sudo /opt/ai-health/release.sh rollback ai
 sudo /opt/ai-health/release.sh rollback admin
+sudo /opt/ai-health/release.sh rollback h5
 ```
 
 ---
@@ -151,7 +162,9 @@ sudo /opt/ai-health/release.sh rollback admin
 仓库已在 `.github/workflows/` 中配齐两条自动化流水线：
 
 - **`ci.yml`（四端质量门禁）**：PR 与 `main` 分支每次提交自动按改动目录执行检测（`backend` Maven 单测、`ai-service` Pytest、`admin` 构建、`miniapp` TS 类型检查、`deploy/release.sh` 语法检查），未配置服务器密钥也可直接运行。
-- **`deploy.yml`（单机零停机发布）**：当 `main` 分支合入 `backend/`、`ai-service/`、`admin/` 代码（或在 GitHub Actions 页面手动触发 `workflow_dispatch`）时，在 GitHub Runner 完成测试与打包，然后通过 SSH 上传至服务器并按 `admin -> backend -> ai` 串行调用 `/opt/ai-health/release.sh` 完成蓝绿热更新。
+- **`deploy.yml`（单机零停机发布）**：当 `main` 分支合入 `backend/`、`ai-service/`、`admin/`、`miniapp/` 或 `deploy/nginx/ai-health.conf` 代码（或在 GitHub Actions 页面手动触发 `workflow_dispatch`）时，在 GitHub Runner 完成测试与打包，然后通过 SSH 上传至服务器并按 `nginx -> admin -> h5 -> backend -> ai` 串行调用 `/opt/ai-health/release.sh` 完成热更新。
+
+> **患者端 H5 API 基地址**：`deploy.yml` 默认将 `VITE_API_BASE_URL` 设为 `http://${{ secrets.SERVER_HOST }}`；若线上已绑定 HTTPS 域名，可在 GitHub 仓库 `Settings -> Secrets and variables -> Actions -> Variables` 新增 `H5_API_BASE_URL`（如 `https://your-domain.com`）自动覆盖。
 
 ### 5.1 配置 GitHub Repository Secrets
 
@@ -179,5 +192,5 @@ sudo visudo -cf /etc/sudoers.d/ai-health-deploy
 
 ### 5.3 手动点选发布
 
-在 GitHub 仓库 **Actions -> CD - 单机零停机热更新 -> Run workflow** 中，可独立勾选 `deploy_backend`、`deploy_ai`、`deploy_admin` 按需发布指定模块。
+在 GitHub 仓库 **Actions -> CD - 单机零停机热更新 -> Run workflow** 中，可独立勾选 `deploy_backend`、`deploy_ai`、`deploy_admin`、`deploy_h5`、`deploy_nginx` 按需发布指定模块。
 

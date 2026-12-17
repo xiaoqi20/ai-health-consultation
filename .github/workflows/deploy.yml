@@ -7,7 +7,9 @@ on:
       - 'backend/**'
       - 'ai-service/**'
       - 'admin/**'
+      - 'miniapp/**'
       - 'deploy/release.sh'
+      - 'deploy/nginx/ai-health.conf'
   workflow_dispatch:
     inputs:
       deploy_backend:
@@ -22,6 +24,14 @@ on:
         description: 发布管理后台
         type: boolean
         default: true
+      deploy_h5:
+        description: 发布患者端 H5
+        type: boolean
+        default: true
+      deploy_nginx:
+        description: 同步 Nginx 配置
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -38,6 +48,8 @@ jobs:
       backend: ${{ steps.plan.outputs.backend }}
       ai: ${{ steps.plan.outputs.ai }}
       admin: ${{ steps.plan.outputs.admin }}
+      h5: ${{ steps.plan.outputs.h5 }}
+      nginx: ${{ steps.plan.outputs.nginx }}
       secrets_ready: ${{ steps.plan.outputs.secrets_ready }}
     steps:
       - name: 检出仓库历史
@@ -53,6 +65,8 @@ jobs:
           INPUT_BACKEND: ${{ inputs.deploy_backend }}
           INPUT_AI: ${{ inputs.deploy_ai }}
           INPUT_ADMIN: ${{ inputs.deploy_admin }}
+          INPUT_H5: ${{ inputs.deploy_h5 }}
+          INPUT_NGINX: ${{ inputs.deploy_nginx }}
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
           SERVER_USER: ${{ secrets.SERVER_USER }}
           SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
@@ -70,6 +84,8 @@ jobs:
               echo "backend=false"
               echo "ai=false"
               echo "admin=false"
+              echo "h5=false"
+              echo "nginx=false"
             } >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -79,6 +95,8 @@ jobs:
               echo "backend=${INPUT_BACKEND:-false}"
               echo "ai=${INPUT_AI:-false}"
               echo "admin=${INPUT_ADMIN:-false}"
+              echo "h5=${INPUT_H5:-false}"
+              echo "nginx=${INPUT_NGINX:-false}"
             } >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -88,6 +106,8 @@ jobs:
               echo "backend=true"
               echo "ai=true"
               echo "admin=true"
+              echo "h5=true"
+              echo "nginx=false"
             } >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -104,6 +124,8 @@ jobs:
             echo "backend=$(has_match '^backend/')"
             echo "ai=$(has_match '^ai-service/')"
             echo "admin=$(has_match '^admin/')"
+            echo "h5=$(has_match '^miniapp/')"
+            echo "nginx=$(has_match '^deploy/nginx/ai-health\.conf$')"
           } >> "$GITHUB_OUTPUT"
 
   build-and-test-backend:
@@ -192,17 +214,55 @@ jobs:
           path: dist-admin/admin-dist.tar.gz
           retention-days: 1
 
+  build-h5:
+    name: 构建患者端 H5 静态产物
+    needs: plan
+    if: needs.plan.outputs.secrets_ready == 'true' && needs.plan.outputs.h5 == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: pnpm
+          cache-dependency-path: miniapp/pnpm-lock.yaml
+      - name: 类型检查并构建 H5 dist
+        env:
+          VITE_API_BASE_URL: ${{ vars.H5_API_BASE_URL || format('http://{0}', secrets.SERVER_HOST) }}
+          VITE_USE_MOCK: 'false'
+          VITE_ENABLE_CONSULT_STREAM: 'true'
+        run: |
+          pnpm --dir miniapp install --frozen-lockfile
+          pnpm --dir miniapp type-check
+          pnpm --dir miniapp build:h5
+          mkdir -p dist-h5
+          tar -C miniapp/dist/build/h5 -czf dist-h5/h5-dist.tar.gz .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: h5-dist-bundle
+          path: dist-h5/h5-dist.tar.gz
+          retention-days: 1
+
   deploy:
     name: 推送产物并执行服务器蓝绿热更新
-    needs: [plan, build-and-test-backend, test-and-pack-ai, build-admin]
+    needs: [plan, build-and-test-backend, test-and-pack-ai, build-admin, build-h5]
     if: >-
       always() &&
       needs.plan.outputs.secrets_ready == 'true' &&
       !contains(needs.*.result, 'failure') &&
       !contains(needs.*.result, 'cancelled') &&
-      (needs.plan.outputs.backend == 'true' || needs.plan.outputs.ai == 'true' || needs.plan.outputs.admin == 'true')
+      (needs.plan.outputs.backend == 'true' || needs.plan.outputs.ai == 'true' || needs.plan.outputs.admin == 'true' || needs.plan.outputs.h5 == 'true' || needs.plan.outputs.nginx == 'true')
     runs-on: ubuntu-latest
     steps:
+      - name: 检出 Nginx 反代配置
+        if: needs.plan.outputs.nginx == 'true'
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: deploy/nginx/ai-health.conf
+
       - name: 下载后端产物
         if: needs.plan.outputs.backend == 'true'
         uses: actions/download-artifact@v4
@@ -224,6 +284,13 @@ jobs:
           name: admin-dist-bundle
           path: artifacts/admin
 
+      - name: 下载患者端 H5 产物
+        if: needs.plan.outputs.h5 == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: h5-dist-bundle
+          path: artifacts/h5
+
       - name: 串行触发服务器蓝绿零停机发布
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
@@ -234,6 +301,8 @@ jobs:
           DEPLOY_BACKEND: ${{ needs.plan.outputs.backend }}
           DEPLOY_AI: ${{ needs.plan.outputs.ai }}
           DEPLOY_ADMIN: ${{ needs.plan.outputs.admin }}
+          DEPLOY_H5: ${{ needs.plan.outputs.h5 }}
+          DEPLOY_NGINX: ${{ needs.plan.outputs.nginx }}
           REMOTE_TMP_DIR: /tmp/ai-health-ci-${{ github.run_id }}
         run: |
           set -euo pipefail
@@ -258,10 +327,20 @@ jobs:
 
           ssh "${SSH_OPTS[@]}" "$REMOTE_TARGET" "mkdir -p '${REMOTE_TMP_DIR}'"
 
-          # 按 admin -> backend -> ai 顺序串行发布，避免单台服务器双实例内存峰值叠加
+          # 按 nginx -> admin -> h5 -> backend -> ai 顺序串行发布，避免单台服务器双实例内存峰值叠加
+          if [ "$DEPLOY_NGINX" = "true" ]; then
+            scp "${SCP_OPTS[@]}" deploy/nginx/ai-health.conf "${REMOTE_TARGET}:${REMOTE_TMP_DIR}/ai-health.conf"
+            ssh "${SSH_OPTS[@]}" "$REMOTE_TARGET" "sudo /opt/ai-health/release.sh nginx '${REMOTE_TMP_DIR}/ai-health.conf'"
+          fi
+
           if [ "$DEPLOY_ADMIN" = "true" ]; then
             scp "${SCP_OPTS[@]}" artifacts/admin/admin-dist.tar.gz "${REMOTE_TARGET}:${REMOTE_TMP_DIR}/"
             ssh "${SSH_OPTS[@]}" "$REMOTE_TARGET" "mkdir -p '${REMOTE_TMP_DIR}/admin-dist' && tar -C '${REMOTE_TMP_DIR}/admin-dist' -xzf '${REMOTE_TMP_DIR}/admin-dist.tar.gz' && sudo /opt/ai-health/release.sh admin '${REMOTE_TMP_DIR}/admin-dist'"
+          fi
+
+          if [ "$DEPLOY_H5" = "true" ]; then
+            scp "${SCP_OPTS[@]}" artifacts/h5/h5-dist.tar.gz "${REMOTE_TARGET}:${REMOTE_TMP_DIR}/"
+            ssh "${SSH_OPTS[@]}" "$REMOTE_TARGET" "mkdir -p '${REMOTE_TMP_DIR}/h5-dist' && tar -C '${REMOTE_TMP_DIR}/h5-dist' -xzf '${REMOTE_TMP_DIR}/h5-dist.tar.gz' && sudo /opt/ai-health/release.sh h5 '${REMOTE_TMP_DIR}/h5-dist'"
           fi
 
           if [ "$DEPLOY_BACKEND" = "true" ]; then

@@ -21,11 +21,13 @@ die() {
 usage() {
   cat <<'EOF'
 用法：
-  release.sh backend <jar_path>        蓝绿发布 Java 后端（8080 <-> 8081）
-  release.sh ai <ai_service_dir>       蓝绿发布 Python AI 服务（8000 <-> 8001）
-  release.sh admin <dist_dir>          原子切换管理后台静态产物（releases -> current）
-  release.sh rollback <backend|ai|admin> 一键回滚至上一版本 / 另一槽位
-  release.sh status                    查看各端当前活跃槽位与版本软链
+  release.sh backend <jar_path>            蓝绿发布 Java 后端（8080 <-> 8081）
+  release.sh ai <ai_service_dir>           蓝绿发布 Python AI 服务（8000 <-> 8001）
+  release.sh admin <dist_dir>              原子切换管理后台静态产物（releases -> current）
+  release.sh h5 <dist_dir>                 原子切换患者端 H5 静态产物（releases -> current）
+  release.sh nginx <conf_path>             原子更新 Nginx 配置、校验并重载生效
+  release.sh rollback <backend|ai|admin|h5> 一键回滚至上一版本 / 另一槽位
+  release.sh status                        查看各端当前活跃槽位与版本软链
 EOF
 }
 
@@ -259,11 +261,24 @@ deploy_ai() {
   log "AI 服务零停机发布完成，当前活跃端口: ${target_port}"
 }
 
-deploy_admin() {
-  local dist_dir="${1:-}"
-  [[ -d "$dist_dir" && -f "${dist_dir}/index.html" ]] || die "无效的 admin dist 目录（缺少 index.html）: ${dist_dir}"
+# 静态站点显示名称映射
+static_label() {
+  case "$1" in
+    admin) printf '%s' "管理后台" ;;
+    h5) printf '%s' "患者端 H5" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
 
-  local service_dir="${DEPLOY_ROOT}/admin"
+# 通用静态产物原子发布（适用于 admin 与 h5）
+deploy_static() {
+  local kind="$1"
+  local dist_dir="${2:-}"
+  local label
+  label="$(static_label "$kind")"
+  [[ -d "$dist_dir" && -f "${dist_dir}/index.html" ]] || die "无效的 ${kind} dist 目录（缺少 index.html）: ${dist_dir}"
+
+  local service_dir="${DEPLOY_ROOT}/${kind}"
   local releases_dir="${service_dir}/releases"
   mkdir -p "$releases_dir"
 
@@ -272,11 +287,49 @@ deploy_admin() {
   release_dir="${releases_dir}/${tag}"
   mkdir -p "$release_dir"
   cp -a "${dist_dir}/." "$release_dir/"
+  chmod -R a+rX "$release_dir"
 
   ln -sfn "$release_dir" "${service_dir}/current"
-  log "管理后台已原子切换至版本 ${tag}"
+  log "${label}已原子切换至版本 ${tag}"
 
   cleanup_old_releases "$service_dir" "$(resolve_link_target "${service_dir}/current")"
+}
+
+# 原子更新 Nginx 主配置：先备份至 shared/，校验通过后 reload，失败自动回退
+deploy_nginx() {
+  local src_conf="${1:-}"
+  [[ -f "$src_conf" ]] || die "找不到 Nginx 配置文件: ${src_conf}"
+
+  local target_conf="${NGINX_CONF_DIR}/ai-health.conf"
+  local shared_dir="${DEPLOY_ROOT}/shared"
+  local backup_file=""
+  local had_original=0
+
+  mkdir -p "$NGINX_CONF_DIR" "$shared_dir"
+  if [[ -f "$target_conf" ]]; then
+    had_original=1
+    backup_file="${shared_dir}/ai-health.conf.bak.$(next_release_tag "$shared_dir")"
+    cp -a "$target_conf" "$backup_file"
+    log "已备份原 Nginx 配置: ${backup_file}"
+  fi
+
+  local tmp_file
+  tmp_file="$(mktemp "${NGINX_CONF_DIR}/.ai-health.conf.XXXXXX")"
+  cp -f "$src_conf" "$tmp_file"
+  chmod 644 "$tmp_file"
+  mv -f "$tmp_file" "$target_conf"
+
+  if ! nginx -t >/dev/null 2>&1; then
+    if (( had_original == 1 )); then
+      cp -a "$backup_file" "$target_conf"
+    else
+      rm -f "$target_conf"
+    fi
+    die "nginx -t 配置校验失败，已自动回退 Nginx 配置"
+  fi
+
+  nginx -s reload
+  log "Nginx 主配置已更新并重载生效"
 }
 
 rollback_backend_or_ai() {
@@ -319,12 +372,16 @@ rollback_backend_or_ai() {
   log "${kind} 已成功回滚至端口 ${target_port}"
 }
 
-rollback_admin() {
-  local service_dir="${DEPLOY_ROOT}/admin"
+# 通用静态产物回滚（适用于 admin 与 h5）
+rollback_static() {
+  local kind="$1"
+  local label
+  label="$(static_label "$kind")"
+  local service_dir="${DEPLOY_ROOT}/${kind}"
   local releases_dir="${service_dir}/releases"
   local current_target
   current_target="$(resolve_link_target "${service_dir}/current")"
-  [[ -d "$releases_dir" ]] || die "未找到 admin releases 目录"
+  [[ -d "$releases_dir" ]] || die "未找到 ${kind} releases 目录"
 
   local prev_dir=""
   local found_current=0
@@ -354,9 +411,9 @@ rollback_admin() {
     done < <(ls -1t "$releases_dir" 2>/dev/null || true)
   fi
 
-  [[ -n "$prev_dir" && -f "${prev_dir}/index.html" ]] || die "未找到可回滚的历史 admin 版本"
+  [[ -n "$prev_dir" && -f "${prev_dir}/index.html" ]] || die "未找到可回滚的历史 ${kind} 版本"
   ln -sfn "$prev_dir" "${service_dir}/current"
-  log "管理后台已回滚至版本: $(basename "$prev_dir")"
+  log "${label}已回滚至版本: $(basename "$prev_dir")"
 }
 
 show_status() {
@@ -372,6 +429,7 @@ show_status() {
   printf '  slot-8000      : %s\n' "$(resolve_link_target "${DEPLOY_ROOT}/ai-service/slot-8000" || echo '未部署')"
   printf '  slot-8001      : %s\n' "$(resolve_link_target "${DEPLOY_ROOT}/ai-service/slot-8001" || echo '未部署')"
   printf 'Admin 当前版本   : %s\n' "$(resolve_link_target "${DEPLOY_ROOT}/admin/current" || echo '未部署')"
+  printf 'H5 当前版本      : %s\n' "$(resolve_link_target "${DEPLOY_ROOT}/h5/current" || echo '未部署')"
 }
 
 main() {
@@ -385,9 +443,13 @@ main() {
       shift
       deploy_ai "$@"
       ;;
-    admin)
+    admin|h5)
       shift
-      deploy_admin "$@"
+      deploy_static "$cmd" "$@"
+      ;;
+    nginx)
+      shift
+      deploy_nginx "$@"
       ;;
     rollback)
       shift
@@ -396,8 +458,8 @@ main() {
         backend|ai)
           rollback_backend_or_ai "$target"
           ;;
-        admin)
-          rollback_admin
+        admin|h5)
+          rollback_static "$target"
           ;;
         *)
           usage
