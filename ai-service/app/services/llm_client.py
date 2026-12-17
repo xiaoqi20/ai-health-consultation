@@ -7,6 +7,7 @@
 
 import json
 import re
+from collections.abc import AsyncIterator
 from typing import Any, TypeVar
 
 from langchain_core.output_parsers import StrOutputParser
@@ -140,6 +141,35 @@ class LlmClientService:
             }
         )
         return result.strip()
+
+    async def stream_text(self, system_prompt: str, user_prompt: str) -> AsyncIterator[str]:
+        """
+        使用 LCEL 管道执行异步流式文本生成，逐块产出模型增量文本
+
+        @param system_prompt 系统角色约束提示词
+        @param user_prompt 用户输入提示词
+        @return 模型增量文本异步迭代器
+        @author xiaoqi
+        @date 2026-12-16
+        """
+        if self._chat_model is None:
+            raise RuntimeError("当前未启用真实大模型客户端，无法执行流式生成")
+
+        prompt = ChatPromptTemplate.from_messages(
+            [
+                ("system", "{system_prompt}"),
+                ("human", "{user_prompt}"),
+            ]
+        )
+        chain = prompt | self._chat_model | StrOutputParser()
+        async for chunk in chain.astream(
+            {
+                "system_prompt": system_prompt,
+                "user_prompt": user_prompt,
+            }
+        ):
+            if chunk:
+                yield chunk
 
     async def generate_structured(
         self,

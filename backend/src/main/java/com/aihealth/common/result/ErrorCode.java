@@ -15,6 +15,10 @@ public enum ErrorCode {
     BAD_REQUEST(40000, "参数校验失败"),
     UNAUTHORIZED(40100, "未登录或登录状态已失效"),
     FORBIDDEN(40300, "无权访问该资源"),
+    CONFLICT(40900, "同一请求标识的提问内容或附件不一致"),
+    REQUEST_PROCESSING(40901, "该请求正在处理中，请稍后确认结果"),
+    REQUEST_CANCELLED(40902, "该请求已取消，如需重新生成请显式重试"),
+    REQUEST_FAILED(40903, "该请求生成失败，如需重新生成请显式重试"),
     INTERNAL_ERROR(50000, "服务繁忙，请稍后重试");
 
     /** 业务状态码 */

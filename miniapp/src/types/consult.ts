@@ -62,9 +62,13 @@ export interface ConsultAskRequest {
   question: string
   attachedDocIds?: number[]
   attachedFileIds?: number[]
+  /** 客户端生成的本次提问唯一标识（流式接口必填，同步接口可选） */
+  clientRequestId?: string
+  /** 是否为同一请求标识的显式重新生成（默认 false） */
+  retry?: boolean
 }
 
-/** AI 同步回答返回视图（对应后端 ConsultReplyVO） */
+/** AI 问答返回视图（对应后端 ConsultReplyVO） */
 export interface ConsultReplyVO {
   sessionId: number
   userMessageId: number
@@ -81,10 +85,99 @@ export interface ConsultReplyVO {
   disclaimer: string
   degraded: boolean
   createdAt: string
+  /** 回显客户端本次提问唯一标识（同步旧客户端未传时可为空，流式终态必带） */
+  requestId?: string | null
 }
 
-/** 会话消息状态 */
-export type ConsultMessageStatus = 'PENDING' | 'SUCCESS' | 'FAILED' | 'TIMEOUT'
+/** 会话消息状态（含前端流式展示与确认态） */
+export type ConsultMessageStatus =
+  | 'PENDING'
+  | 'STREAMING'
+  | 'SUCCESS'
+  | 'FAILED'
+  | 'TIMEOUT'
+  | 'CANCELLED'
+  | 'PENDING_CONFIRM'
+
+/** 服务端问诊请求处理状态 */
+export type ConsultAskStatus = 'PROCESSING' | 'COMPLETED' | 'FAILED' | 'CANCELLED'
+
+/** 停止生成请求参数 */
+export interface ConsultCancelRequest {
+  /** 客户端本次提问唯一标识 */
+  clientRequestId: string
+}
+
+/** 停止生成响应结果 */
+export interface ConsultCancelVO {
+  /** 客户端本次提问唯一标识 */
+  requestId: string
+  /** 停止处理后的服务端请求终态 */
+  status: ConsultAskStatus
+}
+
+/** 流式问答白名单处理阶段编码 */
+export type ConsultStreamStage = 'understanding' | 'reading_docs' | 'retrieving' | 'generating'
+
+/** 流式阶段默认提示文案映射 */
+export const CONSULT_STAGE_LABEL_MAP: Record<ConsultStreamStage, string> = {
+  understanding: '正在理解您的问题…',
+  reading_docs: '正在读取您提供的资料…',
+  retrieving: '正在查阅相关健康资料…',
+  generating: '正在整理回答…',
+}
+
+/** 健康参考默认免责声明文案 */
+export const CONSULT_DEFAULT_DISCLAIMER =
+  '以上内容仅供健康参考，不能替代专业医生的面诊、诊断或处方。'
+
+/** 流式问答流内错误码 */
+export type ConsultStreamErrorCode =
+  | 'AI_UPSTREAM_ERROR'
+  | 'AI_TIMEOUT'
+  | 'RESULT_INCOMPLETE'
+  | string
+
+/** 流式首帧元数据事件载荷 */
+export interface ConsultStreamMetaEvent {
+  requestId: string
+  sessionId: number
+  userMessageId: number
+  sessionTitle: string
+  sessionType: ConsultSessionType
+}
+
+/** 流式处理阶段进度事件载荷 */
+export interface ConsultStreamStageEvent {
+  stage: ConsultStreamStage
+  label: string
+}
+
+/** 流式正文增量事件载荷 */
+export interface ConsultStreamDeltaEvent {
+  content: string
+}
+
+/** 流式成功终态事件载荷（对应后端落库后的完整答复） */
+export type ConsultStreamDoneEvent = ConsultReplyVO & {
+  requestId: string
+}
+
+/** 流式失败终态事件载荷 */
+export interface ConsultStreamErrorEvent {
+  requestId: string
+  code: ConsultStreamErrorCode
+  message: string
+  retryable: boolean
+}
+
+/** 对外流式问答 SSE 事件联合类型 */
+export type ConsultStreamEvent =
+  | { event: 'meta'; data: ConsultStreamMetaEvent }
+  | { event: 'stage'; data: ConsultStreamStageEvent }
+  | { event: 'delta'; data: ConsultStreamDeltaEvent }
+  | { event: 'done'; data: ConsultStreamDoneEvent }
+  | { event: 'error'; data: ConsultStreamErrorEvent }
 
 /** 历史消息列表项（对应后端 ConsultMessageVO） */
 export interface ConsultMessageVO {
@@ -101,6 +194,16 @@ export interface ConsultMessageVO {
   disclaimer: string
   status: ConsultMessageStatus
   createdAt: string
+}
+
+/** 问诊对话页本地消息视图模型（扩展流式中间态字段） */
+export interface ConsultChatMessage extends ConsultMessageVO {
+  /** 流式等待阶段提示文案 */
+  stageLabel?: string
+  /** 停止或断流确认态补充提示 */
+  statusNote?: string
+  /** 当前展示正文是否尚未经过服务端最终确认 */
+  isPartialContent?: boolean
 }
 
 /** 历史问诊会话摘要（对应后端 ConsultSessionVO） */

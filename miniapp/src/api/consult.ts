@@ -1,6 +1,8 @@
 import type { PageResult } from '@/types/common'
 import type {
   ConsultAskRequest,
+  ConsultCancelRequest,
+  ConsultCancelVO,
   ConsultHomeVO,
   ConsultMessageVO,
   ConsultReplyVO,
@@ -9,6 +11,16 @@ import type {
 } from '@/types/consult'
 import type { HealthFileVO } from '@/types/library'
 import { request, uploadFile } from '@/utils/http'
+import {
+  type ConsultStreamCallbacks,
+  type ConsultStreamHandle,
+  generateClientRequestId,
+  isConsultStreamSupported,
+  openConsultStream,
+} from '@/utils/stream'
+
+export { generateClientRequestId, isConsultStreamSupported }
+export type { ConsultStreamCallbacks, ConsultStreamHandle }
 
 /** 获取问一问首页推荐提问、预警摘要、每日药物小常识与档案授权态 */
 export function getConsultHome(): Promise<ConsultHomeVO> {
@@ -47,6 +59,32 @@ export function askConsult(payload: ConsultAskRequest): Promise<ConsultReplyVO> 
     data: payload,
     hideErrorToast: true,
     timeout: 180000,
+  })
+}
+
+/** 发起 AI 健康提问（SSE 流式返回，兼容 H5 与微信小程序） */
+export function askConsultStream(
+  payload: ConsultAskRequest,
+  callbacks: ConsultStreamCallbacks,
+): ConsultStreamHandle {
+  const safePayload: ConsultAskRequest = {
+    ...payload,
+    clientRequestId: payload.clientRequestId || generateClientRequestId(),
+  }
+  return openConsultStream({
+    url: '/api/app/consult/ask/stream',
+    payload: safePayload,
+    callbacks,
+  })
+}
+
+/** 停止本人正在生成的 AI 回答 */
+export function cancelConsultAsk(clientRequestId: string): Promise<ConsultCancelVO> {
+  return request<ConsultCancelVO, ConsultCancelRequest>({
+    url: '/api/app/consult/ask/cancel',
+    method: 'POST',
+    data: { clientRequestId },
+    hideErrorToast: true,
   })
 }
 

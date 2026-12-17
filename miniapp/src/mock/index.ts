@@ -18,6 +18,8 @@ import type { ApiResult, HttpMethod, PageResult } from '@/types/common'
 import type {
   ConsultAskRequest,
   ConsultAttachmentVO,
+  ConsultCancelRequest,
+  ConsultCancelVO,
   ConsultHomeVO,
   ConsultMessageVO,
   ConsultReferenceVO,
@@ -1148,8 +1150,18 @@ export async function handleMockRequest<T, D = Record<string, unknown>>(
       disclaimer: MOCK_DISCLAIMER,
       degraded: false,
       createdAt: now,
+      requestId: body.clientRequestId ?? '',
     }
     return ok(reply as unknown as T)
+  }
+
+  if (method === 'POST' && url === '/api/app/consult/ask/cancel') {
+    const body = (data ?? {}) as unknown as ConsultCancelRequest
+    const cancelRes: ConsultCancelVO = {
+      requestId: body.clientRequestId ?? '',
+      status: 'CANCELLED',
+    }
+    return ok(cancelRes as unknown as T)
   }
 
   if (method === 'GET' && url === '/api/app/consult/sessions') {

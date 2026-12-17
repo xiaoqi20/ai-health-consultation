@@ -14,6 +14,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.aihealth.common.exception.GlobalExceptionHandler;
 import com.aihealth.common.result.PageVO;
 import com.aihealth.module.consult.service.ConsultService;
+import com.aihealth.module.consult.service.ConsultStreamService;
+import com.aihealth.module.consult.vo.ConsultCancelVO;
 import com.aihealth.module.consult.vo.ConsultHomeVO;
 import com.aihealth.module.consult.vo.ConsultMessageVO;
 import com.aihealth.module.consult.vo.ConsultReferenceVO;
@@ -63,6 +65,9 @@ class AppConsultControllerTest {
 
     @MockitoBean
     private ConsultService consultService;
+
+    @MockitoBean
+    private ConsultStreamService consultStreamService;
 
     @Test
     @DisplayName("未登录或管理端角色访问问一问接口应被拒绝")
@@ -136,7 +141,7 @@ class AppConsultControllerTest {
                 1001L, 2001L, 2002L, "嗓子干痛", "SYMPTOM_ANALYSIS", "ANALYSIS",
                 "建议多喝温水并注意休息。", card, "",
                 "以上内容仅供健康参考，不能替代专业医生的面诊、诊断或处方。",
-                false, "2026-12-01 22:00:00"
+                false, "2026-12-01 22:00:00", null
         ));
         mockMvc.perform(post("/api/app/consult/ask")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken)
@@ -187,5 +192,28 @@ class AppConsultControllerTest {
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.text").value("空腹血糖偏高怎么办"))
                 .andExpect(jsonPath("$.data.degraded").value(true));
+    }
+
+    @Test
+    @DisplayName("停止生成接口应校验请求标识并返回请求终态")
+    void shouldCancelStreamRequest() throws Exception {
+        String userToken = jwtTokenProvider.generateToken(101L, "138****8000", "ROLE_USER");
+        when(consultStreamService.cancel(eq(101L), any()))
+                .thenReturn(new ConsultCancelVO("req_1734400000000_abcd1234", "CANCELLED"));
+
+        mockMvc.perform(post("/api/app/consult/ask/cancel")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"clientRequestId\":\"req_1734400000000_abcd1234\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.status").value("CANCELLED"));
+
+        mockMvc.perform(post("/api/app/consult/ask/cancel")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"clientRequestId\":\"bad\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(40000));
     }
 }

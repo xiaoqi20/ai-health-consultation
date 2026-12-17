@@ -3,6 +3,7 @@ package com.aihealth.security;
 import com.aihealth.common.result.ErrorCode;
 import com.aihealth.common.result.Result;
 import com.aihealth.config.AppProperties;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -68,6 +69,8 @@ public class SecurityConfig {
                 // 2、配置放行白名单与各端角色要求
                 .authorizeHttpRequests(auth -> {
                     auth
+                            // SSE 等异步响应完成派发与错误派发沿用首次请求已完成的鉴权结果，避免二次拦截
+                            .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
                             .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                             .requestMatchers(HttpMethod.GET, "/api/health/ping").permitAll()
                             .requestMatchers(

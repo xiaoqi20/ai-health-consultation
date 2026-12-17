@@ -46,9 +46,9 @@ miniapp/
 | 类别 | 精确路径（相对于 `miniapp/`） |
 |---|---|
 | 入口与配置 | `src/main.ts`、`src/App.vue`、`pages.config.ts`、`manifest.config.ts`、`vite.config.ts`（勿手改 `src/pages.json`） |
-| 网络与拦截器 | `src/utils/http.ts`、`src/interceptors/{index,request,route}.ts` |
+| 网络与拦截器 | `src/utils/http.ts`、`src/utils/stream.ts`、`src/utils/streamParser.ts`、`src/interceptors/{index,request,route}.ts` |
 | 状态与样式 | `src/store/{index,user,app}.ts`、`src/styles/{theme,common}.scss`、`src/utils/{icons,bluetooth,navBar,password,pcmWav}.ts`、`src/composables/useVoiceInput.ts`、`src/utils/ble/{types,heartRateParser,webBluetoothAdapter,wxBleAdapter,bleHeartRateManager}.ts` |
-| 通用组件 | `src/components/{AppNavBar,DisclaimerBar,PageState,ConsultSummaryCard,ConsultLibraryPicker,ConsultSessionDrawer,BpTrendChart,HeartRateLiveChart,SubscriptionModal,VoiceInputPanel}.vue` |
+| 通用组件 | `src/components/{AppNavBar,DisclaimerBar,PageState,ConsultMarkdownText,ConsultSummaryCard,ConsultLibraryPicker,ConsultSessionDrawer,BpTrendChart,HeartRateLiveChart,SubscriptionModal,VoiceInputPanel}.vue` |
 | 接口与类型 | `src/api/{auth,user,profile,library,consult,health,medication,device,expert,hospital,subscription,feedback}.ts`、`src/types/{common,auth,user,profile,library,consult,health,medication,device,expert,hospital,subscription,feedback,ucharts.d}.ts` |
 | 主包页面 | `src/pages/{login,ai-chat,mine}/index.vue` |
 | 分包页面 | `src/pages-sub/profile/{index,basic,allergy,chronic,family}.vue`、`src/pages-sub/library/{index,create}.vue`、`src/pages-sub/warning/{index,detail,realtime,history}.vue`、`src/pages-sub/medication/{index,edit,reminder}.vue`、`src/pages-sub/devices/{index,add}.vue`、`src/pages-sub/experts/{index,detail,consult}.vue`、`src/pages-sub/hospitals/index.vue`、`src/pages-sub/subscription/{index,points}.vue`、`src/pages-sub/settings/{index,about,feedback,reset-password,change-password}.vue` |
@@ -58,7 +58,7 @@ miniapp/
 ## 3. 微信小程序跨端兼容性铁律（防踩坑）
 
 1. **严禁使用浏览器 DOM/BOM API**：
-   - **禁止**出现 `window`、`document`、`localStorage`、`sessionStorage`、`EventSource`、`fetch`、`XMLHttpRequest`。
+   - **禁止**在业务页面或通用逻辑中直接出现 `window`、`document`、`localStorage`、`sessionStorage`、`EventSource`、`fetch`、`XMLHttpRequest`（例外：流式问答 H5 传输所需 `fetch` / `ReadableStream` / `TextDecoder` / `AbortController` 仅允许严格隔离在 `src/utils/stream.ts` 的 `// #ifdef H5 ... // #endif` 条件编译块内）。
    - 一律使用 uni-app 标准 API：`uni.request`、`uni.uploadFile`、`uni.setStorageSync` / `uni.getStorageSync`、`uni.chooseMedia`、`uni.chooseMessageFile`、`uni.getLocation`、`uni.openLocation`。
 2. **条件编译规范**：平台专属逻辑（如微信订阅消息 `wx.requestSubscribeMessage`、微信登录授权）必须用标准注释块包裹：
    ```ts

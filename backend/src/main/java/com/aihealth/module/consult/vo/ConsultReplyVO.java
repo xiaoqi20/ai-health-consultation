@@ -17,6 +17,7 @@ import lombok.Builder;
  * @param disclaimer    医疗免责声明
  * @param degraded      是否为安全降级模板回复
  * @param createdAt     生成时间（yyyy-MM-dd HH:mm:ss）
+ * @param requestId     回显客户端本次提问唯一标识（旧客户端未传时为空，流式接口 done 事件必带）
  * @author xiaoqi
  * @date 2026-12-01
  */
@@ -33,6 +34,7 @@ public record ConsultReplyVO(
         String urgentNotice,
         String disclaimer,
         boolean degraded,
-        String createdAt
+        String createdAt,
+        String requestId
 ) {
 }

@@ -12,7 +12,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
 from app.api.deps import create_container
-from app.api.routers import consult, documents, health, rag, voice
+from app.api.routers import consult, documents, evaluation, health, rag, voice
 from app.core.config import get_settings
 from app.core.logging import get_logger, setup_logging
 from app.schemas.common import ApiErrorResponse
@@ -115,6 +115,7 @@ def create_app() -> FastAPI:
     application.include_router(consult.router)
     application.include_router(documents.router)
     application.include_router(rag.router)
+    application.include_router(evaluation.router)
     application.include_router(voice.router)
     return application
 

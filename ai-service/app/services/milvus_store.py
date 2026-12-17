@@ -274,6 +274,79 @@ class MilvusStore:
             self._memory_chunks.pop(cid, None)
         return len(target_ids)
 
+    @staticmethod
+    def _chunk_sort_key(chunk_id: str) -> tuple[int, str]:
+        """
+        按切片标识末尾序号生成自然排序键，确保同文档补全切片维持原文章节顺序
+
+        @param chunk_id 切片全局唯一标识
+        @return 由切片序号与原标识组成的排序元组
+        @author xiaoqi
+        @date 2026-12-17
+        """
+        _, sep, tail = chunk_id.rpartition("_")
+        if sep and tail.isdigit():
+            return (int(tail), chunk_id)
+        return (10**9, chunk_id)
+
+    async def get_chunks_by_doc_id(self, doc_id: int, limit: int = 8) -> list[RetrievedChunk]:
+        """
+        按知识文档标识查询同源切片并按自然顺序返回，用于补齐主文档遗漏章节
+
+        @param doc_id 知识库文档唯一标识
+        @param limit 最大返回切片数量
+        @return 按原文顺序排列的同源知识切片列表
+        @author xiaoqi
+        @date 2026-12-17
+        """
+        if doc_id <= 0 or limit <= 0:
+            return []
+
+        # 1、远端向量库模式下查询同文档切片，多取部分后按自然序号排序截断
+        if self._mode == "milvus" and self._client is not None:
+            try:
+                rows = await self._client.query(
+                    collection_name=self._settings.milvus_collection_name,
+                    filter=f"doc_id == {int(doc_id)}",
+                    output_fields=["id", "doc_id", "title", "category", "section", "content"],
+                    limit=max(limit, 16),
+                )
+                chunks = [
+                    RetrievedChunk(
+                        chunk_id=str(row.get("id") or ""),
+                        doc_id=int(row.get("doc_id", doc_id)),
+                        title=str(row.get("title") or ""),
+                        category=str(row.get("category") or ""),
+                        section=str(row.get("section") or ""),
+                        content=str(row.get("content") or ""),
+                        score=0.0,
+                    )
+                    for row in rows
+                    if isinstance(row, dict)
+                ]
+                chunks.sort(key=lambda item: self._chunk_sort_key(item.chunk_id))
+                return chunks[:limit]
+            except Exception as exc:
+                logger.warning("按文档标识补全同源切片失败，跳过补全: doc_id=%s err=%s", doc_id, exc)
+                return []
+
+        # 2、离线内存模式下过滤并按自然序号返回同文档切片
+        matched = [
+            RetrievedChunk(
+                chunk_id=chunk.chunk_id,
+                doc_id=chunk.doc_id,
+                title=chunk.title,
+                category=chunk.category,
+                section=chunk.section,
+                content=chunk.content,
+                score=0.0,
+            )
+            for chunk, _ in self._memory_chunks.values()
+            if chunk.doc_id == doc_id
+        ]
+        matched.sort(key=lambda item: self._chunk_sort_key(item.chunk_id))
+        return matched[:limit]
+
     async def hybrid_search(
         self,
         query_text: str,

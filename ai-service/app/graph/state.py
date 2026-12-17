@@ -15,6 +15,7 @@ class ConsultGraphState(TypedDict, total=False):
     @param user_id 内部审计关联用户标识
     @param session_type 会话模式（GENERAL_QA / SYMPTOM_ANALYSIS / RECORD_ANALYSIS）
     @param endpoint_mode 入口调用模式（consult / analyze_record）
+    @param streaming 是否流式请求（仅流式请求上报阶段与正文增量）
     @param question 本次健康咨询正文
     @param history 最近多轮对话历史摘要
     @param profile_summary 已授权脱敏健康档案摘要
@@ -26,6 +27,7 @@ class ConsultGraphState(TypedDict, total=False):
     @param is_urgent 是否触发急危重症安全护栏
     @param urgent_reason 急危重症护栏触发原因说明
     @param rewritten_query 改写后的医学检索查询词
+    @param retrieval_candidates 混合检索原始候选片段列表（含排名与融合得分，供评测与监控追踪）
     @param retrieved_chunks 检索并筛选后的医学知识片段列表
     @param evidence_sufficient 检索证据是否充足标记
     @param insufficient_reason 证据不足时的提示原因
@@ -45,6 +47,7 @@ class ConsultGraphState(TypedDict, total=False):
     user_id: int
     session_type: str
     endpoint_mode: str
+    streaming: bool
     question: str
     history: list[dict[str, str]]
     profile_summary: dict[str, Any] | None
@@ -58,6 +61,7 @@ class ConsultGraphState(TypedDict, total=False):
     is_urgent: bool
     urgent_reason: str
     rewritten_query: str
+    retrieval_candidates: list[dict[str, Any]]
     retrieved_chunks: list[dict[str, Any]]
     evidence_sufficient: bool
     insufficient_reason: str

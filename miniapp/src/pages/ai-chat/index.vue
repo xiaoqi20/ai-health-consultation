@@ -3,13 +3,19 @@ import { onShow, onUnload } from '@dcloudio/uni-app'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import {
   askConsult,
+  askConsultStream,
+  cancelConsultAsk,
+  type ConsultStreamHandle,
   deleteConsultTempFile,
+  generateClientRequestId,
   getConsultHome,
   getConsultMessages,
+  isConsultStreamSupported,
   uploadConsultFile,
 } from '@/api/consult'
 import AppNavBar from '@/components/AppNavBar.vue'
 import ConsultLibraryPicker from '@/components/ConsultLibraryPicker.vue'
+import ConsultMarkdownText from '@/components/ConsultMarkdownText.vue'
 import ConsultSessionDrawer from '@/components/ConsultSessionDrawer.vue'
 import ConsultSummaryCard from '@/components/ConsultSummaryCard.vue'
 import DisclaimerBar from '@/components/DisclaimerBar.vue'
@@ -17,16 +23,24 @@ import PageState from '@/components/PageState.vue'
 import VoiceInputPanel from '@/components/VoiceInputPanel.vue'
 import { useVoiceInput } from '@/composables/useVoiceInput'
 import { useAppStore } from '@/store/app'
+import { useUserStore } from '@/store/user'
 import type {
   ConsultAttachmentVO,
+  ConsultChatMessage,
   ConsultHomeVO,
-  ConsultMessageVO,
   ConsultNextAction,
+  ConsultReplyVO,
   ConsultSessionType,
+  ConsultStreamEvent,
   PendingConsultAttachment,
 } from '@/types/consult'
-import { COMMON_SYMPTOM_TAGS } from '@/types/consult'
+import {
+  COMMON_SYMPTOM_TAGS,
+  CONSULT_DEFAULT_DISCLAIMER,
+  CONSULT_STAGE_LABEL_MAP,
+} from '@/types/consult'
 import type { HealthDocVO } from '@/types/library'
+import { ApiError } from '@/utils/http'
 import {
   ICON_ARROW_RIGHT_ORANGE,
   ICON_BULB_YELLOW,
@@ -56,18 +70,58 @@ definePage({
 const MAX_ATTACHMENTS = 5
 const MAX_FILE_BYTES = 10 * 1024 * 1024
 const ALLOWED_EXTENSIONS = new Set(['pdf', 'jpg', 'jpeg', 'png'])
+const DELTA_FLUSH_INTERVAL_MS = 40
+const STREAM_SCROLL_THROTTLE_MS = 160
+const PENDING_SNAPSHOT_TTL_MS = 10 * 60 * 1000
+const MAX_PROCESSING_AUTO_CONFIRMS = 3
+const PROCESSING_RECHECK_DELAY_MS = 3000
 
 interface LocalRetryPayload {
   userMsgId: number
   aiMsgId: number
+  /** 首次提问时的原始会话 ID（新会话保持为 null，防止后续确认/重试触发 40900 载荷冲突） */
   sessionId: number | null
+  /** 服务端下发 meta 后解析得到的真实会话 ID */
+  resolvedSessionId: number | null
   sessionType: ConsultSessionType
   question: string
   attachedDocIds: number[]
   attachedFileIds: number[]
+  /** 本次提问唯一标识 */
+  clientRequestId: string
+  /** 服务端是否已建立本次提问请求记录 */
+  hasServerRecord: boolean
+}
+
+interface PendingConsultSnapshot {
+  clientRequestId: string
+  originalSessionId: number | null
+  resolvedSessionId: number
+  sessionType: ConsultSessionType
+  question: string
+  attachedDocIds: number[]
+  attachedFileIds: number[]
+  userMessageId: number
+  createdAtMs: number
+}
+
+interface ActiveStreamContext {
+  generation: number
+  requestId: string
+  aiMsgId: number
+  handle: ConsultStreamHandle | null
+  deltaBuffer: string
+  flushTimer: ReturnType<typeof setTimeout> | null
+  userCancelled: boolean
+  receivedMeta: boolean
+  receivedFirstDelta: boolean
+  receivedTerminal: boolean
+  confirmMode: boolean
+  processingRecheckCount: number
 }
 
 const appStore = useAppStore()
+const userStore = useUserStore()
 const hasCapsule = getNavBarMetrics().hasCapsule
 const loading = ref<boolean>(false)
 const loadError = ref<boolean>(false)
@@ -76,8 +130,10 @@ const homeData = ref<ConsultHomeVO | null>(null)
 const activeSessionId = ref<number | null>(null)
 const sessionMode = ref<ConsultSessionType>('GENERAL_QA')
 const showSymptomIntro = ref<boolean>(false)
-const messages = ref<ConsultMessageVO[]>([])
+const messages = ref<ConsultChatMessage[]>([])
 const loadingMessages = ref<boolean>(false)
+const unresolvedSnapshot = ref<PendingConsultSnapshot | null>(null)
+const confirmingSnapshot = ref<boolean>(false)
 
 const questionText = ref<string>('')
 const inputFocus = ref<boolean>(false)
@@ -101,8 +157,15 @@ const voiceInput = useVoiceInput({
 const pendingAttachments = ref<PendingConsultAttachment[]>([])
 const retryPayloadMap = ref<Record<number, LocalRetryPayload>>({})
 const scrollTargetId = ref<string>('')
+const autoFollowBottom = ref<boolean>(true)
 
 let localSeq = 1
+let viewGeneration = 0
+let activeStreamCtx: ActiveStreamContext | null = null
+let confirmTimer: ReturnType<typeof setTimeout> | null = null
+let lastScrollTop = 0
+let programmaticScrollUntil = 0
+let lastStreamScrollAt = 0
 
 const isConversationView = computed(
   () => messages.value.length > 0 || showSymptomIntro.value || activeSessionId.value !== null,
@@ -171,6 +234,14 @@ onShow(() => {
   const pendingSessionId = appStore.consumePendingConsultSessionId()
   if (pendingSessionId) {
     void loadHistorySession(pendingSessionId)
+  } else if (
+    activeSessionId.value !== null &&
+    !sending.value &&
+    !loadingMessages.value &&
+    findPendingSnapshotForSession(activeSessionId.value)
+  ) {
+    // 返回当前会话时若存在未确认请求，先加载本人历史再核对终态，不自动重发提问
+    void loadHistorySession(activeSessionId.value)
   }
 
   // 从健康档案或预警页返回时，静默刷新首页授权与预警横幅状态
@@ -187,17 +258,146 @@ onShow(() => {
 })
 
 onUnload(() => {
+  cleanupActiveStream()
   voiceInput.cleanup()
   void cleanupUnsentTempFiles()
 })
 
-function scrollToBottom(): void {
+function getPendingStorageKey(): string {
+  const userKey = userStore.userInfo?.userId ?? 'guest'
+  return `consult_pending_snapshots_${userKey}`
+}
+
+function readPendingSnapshots(): PendingConsultSnapshot[] {
+  try {
+    const raw = uni.getStorageSync(getPendingStorageKey())
+    if (!raw || typeof raw !== 'string') return []
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    const now = Date.now()
+    const valid = parsed.filter((item): item is PendingConsultSnapshot => {
+      if (!item || typeof item !== 'object') return false
+      const rec = item as Partial<PendingConsultSnapshot>
+      return (
+        typeof rec.clientRequestId === 'string' &&
+        typeof rec.resolvedSessionId === 'number' &&
+        typeof rec.createdAtMs === 'number' &&
+        now - rec.createdAtMs <= PENDING_SNAPSHOT_TTL_MS
+      )
+    })
+    if (valid.length !== parsed.length) {
+      writePendingSnapshots(valid)
+    }
+    return valid
+  } catch {
+    return []
+  }
+}
+
+function writePendingSnapshots(list: PendingConsultSnapshot[]): void {
+  try {
+    const trimmed = list.slice(-5)
+    if (trimmed.length === 0) {
+      uni.removeStorageSync(getPendingStorageKey())
+    } else {
+      uni.setStorageSync(getPendingStorageKey(), JSON.stringify(trimmed))
+    }
+  } catch {
+    // 忽略本地存储异常
+  }
+}
+
+function savePendingSnapshot(snapshot: PendingConsultSnapshot): void {
+  const existing = readPendingSnapshots().filter(
+    (item) => item.clientRequestId !== snapshot.clientRequestId,
+  )
+  existing.push(snapshot)
+  writePendingSnapshots(existing)
+}
+
+function removePendingSnapshot(clientRequestId: string): void {
+  if (!clientRequestId) return
+  const remaining = readPendingSnapshots().filter(
+    (item) => item.clientRequestId !== clientRequestId,
+  )
+  writePendingSnapshots(remaining)
+  if (unresolvedSnapshot.value?.clientRequestId === clientRequestId) {
+    unresolvedSnapshot.value = null
+  }
+}
+
+function findPendingSnapshotForSession(sessionId: number): PendingConsultSnapshot | null {
+  const matches = readPendingSnapshots().filter((item) => item.resolvedSessionId === sessionId)
+  return matches.length > 0 ? matches[matches.length - 1] : null
+}
+
+function syncUnresolvedSnapshotForHistory(
+  sessionId: number,
+  historyList: ConsultChatMessage[],
+): void {
+  const snap = findPendingSnapshotForSession(sessionId)
+  if (!snap) {
+    unresolvedSnapshot.value = null
+    return
+  }
+  const userIdx = historyList.findIndex(
+    (item) => item.role === 'USER' && item.id === snap.userMessageId,
+  )
+  const hasReplyAfter =
+    userIdx >= 0 &&
+    historyList.slice(userIdx + 1).some((item) => item.role === 'ASSISTANT')
+  if (hasReplyAfter) {
+    removePendingSnapshot(snap.clientRequestId)
+    return
+  }
+  unresolvedSnapshot.value = snap
+}
+
+function clearConfirmTimer(): void {
+  if (confirmTimer !== null) {
+    clearTimeout(confirmTimer)
+    confirmTimer = null
+  }
+}
+
+function cleanupActiveStream(): void {
+  viewGeneration += 1
+  clearConfirmTimer()
+  const ctx = activeStreamCtx
+  activeStreamCtx = null
+  if (ctx) {
+    if (ctx.flushTimer !== null) {
+      clearTimeout(ctx.flushTimer)
+      ctx.flushTimer = null
+    }
+    ctx.deltaBuffer = ''
+    ctx.handle?.abort()
+    ctx.handle = null
+  }
+  sending.value = false
+}
+
+function scrollToBottom(force = false): void {
+  if (!force && !autoFollowBottom.value) return
+  programmaticScrollUntil = Date.now() + 350
   void nextTick(() => {
     scrollTargetId.value = ''
     void nextTick(() => {
       scrollTargetId.value = 'chatBottomAnchor'
     })
   })
+}
+
+function handleChatScroll(event: { detail?: { scrollTop?: number } }): void {
+  const currentTop = event?.detail?.scrollTop ?? 0
+  if (Date.now() > programmaticScrollUntil && currentTop < lastScrollTop - 8) {
+    autoFollowBottom.value = false
+  }
+  lastScrollTop = currentTop
+}
+
+function handleScrollToLower(): void {
+  autoFollowBottom.value = true
 }
 
 function goMine(): void {
@@ -244,30 +444,34 @@ async function cleanupUnsentTempFiles(): Promise<void> {
 }
 
 function resetToNewChat(): void {
-  if (sending.value) {
-    uni.showToast({ title: '正在生成健康参考，请稍候', icon: 'none' })
-    return
-  }
+  cleanupActiveStream()
   void cleanupUnsentTempFiles()
   activeSessionId.value = null
   sessionMode.value = 'GENERAL_QA'
   showSymptomIntro.value = false
   messages.value = []
+  retryPayloadMap.value = {}
+  unresolvedSnapshot.value = null
+  autoFollowBottom.value = true
   questionText.value = ''
   showUploadMenu.value = false
 }
 
 async function loadHistorySession(sessionId: number): Promise<void> {
-  if (sending.value) return
+  cleanupActiveStream()
   await cleanupUnsentTempFiles()
   loadingMessages.value = true
   showUploadMenu.value = false
+  unresolvedSnapshot.value = null
+  autoFollowBottom.value = true
   try {
     const list = await getConsultMessages(sessionId)
     activeSessionId.value = sessionId
     showSymptomIntro.value = false
     messages.value = list
-    scrollToBottom()
+    retryPayloadMap.value = {}
+    syncUnresolvedSnapshotForHistory(sessionId, list)
+    scrollToBottom(true)
   } catch {
     uni.showToast({ title: '加载对话记录失败，请重试', icon: 'none' })
   } finally {
@@ -542,6 +746,10 @@ async function submitQuestion(rawQuestion: string, modeOverride?: ConsultSession
   const userMsgId = -localSeq++
   const aiMsgId = -localSeq++
   const nowStr = new Date().toISOString().replace('T', ' ').slice(0, 19)
+  const clientRequestId = generateClientRequestId()
+
+  autoFollowBottom.value = true
+  unresolvedSnapshot.value = null
 
   messages.value.push(
     {
@@ -561,13 +769,15 @@ async function submitQuestion(rawQuestion: string, modeOverride?: ConsultSession
       id: aiMsgId,
       sessionId: activeSessionId.value ?? 0,
       role: 'ASSISTANT',
-      content: '正在结合您提供的信息整理健康参考内容，请稍候...',
+      content: CONSULT_STAGE_LABEL_MAP.understanding,
+      stageLabel: CONSULT_STAGE_LABEL_MAP.understanding,
       replyType: null,
       attachments: [],
       summaryCard: null,
       urgentNotice: '',
-      disclaimer: '',
+      disclaimer: CONSULT_DEFAULT_DISCLAIMER,
       status: 'PENDING',
+      isPartialContent: false,
       createdAt: nowStr,
     },
   )
@@ -576,72 +786,580 @@ async function submitQuestion(rawQuestion: string, modeOverride?: ConsultSession
     userMsgId,
     aiMsgId,
     sessionId: activeSessionId.value,
+    resolvedSessionId: activeSessionId.value,
     sessionType: currentMode,
     question: finalQuestion,
     attachedDocIds: docIds,
     attachedFileIds: fileIds,
+    clientRequestId,
+    hasServerRecord: false,
   }
 
-  scrollToBottom()
-  await executeAsk(aiMsgId)
+  scrollToBottom(true)
+  await executeAsk(aiMsgId, false, false)
 }
 
-async function executeAsk(aiMsgId: number): Promise<void> {
+function applyCompletedReply(payload: LocalRetryPayload, reply: ConsultReplyVO): void {
+  activeSessionId.value = reply.sessionId
+  sessionMode.value = reply.sessionType
+
+  const userTarget = messages.value.find((m) => m.id === payload.userMsgId)
+  if (userTarget) {
+    userTarget.id = reply.userMessageId
+    userTarget.sessionId = reply.sessionId
+    payload.userMsgId = reply.userMessageId
+  }
+
+  const replyTarget = messages.value.find((m) => m.id === payload.aiMsgId)
+  if (replyTarget) {
+    replyTarget.id = reply.messageId
+    replyTarget.sessionId = reply.sessionId
+    replyTarget.content = reply.answerText
+    replyTarget.replyType = reply.replyType
+    replyTarget.summaryCard = reply.replyType === 'ANALYSIS' ? reply.summaryCard : null
+    replyTarget.urgentNotice = reply.replyType === 'URGENT' ? reply.urgentNotice || '' : ''
+    replyTarget.disclaimer = reply.disclaimer || CONSULT_DEFAULT_DISCLAIMER
+    replyTarget.status = 'SUCCESS'
+    replyTarget.stageLabel = ''
+    replyTarget.statusNote = ''
+    replyTarget.isPartialContent = false
+    replyTarget.createdAt = reply.createdAt
+  }
+
+  delete retryPayloadMap.value[payload.aiMsgId]
+  delete retryPayloadMap.value[reply.messageId]
+  removePendingSnapshot(payload.clientRequestId)
+}
+
+function flushDeltaBuffer(ctx: ActiveStreamContext, forceScroll = false): void {
+  if (ctx.flushTimer !== null) {
+    clearTimeout(ctx.flushTimer)
+    ctx.flushTimer = null
+  }
+  if (!ctx.deltaBuffer) return
+  const chunk = ctx.deltaBuffer
+  ctx.deltaBuffer = ''
+
+  const aiTarget = messages.value.find((m) => m.id === ctx.aiMsgId)
+  if (aiTarget) {
+    if (!ctx.receivedFirstDelta) {
+      ctx.receivedFirstDelta = true
+      aiTarget.status = 'STREAMING'
+      aiTarget.content = ''
+      aiTarget.stageLabel = ''
+      aiTarget.statusNote = ''
+      aiTarget.disclaimer = CONSULT_DEFAULT_DISCLAIMER
+      aiTarget.isPartialContent = true
+    }
+    aiTarget.content += chunk
+  }
+
+  const now = Date.now()
+  if (forceScroll || now - lastStreamScrollAt >= STREAM_SCROLL_THROTTLE_MS) {
+    lastStreamScrollAt = now
+    scrollToBottom()
+  }
+}
+
+function scheduleAutoConfirm(aiMsgId: number, delayMs: number, recheckCount: number): void {
+  clearConfirmTimer()
+  const gen = viewGeneration
+  confirmTimer = setTimeout(() => {
+    confirmTimer = null
+    if (gen !== viewGeneration || sending.value) return
+    const payload = retryPayloadMap.value[aiMsgId]
+    if (!payload) return
+    void executeAsk(aiMsgId, false, true, recheckCount)
+  }, delayMs)
+}
+
+function handleBusinessRejection(
+  aiMsgId: number,
+  payload: LocalRetryPayload,
+  err: ApiError,
+  confirmMode: boolean,
+  processingRecheckCount: number,
+): void {
+  const aiTarget = messages.value.find((m) => m.id === aiMsgId)
+  if (!aiTarget) return
+
+  if (err.code === 40100) {
+    aiTarget.status = 'FAILED'
+    aiTarget.statusNote = '登录状态已失效，请重新登录后重试'
+    if (!aiTarget.isPartialContent) {
+      aiTarget.content = aiTarget.statusNote
+    }
+    return
+  }
+
+  if (err.code === 40901) {
+    payload.hasServerRecord = true
+    aiTarget.status = 'PENDING_CONFIRM'
+    aiTarget.disclaimer = CONSULT_DEFAULT_DISCLAIMER
+    if (!aiTarget.isPartialContent) {
+      aiTarget.content = '回答仍在整理中，请稍候确认结果'
+    }
+    if (processingRecheckCount < MAX_PROCESSING_AUTO_CONFIRMS) {
+      aiTarget.statusNote = '回答仍在整理中，正在自动核对结果…'
+      scheduleAutoConfirm(aiMsgId, PROCESSING_RECHECK_DELAY_MS, processingRecheckCount + 1)
+    } else {
+      aiTarget.statusNote = '回答仍在整理中，请稍后点击确认结果'
+    }
+    scrollToBottom()
+    return
+  }
+
+  if (err.code === 40902) {
+    payload.hasServerRecord = true
+    removePendingSnapshot(payload.clientRequestId)
+    aiTarget.status = 'CANCELLED'
+    aiTarget.statusNote = '已停止生成，以上内容不完整'
+    aiTarget.disclaimer = CONSULT_DEFAULT_DISCLAIMER
+    if (!aiTarget.isPartialContent) {
+      aiTarget.content = '该提问已停止生成，您可以点击下方重新生成。'
+    }
+    scrollToBottom()
+    return
+  }
+
+  if (err.code === 40903) {
+    payload.hasServerRecord = true
+    removePendingSnapshot(payload.clientRequestId)
+    aiTarget.status = 'FAILED'
+    aiTarget.statusNote = '上次生成未完成，您可以点击重新生成'
+    aiTarget.disclaimer = CONSULT_DEFAULT_DISCLAIMER
+    if (!aiTarget.isPartialContent) {
+      aiTarget.content = '上次生成未完成，请点击下方重新生成。'
+    }
+    scrollToBottom()
+    return
+  }
+
+  if (err.code === 40900) {
+    removePendingSnapshot(payload.clientRequestId)
+    delete retryPayloadMap.value[aiMsgId]
+    aiTarget.status = 'FAILED'
+    aiTarget.statusNote = '同一请求参数不一致，请重新发起提问'
+    if (!aiTarget.isPartialContent) {
+      aiTarget.content = aiTarget.statusNote
+    }
+    scrollToBottom()
+    return
+  }
+
+  if (confirmMode) {
+    aiTarget.status = 'PENDING_CONFIRM'
+    aiTarget.statusNote = err.message || '结果确认失败，请稍后点击确认结果'
+    if (!aiTarget.isPartialContent) {
+      aiTarget.content = aiTarget.statusNote
+    }
+    scrollToBottom()
+    return
+  }
+
+  const isTimeout = err.message.includes('timeout') || err.message.includes('超时')
+  aiTarget.status = isTimeout ? 'TIMEOUT' : 'FAILED'
+  aiTarget.statusNote = err.message || '暂时无法获取健康参考，请稍后重试'
+  if (!aiTarget.isPartialContent) {
+    aiTarget.content = isTimeout
+      ? 'AI 思考响应超时，未生成健康参考内容，请点击下方重试。'
+      : `暂时无法获取健康参考（${err.message}），请检查网络后重试。`
+  }
+  scrollToBottom()
+}
+
+function handleStreamEvent(ctx: ActiveStreamContext, event: ConsultStreamEvent): void {
+  if (ctx.generation !== viewGeneration || activeStreamCtx !== ctx) return
+  const payload = retryPayloadMap.value[ctx.aiMsgId]
+  if (!payload) return
+
+  switch (event.event) {
+    case 'meta': {
+      ctx.receivedMeta = true
+      payload.hasServerRecord = true
+      payload.resolvedSessionId = event.data.sessionId
+      activeSessionId.value = event.data.sessionId
+      sessionMode.value = event.data.sessionType
+
+      const userTarget = messages.value.find((m) => m.id === payload.userMsgId)
+      if (userTarget) {
+        userTarget.id = event.data.userMessageId
+        userTarget.sessionId = event.data.sessionId
+        payload.userMsgId = event.data.userMessageId
+      }
+
+      const aiTarget = messages.value.find((m) => m.id === ctx.aiMsgId)
+      if (aiTarget) {
+        aiTarget.sessionId = event.data.sessionId
+      }
+
+      savePendingSnapshot({
+        clientRequestId: payload.clientRequestId,
+        originalSessionId: payload.sessionId,
+        resolvedSessionId: event.data.sessionId,
+        sessionType: payload.sessionType,
+        question: payload.question,
+        attachedDocIds: payload.attachedDocIds,
+        attachedFileIds: payload.attachedFileIds,
+        userMessageId: event.data.userMessageId,
+        createdAtMs: Date.now(),
+      })
+      break
+    }
+
+    case 'stage': {
+      if (ctx.receivedFirstDelta) break
+      const aiTarget = messages.value.find((m) => m.id === ctx.aiMsgId)
+      if (aiTarget) {
+        aiTarget.stageLabel = event.data.label
+        aiTarget.content = event.data.label
+      }
+      break
+    }
+
+    case 'delta': {
+      ctx.deltaBuffer += event.data.content
+      if (!ctx.receivedFirstDelta) {
+        flushDeltaBuffer(ctx, true)
+      } else if (ctx.flushTimer === null) {
+        ctx.flushTimer = setTimeout(() => {
+          if (ctx.generation === viewGeneration && activeStreamCtx === ctx) {
+            flushDeltaBuffer(ctx, false)
+          }
+        }, DELTA_FLUSH_INTERVAL_MS)
+      }
+      break
+    }
+
+    case 'done': {
+      ctx.receivedTerminal = true
+      if (ctx.flushTimer !== null) {
+        clearTimeout(ctx.flushTimer)
+        ctx.flushTimer = null
+      }
+      ctx.deltaBuffer = ''
+      clearConfirmTimer()
+      sending.value = false
+      activeStreamCtx = null
+      applyCompletedReply(payload, event.data)
+      scrollToBottom(true)
+      break
+    }
+
+    case 'error': {
+      ctx.receivedTerminal = true
+      flushDeltaBuffer(ctx, true)
+      clearConfirmTimer()
+      sending.value = false
+      activeStreamCtx = null
+      removePendingSnapshot(payload.clientRequestId)
+
+      const aiTarget = messages.value.find((m) => m.id === ctx.aiMsgId)
+      if (aiTarget) {
+        const isTimeout = event.data.code === 'AI_TIMEOUT'
+        aiTarget.status = isTimeout ? 'TIMEOUT' : 'FAILED'
+        aiTarget.statusNote = event.data.message || '回答生成中断，请稍后重试'
+        aiTarget.disclaimer = CONSULT_DEFAULT_DISCLAIMER
+        if (!ctx.receivedFirstDelta) {
+          aiTarget.content = aiTarget.statusNote
+          aiTarget.isPartialContent = false
+        } else {
+          aiTarget.isPartialContent = true
+        }
+      }
+      if (!event.data.retryable) {
+        delete retryPayloadMap.value[ctx.aiMsgId]
+      }
+      scrollToBottom()
+      break
+    }
+  }
+}
+
+async function executeAsk(
+  aiMsgId: number,
+  isRetry = false,
+  confirmMode = false,
+  processingRecheckCount = 0,
+): Promise<void> {
   const payload = retryPayloadMap.value[aiMsgId]
   if (!payload || sending.value) return
 
+  clearConfirmTimer()
+  const gen = viewGeneration
   const aiTarget = messages.value.find((m) => m.id === aiMsgId)
   if (aiTarget) {
-    aiTarget.status = 'PENDING'
-    aiTarget.content = '正在结合您提供的信息整理健康参考内容，请稍候...'
+    if (confirmMode) {
+      aiTarget.status = 'PENDING_CONFIRM'
+      aiTarget.statusNote = '正在向服务端确认结果…'
+      if (!aiTarget.isPartialContent) {
+        aiTarget.content = '正在确认提问结果，请稍候…'
+      }
+    } else {
+      aiTarget.status = 'PENDING'
+      aiTarget.stageLabel = CONSULT_STAGE_LABEL_MAP.understanding
+      aiTarget.statusNote = ''
+      aiTarget.isPartialContent = false
+      aiTarget.content = CONSULT_STAGE_LABEL_MAP.understanding
+      aiTarget.summaryCard = null
+      aiTarget.urgentNotice = ''
+      aiTarget.disclaimer = CONSULT_DEFAULT_DISCLAIMER
+    }
   }
 
+  autoFollowBottom.value = true
   sending.value = true
-  try {
-    const reply = await askConsult({
-      sessionId: payload.sessionId ?? activeSessionId.value,
+
+  // 仅在发送前检查流式能力，不支持或开关关闭时直接走同步兼容接口
+  if (!isConsultStreamSupported()) {
+    try {
+      const reply = await askConsult({
+        sessionId: payload.sessionId,
+        sessionType: payload.sessionType,
+        question: payload.question,
+        attachedDocIds: payload.attachedDocIds,
+        attachedFileIds: payload.attachedFileIds,
+        clientRequestId: payload.clientRequestId,
+        retry: isRetry,
+      })
+      if (gen !== viewGeneration) return
+      sending.value = false
+      applyCompletedReply(payload, reply)
+      scrollToBottom(true)
+    } catch (err) {
+      if (gen !== viewGeneration) return
+      sending.value = false
+      const apiErr =
+        err instanceof ApiError
+          ? err
+          : new ApiError(50000, err instanceof Error ? err.message : '网络异常，请稍后重试')
+      handleBusinessRejection(aiMsgId, payload, apiErr, confirmMode, processingRecheckCount)
+    }
+    return
+  }
+
+  const ctx: ActiveStreamContext = {
+    generation: gen,
+    requestId: payload.clientRequestId,
+    aiMsgId,
+    handle: null,
+    deltaBuffer: '',
+    flushTimer: null,
+    userCancelled: false,
+    receivedMeta: payload.hasServerRecord,
+    receivedFirstDelta: Boolean(aiTarget?.isPartialContent),
+    receivedTerminal: false,
+    confirmMode,
+    processingRecheckCount,
+  }
+  activeStreamCtx = ctx
+
+  ctx.handle = askConsultStream(
+    {
+      sessionId: payload.sessionId,
       sessionType: payload.sessionType,
       question: payload.question,
       attachedDocIds: payload.attachedDocIds,
       attachedFileIds: payload.attachedFileIds,
-    })
+      clientRequestId: payload.clientRequestId,
+      retry: isRetry,
+    },
+    {
+      onEvent(event) {
+        handleStreamEvent(ctx, event)
+      },
+      onHttpError(error) {
+        if (ctx.generation !== viewGeneration || activeStreamCtx !== ctx) return
+        if (ctx.flushTimer !== null) {
+          clearTimeout(ctx.flushTimer)
+          ctx.flushTimer = null
+        }
+        sending.value = false
+        activeStreamCtx = null
+        handleBusinessRejection(aiMsgId, payload, error, confirmMode, processingRecheckCount)
+      },
+      onTransportEnd(info) {
+        if (ctx.generation !== viewGeneration || activeStreamCtx !== ctx) return
+        flushDeltaBuffer(ctx, true)
+        sending.value = false
+        activeStreamCtx = null
 
-    activeSessionId.value = reply.sessionId
-    sessionMode.value = reply.sessionType
+        if (info.receivedTerminal || info.aborted || ctx.userCancelled) {
+          return
+        }
 
-    const userTarget = messages.value.find((m) => m.id === payload.userMsgId)
-    if (userTarget) {
-      userTarget.id = reply.userMessageId
-      userTarget.sessionId = reply.sessionId
-    }
+        const target = messages.value.find((m) => m.id === aiMsgId)
+        if (target) {
+          target.status = 'PENDING_CONFIRM'
+          target.disclaimer = CONSULT_DEFAULT_DISCLAIMER
+          if (ctx.receivedFirstDelta) {
+            target.isPartialContent = true
+          } else {
+            target.isPartialContent = false
+          }
+          if (!confirmMode) {
+            target.statusNote = '连接中断，正在确认结果…'
+            if (!target.isPartialContent) {
+              target.content = '连接中断，正在确认结果…'
+            }
+            scheduleAutoConfirm(aiMsgId, 800, 0)
+          } else {
+            target.statusNote = '连接中断，请检查网络后点击确认结果'
+            if (!target.isPartialContent) {
+              target.content = target.statusNote
+            }
+          }
+        }
+        scrollToBottom()
+      },
+    },
+  )
+}
 
-    const replyTarget = messages.value.find((m) => m.id === aiMsgId)
-    if (replyTarget) {
-      replyTarget.id = reply.messageId
-      replyTarget.sessionId = reply.sessionId
-      replyTarget.content = reply.answerText
-      replyTarget.replyType = reply.replyType
-      replyTarget.summaryCard = reply.summaryCard
-      replyTarget.urgentNotice = reply.urgentNotice || ''
-      replyTarget.disclaimer = reply.disclaimer
-      replyTarget.status = 'SUCCESS'
-      replyTarget.createdAt = reply.createdAt
-    }
-
-    delete retryPayloadMap.value[aiMsgId]
-    scrollToBottom()
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : '网络异常或服务超时，请点击重试'
-    const isTimeout = msg.includes('timeout') || msg.includes('超时')
-    if (aiTarget) {
-      aiTarget.status = isTimeout ? 'TIMEOUT' : 'FAILED'
-      aiTarget.content = isTimeout
-        ? 'AI 思考响应超时，未生成健康参考内容，请点击下方重试。'
-        : `暂时无法获取健康参考（${msg}），请检查网络后重试。`
-    }
-    scrollToBottom()
-  } finally {
+function handleStopGenerating(): void {
+  const ctx = activeStreamCtx
+  if (!ctx) {
+    // 同步兜底请求进行中点击停止：切换视图代次并在可识别请求上执行取消
+    if (!sending.value) return
+    viewGeneration += 1
     sending.value = false
+    const pendingMsg = [...messages.value].reverse().find((m) => m.status === 'PENDING')
+    if (pendingMsg) {
+      pendingMsg.status = 'CANCELLED'
+      pendingMsg.statusNote = '已停止生成，以上内容不完整'
+      pendingMsg.disclaimer = CONSULT_DEFAULT_DISCLAIMER
+      pendingMsg.content = '已停止生成，您可以点击下方重新生成或继续提问。'
+      const payload = retryPayloadMap.value[pendingMsg.id]
+      if (payload) {
+        void notifyServerCancel(payload)
+      }
+    }
+    return
+  }
+
+  ctx.userCancelled = true
+  flushDeltaBuffer(ctx, true)
+  clearConfirmTimer()
+  const handle = ctx.handle
+  ctx.handle = null
+  activeStreamCtx = null
+  sending.value = false
+  handle?.abort()
+
+  const payload = retryPayloadMap.value[ctx.aiMsgId]
+  const aiTarget = messages.value.find((m) => m.id === ctx.aiMsgId)
+  if (aiTarget) {
+    aiTarget.status = 'CANCELLED'
+    aiTarget.statusNote = '已停止生成，以上内容不完整'
+    aiTarget.disclaimer = CONSULT_DEFAULT_DISCLAIMER
+    if (!ctx.receivedFirstDelta) {
+      aiTarget.isPartialContent = false
+      aiTarget.content = '已停止生成，您可以点击下方重新生成或继续提问。'
+    } else {
+      aiTarget.isPartialContent = true
+    }
+  }
+  scrollToBottom()
+
+  if (payload) {
+    void notifyServerCancel(payload)
+  }
+}
+
+async function notifyServerCancel(payload: LocalRetryPayload): Promise<void> {
+  const cancelGen = viewGeneration
+  try {
+    const res = await cancelConsultAsk(payload.clientRequestId)
+    if (cancelGen !== viewGeneration) return
+    payload.hasServerRecord = true
+    if (res.status === 'COMPLETED') {
+      // 取消与落库竞争且落库先完成：按原请求标识回放完整结果
+      await executeAsk(payload.aiMsgId, false, true)
+      return
+    }
+    removePendingSnapshot(payload.clientRequestId)
+  } catch {
+    // 取消发生在 meta 之前时服务端尚未建记录，保持本地已停止态即可
+    if (!payload.hasServerRecord) {
+      removePendingSnapshot(payload.clientRequestId)
+    }
+  }
+}
+
+function retryFailedOrCancelled(aiMsgId: number): void {
+  const payload = retryPayloadMap.value[aiMsgId]
+  if (!payload || sending.value) return
+  void executeAsk(aiMsgId, payload.hasServerRecord, false)
+}
+
+function confirmStreamResult(aiMsgId: number): void {
+  const payload = retryPayloadMap.value[aiMsgId]
+  if (!payload || sending.value) return
+  void executeAsk(aiMsgId, false, true)
+}
+
+async function cancelPendingConfirm(aiMsgId: number): Promise<void> {
+  clearConfirmTimer()
+  const payload = retryPayloadMap.value[aiMsgId]
+  const aiTarget = messages.value.find((m) => m.id === aiMsgId)
+  if (aiTarget) {
+    aiTarget.status = 'CANCELLED'
+    aiTarget.statusNote = '已停止生成，以上内容不完整'
+    aiTarget.disclaimer = CONSULT_DEFAULT_DISCLAIMER
+    if (!aiTarget.isPartialContent) {
+      aiTarget.content = '已停止生成，您可以点击下方重新生成或继续提问。'
+    }
+  }
+  if (payload) {
+    await notifyServerCancel(payload)
+  }
+}
+
+async function confirmUnresolvedSnapshot(): Promise<void> {
+  const snap = unresolvedSnapshot.value
+  if (!snap || confirmingSnapshot.value || sending.value) return
+  confirmingSnapshot.value = true
+  try {
+    const tempAiId = -localSeq++
+    const nowStr = new Date().toISOString().replace('T', ' ').slice(0, 19)
+    messages.value.push({
+      id: tempAiId,
+      sessionId: snap.resolvedSessionId,
+      role: 'ASSISTANT',
+      content: '正在向服务端确认结果…',
+      statusNote: '正在向服务端确认结果…',
+      replyType: null,
+      attachments: [],
+      summaryCard: null,
+      urgentNotice: '',
+      disclaimer: CONSULT_DEFAULT_DISCLAIMER,
+      status: 'PENDING_CONFIRM',
+      isPartialContent: false,
+      createdAt: nowStr,
+    })
+    retryPayloadMap.value[tempAiId] = {
+      userMsgId: snap.userMessageId,
+      aiMsgId: tempAiId,
+      sessionId: snap.originalSessionId,
+      resolvedSessionId: snap.resolvedSessionId,
+      sessionType: snap.sessionType,
+      question: snap.question,
+      attachedDocIds: snap.attachedDocIds,
+      attachedFileIds: snap.attachedFileIds,
+      clientRequestId: snap.clientRequestId,
+      hasServerRecord: true,
+    }
+    unresolvedSnapshot.value = null
+    scrollToBottom(true)
+    await executeAsk(tempAiId, false, true)
+  } finally {
+    confirmingSnapshot.value = false
+  }
+}
+
+function dismissUnresolvedSnapshot(): void {
+  if (unresolvedSnapshot.value) {
+    removePendingSnapshot(unresolvedSnapshot.value.clientRequestId)
   }
 }
 </script>
@@ -702,7 +1420,14 @@ async function executeAsk(aiMsgId: number): Promise<void> {
     </view>
 
     <!-- 主内容滚动区 -->
-    <scroll-view scroll-y class="chat-scroll" :scroll-into-view="scrollTargetId" scroll-with-animation>
+    <scroll-view
+      scroll-y
+      class="chat-scroll"
+      :scroll-into-view="scrollTargetId"
+      :scroll-with-animation="!sending"
+      @scroll="handleChatScroll"
+      @scrolltolower="handleScrollToLower"
+    >
       <PageState v-if="loading" status="loading" message="正在准备健康参考内容..." />
       <PageState
         v-else-if="loadError"
@@ -787,37 +1512,109 @@ async function executeAsk(aiMsgId: number): Promise<void> {
             <view v-else class="msg-row">
               <view class="ai-avatar">AI</view>
               <view class="ai-msg-col">
-                <!-- 思考中占位 -->
-                <view v-if="msg.status === 'PENDING'" class="ai-bubble thinking-bubble">
-                  <view class="thinking-dots">
-                    <view class="dot" />
-                    <view class="dot" />
-                    <view class="dot" />
+                <!-- 思考中占位（展示真实阶段进度与独立免责提示） -->
+                <template v-if="msg.status === 'PENDING'">
+                  <view class="ai-bubble thinking-bubble">
+                    <view class="thinking-dots">
+                      <view class="dot" />
+                      <view class="dot" />
+                      <view class="dot" />
+                    </view>
+                    <text>{{ msg.stageLabel || msg.content }}</text>
                   </view>
-                  <text>{{ msg.content }}</text>
-                </view>
+                  <view class="msg-disclaimer">
+                    {{ msg.disclaimer || CONSULT_DEFAULT_DISCLAIMER }}
+                  </view>
+                </template>
+
+                <!-- 流式正文生成中 -->
+                <template v-else-if="msg.status === 'STREAMING'">
+                  <view class="ai-bubble">
+                    <ConsultMarkdownText :content="msg.content" :streaming="true" />
+                  </view>
+                  <view class="msg-disclaimer">
+                    {{ msg.disclaimer || CONSULT_DEFAULT_DISCLAIMER }}
+                  </view>
+                </template>
+
+                <!-- 连接中断：结果待确认 -->
+                <template v-else-if="msg.status === 'PENDING_CONFIRM'">
+                  <view v-if="msg.isPartialContent && msg.content" class="ai-bubble">
+                    <ConsultMarkdownText :content="msg.content" />
+                  </view>
+                  <view class="status-note-card confirm">
+                    <text class="status-note-text">
+                      {{ msg.statusNote || '连接中断，正在确认结果…' }}
+                    </text>
+                    <view v-if="retryPayloadMap[msg.id]" class="status-note-actions">
+                      <button
+                        class="btn-reset retry-msg-btn"
+                        :disabled="sending"
+                        @click="confirmStreamResult(msg.id)"
+                      >
+                        确认结果
+                      </button>
+                      <button
+                        class="btn-reset stop-confirm-btn"
+                        :disabled="sending"
+                        @click="cancelPendingConfirm(msg.id)"
+                      >
+                        停止生成
+                      </button>
+                    </view>
+                  </view>
+                  <view class="msg-disclaimer">
+                    {{ msg.disclaimer || CONSULT_DEFAULT_DISCLAIMER }}
+                  </view>
+                </template>
+
+                <!-- 用户主动停止：保留局部正文但不作为已保存成功回复 -->
+                <template v-else-if="msg.status === 'CANCELLED'">
+                  <view v-if="msg.isPartialContent && msg.content" class="ai-bubble">
+                    <ConsultMarkdownText :content="msg.content" />
+                  </view>
+                  <view class="status-note-card cancelled">
+                    <text class="status-note-text">
+                      {{ msg.statusNote || '已停止生成，以上内容不完整' }}
+                    </text>
+                    <button
+                      v-if="retryPayloadMap[msg.id]"
+                      class="btn-reset retry-msg-btn"
+                      :disabled="sending"
+                      @click="retryFailedOrCancelled(msg.id)"
+                    >
+                      重新生成
+                    </button>
+                  </view>
+                  <view class="msg-disclaimer">
+                    {{ msg.disclaimer || CONSULT_DEFAULT_DISCLAIMER }}
+                  </view>
+                </template>
 
                 <!-- 失败或超时重试态 -->
-                <view
-                  v-else-if="msg.status === 'FAILED' || msg.status === 'TIMEOUT'"
-                  class="ai-bubble error-bubble"
-                >
-                  <text class="error-bubble-text">{{ msg.content }}</text>
-                  <button
-                    v-if="retryPayloadMap[msg.id]"
-                    class="btn-reset retry-msg-btn"
-                    @click="executeAsk(msg.id)"
-                  >
-                    重新发送
-                  </button>
-                </view>
+                <template v-else-if="msg.status === 'FAILED' || msg.status === 'TIMEOUT'">
+                  <view v-if="msg.isPartialContent && msg.content" class="ai-bubble">
+                    <ConsultMarkdownText :content="msg.content" />
+                  </view>
+                  <view class="ai-bubble error-bubble">
+                    <text class="error-bubble-text">{{ msg.statusNote || msg.content }}</text>
+                    <button
+                      v-if="retryPayloadMap[msg.id]"
+                      class="btn-reset retry-msg-btn"
+                      :disabled="sending"
+                      @click="retryFailedOrCancelled(msg.id)"
+                    >
+                      重新生成
+                    </button>
+                  </view>
+                  <view v-if="msg.isPartialContent" class="msg-disclaimer">
+                    {{ msg.disclaimer || CONSULT_DEFAULT_DISCLAIMER }}
+                  </view>
+                </template>
 
-                <!-- 成功答复：独立紧急提示（如有） + 正文气泡 + 按需健康参考分析卡片 + 独立免责声明 -->
+                <!-- 成功答复：独立紧急提示（仅 URGENT） + 正文气泡 + 按需健康参考分析卡片 + 独立免责声明 -->
                 <template v-else>
-                  <view
-                    v-if="msg.replyType === 'URGENT' || Boolean(msg.urgentNotice)"
-                    class="urgent-alert-card"
-                  >
+                  <view v-if="msg.replyType === 'URGENT'" class="urgent-alert-card">
                     <view class="urgent-alert-head">
                       <text class="urgent-alert-badge">紧急就医提醒</text>
                       <button
@@ -831,7 +1628,9 @@ async function executeAsk(aiMsgId: number): Promise<void> {
                       {{ msg.urgentNotice || '检测到急危重症风险信号，请立即前往附近医院急诊或拨打 120 急救！' }}
                     </text>
                   </view>
-                  <view class="ai-bubble">{{ msg.content }}</view>
+                  <view class="ai-bubble">
+                    <ConsultMarkdownText :content="msg.content" />
+                  </view>
                   <ConsultSummaryCard
                     v-if="msg.replyType === 'ANALYSIS' && msg.summaryCard"
                     :card="msg.summaryCard"
@@ -842,6 +1641,22 @@ async function executeAsk(aiMsgId: number): Promise<void> {
               </view>
             </view>
           </template>
+          <!-- 历史会话重进：发现未确认请求时提示手动核对，不自动重发 -->
+          <view v-if="unresolvedSnapshot && !loadingMessages" class="unresolved-confirm-bar">
+            <text class="unresolved-confirm-text">检测到该会话有一条提问结果待确认</text>
+            <view class="unresolved-confirm-actions">
+              <button
+                class="btn-reset retry-msg-btn"
+                :disabled="sending || confirmingSnapshot"
+                @click="confirmUnresolvedSnapshot"
+              >
+                确认结果
+              </button>
+              <button class="btn-reset stop-confirm-btn" @click="dismissUnresolvedSnapshot">
+                忽略
+              </button>
+            </view>
+          </view>
         </view>
       </template>
 
@@ -978,7 +1793,15 @@ async function executeAsk(aiMsgId: number): Promise<void> {
               <image class="mic-img" :src="ICON_MIC" mode="aspectFit" />
             </button>
             <button
-              v-if="canSend && !voiceInput.panelVisible.value"
+              v-if="sending && !voiceInput.panelVisible.value"
+              class="btn-reset stop-btn"
+              aria-label="停止生成"
+              @click="handleStopGenerating"
+            >
+              <view class="stop-square" />
+            </button>
+            <button
+              v-else-if="canSend && !voiceInput.panelVisible.value"
               class="btn-reset send-btn"
               aria-label="发送消息"
               @click="handleSend"
@@ -1721,6 +2544,81 @@ async function executeAsk(aiMsgId: number): Promise<void> {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+.stop-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background-color: #334155;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.stop-square {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background-color: #FFFFFF;
+}
+
+.status-note-card {
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.status-note-card.confirm {
+  background-color: #F2F7FF;
+  border: 1px solid #C9E1FF;
+}
+
+.status-note-card.cancelled {
+  background-color: #FFF7E8;
+  border: 1px solid #FFE4BA;
+}
+
+.status-note-text {
+  font-size: 13px;
+  line-height: 1.45;
+  color: #4E5969;
+}
+
+.status-note-actions,
+.unresolved-confirm-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.stop-confirm-btn {
+  padding: 5px 12px;
+  border-radius: 999px;
+  background-color: #F2F3F5;
+  color: #4E5969;
+  font-size: 12.5px;
+}
+
+.unresolved-confirm-bar {
+  background-color: #F2F7FF;
+  border: 1px solid #C9E1FF;
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.unresolved-confirm-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: #1D2129;
 }
 
 .send-img {

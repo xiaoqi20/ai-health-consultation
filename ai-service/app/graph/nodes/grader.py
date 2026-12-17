@@ -5,18 +5,30 @@
 @date 2026-12-04
 """
 
+from collections.abc import Awaitable, Callable
+from dataclasses import asdict
 import re
 from typing import Any
 
+from app.core.logging import get_logger
 from app.graph.state import ConsultGraphState
 from app.services.embeddings import tokenize_medical_text
+from app.services.milvus_store import MilvusStore
 
-# 常见口语高频虚词集合，评估实质医学相关性时予以剔除避免误匹配
+# 相关性评估节点模块日志记录器
+logger = get_logger(__name__)
+
+# 常见口语与泛化高频非医学词集合，评估实质医学相关性时予以剔除避免误匹配
 _STOP_CHUNKS = {
     "请问", "怎么", "什么", "哪些", "如何", "可以", "能否", "应该", "需要",
     "平时", "最近", "一般", "一下", "有点", "比较", "或者", "以及", "注意",
     "是否", "有没有", "怎么回事", "为什么", "吃什么", "怎么办", "问题",
+    "可能", "情况", "时候", "不能", "能不", "基本", "医学", "医生", "医院",
+    "就医", "建议", "检查", "处理", "怎么样", "常见", "主要", "进行", "出现",
 }
+
+# 中文高频助词与虚字匹配正则，避免切分出跨词伪二元组
+_PARTICLE_RE = re.compile(r"[的了是吗呢吧啊呀和与也都就还]")
 
 # 连续中文词段匹配正则（至少两字）
 _CHINESE_RUN_RE = re.compile(r"[\u4e00-\u9fff]{2,}")
@@ -24,10 +36,19 @@ _CHINESE_RUN_RE = re.compile(r"[\u4e00-\u9fff]{2,}")
 # 英文或数字医学标识符匹配正则
 _ASCII_TOKEN_RE = re.compile(r"[a-zA-Z0-9_.-]{2,}")
 
+# 送入生成节点的检索片段总上限
+_MAX_KEPT_CHUNKS = 8
+
+# 主匹配文档最多保留切片数，覆盖完整指南并为主文档外保留至少 2 个辅助切片席位
+_MAX_PRIMARY_DOC_CHUNKS = 6
+
+# 其他辅助匹配文档最多保留切片数，防止跨文档噪声稀释上下文
+_MAX_SECONDARY_DOC_CHUNKS = 2
+
 
 def _extract_salient_terms(text: str) -> set[str]:
     """
-    提取剔除常见口语停用词后的医学实质检索词元集合
+    提取剔除常见口语停用词与助词后的医学实质检索词元集合
 
     @param text 待分析文本
     @return 实质医学词元集合
@@ -36,10 +57,13 @@ def _extract_salient_terms(text: str) -> set[str]:
     """
     if not text:
         return set()
+    # 1、剔除口语高频虚词与常见助词，防止跨边界拼出伪二元组
     cleaned = text.strip()
     for stop in _STOP_CHUNKS:
         cleaned = cleaned.replace(stop, " ")
+    cleaned = _PARTICLE_RE.sub(" ", cleaned)
 
+    # 2、抽取连续中文二元组及有效英文/数字医学标识符（跳过纯年份数字）
     terms: set[str] = set()
     for seg in _CHINESE_RUN_RE.findall(cleaned):
         if len(seg) >= 2:
@@ -48,6 +72,8 @@ def _extract_salient_terms(text: str) -> set[str]:
                 if bigram not in _STOP_CHUNKS:
                     terms.add(bigram)
     for tok in _ASCII_TOKEN_RE.findall(cleaned.lower()):
+        if tok.isdigit() and len(tok) == 4 and tok.startswith(("19", "20")):
+            continue
         terms.add(tok)
 
     if not terms:
@@ -55,71 +81,151 @@ def _extract_salient_terms(text: str) -> set[str]:
     return terms
 
 
+def make_grader_node(
+    milvus_store: MilvusStore | None = None,
+) -> Callable[[ConsultGraphState], Awaitable[dict[str, Any]]]:
+    """
+    构造绑定向量存储服务的检索片段相关性评估与同源切片补全节点
+
+    @param milvus_store 向量存储与同源切片查询服务实例（可选）
+    @return 异步状态图相关性评估节点函数
+    @author xiaoqi
+    @date 2026-12-17
+    """
+
+    async def _node(state: ConsultGraphState) -> dict[str, Any]:
+        """
+        过滤低相关性噪声片段并补全主文档同源上下文；资料不足时明确标记为不足，严禁强行编造医学结论
+
+        @param state 当前问诊图状态字典
+        @return 过滤后的高相关片段与证据充足性判定结果
+        @author xiaoqi
+        @date 2026-12-04
+        """
+        raw_chunks = list(state.get("retrieved_chunks") or [])
+        if not raw_chunks:
+            return {
+                "retrieved_chunks": [],
+                "evidence_sufficient": False,
+                "insufficient_reason": "知识库中暂未检索到与当前问题直接匹配的医学参考片段",
+            }
+
+        # 1、提取提问与改写查询的实质医学关键词集合
+        question_text = str(state.get("question") or "")
+        rewritten_text = str(state.get("rewritten_query") or "")
+        query_terms = _extract_salient_terms(f"{question_text} {rewritten_text}")
+
+        # 2、逐条评估直接锚定资格，并锁定混合检索排序最靠前的主匹配文档
+        analyzed: list[tuple[int, dict[str, Any], int, bool]] = []
+        primary_doc_id = 0
+        for idx, chunk in enumerate(raw_chunks):
+            chunk_text = " ".join(
+                str(chunk.get(k) or "") for k in ("title", "category", "section", "content")
+            )
+            title_text = " ".join(str(chunk.get(k) or "") for k in ("title", "section"))
+            chunk_terms = _extract_salient_terms(chunk_text)
+            title_terms = _extract_salient_terms(title_text)
+            overlap = query_terms & chunk_terms
+            title_overlap = query_terms & title_terms
+            overlap_ratio = len(overlap) / max(1, len(query_terms))
+            is_anchor = (
+                len(overlap) >= 2
+                or (len(query_terms) < 4 and len(overlap) >= 1)
+                or (len(overlap) >= 1 and overlap_ratio >= 0.18)
+                or len(title_overlap) >= 1
+            )
+            doc_id = int(chunk.get("doc_id") or 0)
+            if is_anchor and doc_id > 0 and primary_doc_id == 0:
+                primary_doc_id = doc_id
+            analyzed.append((idx, chunk, doc_id, is_anchor))
+
+        # 3、放行主匹配文档同源伴随章节及其他直接锚定片段，保持混合检索原始相对排序
+        eligible = [
+            (idx, chunk, doc_id)
+            for idx, chunk, doc_id, is_anchor in analyzed
+            if is_anchor or (primary_doc_id > 0 and doc_id == primary_doc_id)
+        ]
+        if not eligible:
+            return {
+                "retrieved_chunks": [],
+                "evidence_sufficient": False,
+                "insufficient_reason": "检索结果与当前健康咨询主题关联度不足",
+            }
+
+        # 4、优先收录主文档已召回切片，并在不足配额时从存储补齐同文档遗漏章节
+        kept: list[dict[str, Any]] = []
+        per_doc_count: dict[int, int] = {}
+        seen_chunk_ids: set[str] = set()
+
+        if primary_doc_id > 0:
+            for _, chunk, doc_id in eligible:
+                if doc_id != primary_doc_id:
+                    continue
+                if per_doc_count.get(doc_id, 0) >= _MAX_PRIMARY_DOC_CHUNKS:
+                    break
+                cid = str(chunk.get("chunk_id") or "")
+                if cid:
+                    seen_chunk_ids.add(cid)
+                per_doc_count[doc_id] = per_doc_count.get(doc_id, 0) + 1
+                kept.append(chunk)
+                if len(kept) >= _MAX_KEPT_CHUNKS:
+                    break
+
+            if milvus_store is not None and per_doc_count.get(primary_doc_id, 0) < _MAX_PRIMARY_DOC_CHUNKS:
+                try:
+                    siblings = await milvus_store.get_chunks_by_doc_id(
+                        primary_doc_id,
+                        limit=_MAX_PRIMARY_DOC_CHUNKS + 2,
+                    )
+                    for item in siblings:
+                        if per_doc_count.get(primary_doc_id, 0) >= _MAX_PRIMARY_DOC_CHUNKS:
+                            break
+                        if len(kept) >= _MAX_KEPT_CHUNKS:
+                            break
+                        if item.chunk_id and item.chunk_id in seen_chunk_ids:
+                            continue
+                        if item.chunk_id:
+                            seen_chunk_ids.add(item.chunk_id)
+                        per_doc_count[primary_doc_id] = per_doc_count.get(primary_doc_id, 0) + 1
+                        kept.append(asdict(item))
+                except Exception as exc:
+                    logger.warning("主文档同源切片补全异常，沿用已召回切片: doc_id=%s err=%s", primary_doc_id, exc)
+
+        # 5、按混合检索原始顺序追加其他直接锚定文档片段，防止无关噪声挤占上下文
+        for _, chunk, doc_id in eligible:
+            if len(kept) >= _MAX_KEPT_CHUNKS:
+                break
+            if primary_doc_id > 0 and doc_id == primary_doc_id:
+                continue
+            if per_doc_count.get(doc_id, 0) >= _MAX_SECONDARY_DOC_CHUNKS:
+                continue
+            per_doc_count[doc_id] = per_doc_count.get(doc_id, 0) + 1
+            kept.append(chunk)
+
+        # 6、无合格片段时显式标记证据不足交由生成节点输出保守安全提示
+        if not kept:
+            return {
+                "retrieved_chunks": [],
+                "evidence_sufficient": False,
+                "insufficient_reason": "检索结果与当前健康咨询主题关联度不足",
+            }
+
+        return {
+            "retrieved_chunks": kept,
+            "evidence_sufficient": True,
+            "insufficient_reason": "",
+        }
+
+    return _node
+
+
 async def grader_node(state: ConsultGraphState) -> dict[str, Any]:
     """
-    过滤低相关性噪声片段；资料不足时明确标记为不足，严禁强行编造医学结论
+    默认无参相关性评估节点，供独立单元测试或静态编译骨架调用
 
     @param state 当前问诊图状态字典
     @return 过滤后的高相关片段与证据充足性判定结果
     @author xiaoqi
     @date 2026-12-04
     """
-    raw_chunks = list(state.get("retrieved_chunks") or [])
-    if not raw_chunks:
-        return {
-            "retrieved_chunks": [],
-            "evidence_sufficient": False,
-            "insufficient_reason": "知识库中暂未检索到与当前问题直接匹配的医学参考片段",
-        }
-
-    # 1、提取提问与改写查询的实质医学关键词集合
-    question_text = str(state.get("question") or "")
-    rewritten_text = str(state.get("rewritten_query") or "")
-    query_terms = _extract_salient_terms(f"{question_text} {rewritten_text}")
-
-    # 2、逐条评估召回片段与查询关键词的实质重合度并剔除噪声
-    scored: list[tuple[float, dict[str, Any]]] = []
-    for chunk in raw_chunks:
-        chunk_text = " ".join(
-            str(chunk.get(k) or "") for k in ("title", "category", "section", "content")
-        )
-        chunk_terms = _extract_salient_terms(chunk_text)
-        overlap = query_terms & chunk_terms
-        overlap_ratio = len(overlap) / max(1, len(query_terms))
-        base_score = float(chunk.get("score") or 0.0)
-
-        if len(overlap) == 0:
-            continue
-        if len(query_terms) >= 4 and len(overlap) < 2 and overlap_ratio < 0.18:
-            continue
-
-        combined_rank = overlap_ratio * 2.0 + base_score
-        scored.append((combined_rank, chunk))
-
-    scored.sort(key=lambda pair: pair[0], reverse=True)
-
-    # 3、压缩至最多 4 条片段，且同一知识文档最多保留 2 条切片避免单一出处占满上下文
-    kept: list[dict[str, Any]] = []
-    per_doc_count: dict[int, int] = {}
-    for _, chunk in scored:
-        doc_id = int(chunk.get("doc_id") or 0)
-        if per_doc_count.get(doc_id, 0) >= 2:
-            continue
-        per_doc_count[doc_id] = per_doc_count.get(doc_id, 0) + 1
-        kept.append(chunk)
-        if len(kept) >= 4:
-            break
-
-    # 4、无合格片段时显式标记证据不足交由生成节点输出保守安全提示
-    if not kept:
-        return {
-            "retrieved_chunks": [],
-            "evidence_sufficient": False,
-            "insufficient_reason": "检索结果与当前健康咨询主题关联度不足",
-        }
-
-    return {
-        "retrieved_chunks": kept,
-        "evidence_sufficient": True,
-        "insufficient_reason": "",
-    }
+    return await make_grader_node()(state)

@@ -9,16 +9,22 @@ import com.aihealth.module.consult.client.AiConsultGatewayRequest;
 import com.aihealth.module.consult.client.AiConsultGatewayResponse;
 import com.aihealth.module.consult.client.AiVoiceGatewayClient;
 import com.aihealth.module.consult.dto.ConsultAskDTO;
+import com.aihealth.module.consult.entity.ConsultAskRequest;
 import com.aihealth.module.consult.entity.ConsultMessage;
 import com.aihealth.module.consult.entity.ConsultMessageAttachment;
 import com.aihealth.module.consult.entity.ConsultSession;
-import com.aihealth.module.consult.enums.ConsultReplyType;
-import com.aihealth.module.consult.enums.ConsultSessionType;
+import com.aihealth.module.consult.enums.ConsultAskStatus;
 import com.aihealth.module.consult.mapper.ConsultMessageAttachmentMapper;
 import com.aihealth.module.consult.mapper.ConsultMessageMapper;
 import com.aihealth.module.consult.mapper.ConsultSessionMapper;
 import com.aihealth.module.consult.service.AudioMetaInspector;
+import com.aihealth.module.consult.service.ConsultAskRequestService;
+import com.aihealth.module.consult.service.ConsultGatewayContextAssembler;
+import com.aihealth.module.consult.service.ConsultGatewayContextAssembler.Preflight;
+import com.aihealth.module.consult.service.ConsultReplyAssembler;
+import com.aihealth.module.consult.service.ConsultReplyAssembler.AssembledReply;
 import com.aihealth.module.consult.service.ConsultService;
+import com.aihealth.module.consult.service.ConsultTextRateLimiter;
 import com.aihealth.module.consult.service.DailyHealthTipCache;
 import com.aihealth.module.consult.service.VoiceRateLimiter;
 import com.aihealth.module.consult.vo.ConsultAttachmentVO;
@@ -34,10 +40,6 @@ import com.aihealth.module.library.service.HealthLibraryService;
 import com.aihealth.module.library.vo.HealthDocVO;
 import com.aihealth.module.library.vo.HealthFileVO;
 import com.aihealth.module.profile.service.HealthProfileService;
-import com.aihealth.module.profile.vo.AllergyItemVO;
-import com.aihealth.module.profile.vo.BasicInfoVO;
-import com.aihealth.module.profile.vo.ChronicDiseaseVO;
-import com.aihealth.module.profile.vo.FamilyHistoryVO;
 import com.aihealth.module.profile.vo.HealthArchiveVO;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
@@ -45,14 +47,15 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import java.io.IOException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
@@ -99,6 +102,9 @@ public class ConsultServiceImpl implements ConsultService {
     private final VoiceRateLimiter voiceRateLimiter;
     private final AudioMetaInspector audioMetaInspector;
     private final AiVoiceGatewayClient aiVoiceGatewayClient;
+    private final ConsultGatewayContextAssembler contextAssembler;
+    private final ConsultAskRequestService askRequestService;
+    private final ConsultTextRateLimiter consultTextRateLimiter;
 
     @Autowired
     public ConsultServiceImpl(
@@ -114,7 +120,10 @@ public class ConsultServiceImpl implements ConsultService {
             TransactionTemplate transactionTemplate,
             VoiceRateLimiter voiceRateLimiter,
             AudioMetaInspector audioMetaInspector,
-            AiVoiceGatewayClient aiVoiceGatewayClient
+            AiVoiceGatewayClient aiVoiceGatewayClient,
+            ConsultGatewayContextAssembler contextAssembler,
+            ConsultAskRequestService askRequestService,
+            ConsultTextRateLimiter consultTextRateLimiter
     ) {
         this.consultSessionMapper = consultSessionMapper;
         this.consultMessageMapper = consultMessageMapper;
@@ -129,6 +138,9 @@ public class ConsultServiceImpl implements ConsultService {
         this.voiceRateLimiter = voiceRateLimiter;
         this.audioMetaInspector = audioMetaInspector;
         this.aiVoiceGatewayClient = aiVoiceGatewayClient;
+        this.contextAssembler = contextAssembler;
+        this.askRequestService = askRequestService;
+        this.consultTextRateLimiter = consultTextRateLimiter;
     }
 
     /**
@@ -205,153 +217,266 @@ public class ConsultServiceImpl implements ConsultService {
         if (docIds.size() + fileIds.size() > MAX_TOTAL_ATTACHMENTS) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "单次提问最多关联 5 份健康资料或附件");
         }
+        String requestId = dto.clientRequestId() == null || dto.clientRequestId().isBlank()
+                ? null
+                : dto.clientRequestId().trim();
+        boolean retry = Boolean.TRUE.equals(dto.retry());
+        String payloadHash = requestId == null
+                ? null
+                : askRequestService.payloadHash(dto.sessionId(), dto.sessionType(), question, docIds, fileIds);
 
-        // 1、事务外预检：校验所关联资料库、临时附件归属权与用户健康档案授权状态
-        List<HealthDocVO> ownedDocs = healthLibraryService.listOwnedDocsByIds(currentUserId, docIds);
-        List<HealthFileVO> ownedFiles = healthLibraryService.listOwnedConsultFilesByIds(currentUserId, fileIds);
-        ConsultSessionType requestedType = ConsultSessionType.resolveOrDefault(dto.sessionType());
-        if (requestedType == ConsultSessionType.GENERAL_QA && (!ownedDocs.isEmpty() || !ownedFiles.isEmpty())) {
-            requestedType = ConsultSessionType.RECORD_ANALYSIS;
+        // 1、已有请求：完成态直接回放，处理中或未显式重试直接拒绝
+        ConsultAskRequest retryRecord = null;
+        if (requestId != null) {
+            Optional<ConsultAskRequest> existingOpt = askRequestService.find(currentUserId, requestId);
+            if (existingOpt.isPresent()) {
+                ConsultAskRequest existing = existingOpt.get();
+                if (!Objects.equals(existing.getPayloadHash(), payloadHash)) {
+                    throw new BusinessException(ErrorCode.CONFLICT);
+                }
+                if (ConsultAskStatus.COMPLETED.matches(existing.getStatus())) {
+                    return askRequestService.replay(currentUserId, existing);
+                }
+                if (ConsultAskStatus.PROCESSING.matches(existing.getStatus())) {
+                    throw new BusinessException(ErrorCode.REQUEST_PROCESSING);
+                }
+                if (!retry) {
+                    throw new BusinessException(ConsultAskStatus.FAILED.matches(existing.getStatus())
+                            ? ErrorCode.REQUEST_FAILED
+                            : ErrorCode.REQUEST_CANCELLED);
+                }
+                if (!askRequestService.claimRetry(existing)) {
+                    throw new BusinessException(ErrorCode.REQUEST_PROCESSING);
+                }
+                retryRecord = askRequestService.find(currentUserId, requestId)
+                        .orElseThrow(() -> new BusinessException(ErrorCode.REQUEST_PROCESSING));
+            }
         }
-        HealthArchiveVO archive = healthProfileService.getHealthArchive(currentUserId);
-        AiConsultGatewayRequest.ProfileSummary profileSummary = toProfileSummaryIfAuthorized(archive);
 
-        // 2、短事务 1：保存用户提问、附件快照并原子递增消息计数（完成后立即释放数据库连接）
-        ConsultSessionType finalSessionType = requestedType;
-        PreparedAskContext prepared = transactionTemplate.execute(status -> {
-            LocalDateTime now = LocalDateTime.now();
-            boolean isNewSession = dto.sessionId() == null;
-            ConsultSession session;
-            if (isNewSession) {
-                session = ConsultSession.create(currentUserId, buildSessionTitle(question), finalSessionType.name(), now);
-                consultSessionMapper.insert(session);
-            } else {
-                session = requireOwnedSession(currentUserId, dto.sessionId());
+        // 2、事务外预检与频控：校验资料附件归属、档案授权并扣减文本提问配额
+        Preflight preflight;
+        try {
+            preflight = contextAssembler.preflight(currentUserId, dto.sessionType(), docIds, fileIds);
+            consultTextRateLimiter.checkAndConsumeMinuteQuota(currentUserId);
+        } catch (RuntimeException ex) {
+            if (retryRecord != null) {
+                askRequestService.markFailed(retryRecord.getId(), retryRecord.getAttemptNo());
             }
+            throw ex;
+        }
 
-            List<AiConsultGatewayRequest.HistoryItem> history = isNewSession
-                    ? List.of()
-                    : loadRecentHistory(session.getId(), currentUserId);
+        // 3、首事务：新请求认领并保存用户消息；显式重试复用原消息，不重复落库
+        ConsultAskRequest retryTarget = retryRecord;
+        PreparedAskContext prepared;
+        if (retryTarget != null) {
+            prepared = prepareRetryContext(currentUserId, retryTarget);
+        } else {
+            try {
+                prepared = transactionTemplate.execute(status -> {
+                    LocalDateTime now = LocalDateTime.now();
+                    ConsultAskRequest record = requestId == null
+                            ? null
+                            : askRequestService.insertProcessing(currentUserId, requestId, payloadHash, 1);
+                    boolean isNewSession = dto.sessionId() == null;
+                    ConsultSession session;
+                    if (isNewSession) {
+                        session = ConsultSession.create(
+                                currentUserId, buildSessionTitle(question), preflight.sessionType().name(), now);
+                        consultSessionMapper.insert(session);
+                    } else {
+                        session = requireOwnedSession(currentUserId, dto.sessionId());
+                    }
+                    List<AiConsultGatewayRequest.HistoryItem> history = isNewSession
+                            ? List.of()
+                            : contextAssembler.loadHistoryBefore(session.getId(), currentUserId, null);
 
-            ConsultMessage userMessage = ConsultMessage.ofUser(session.getId(), currentUserId, question, now);
-            consultMessageMapper.insert(userMessage);
+                    ConsultMessage userMessage = ConsultMessage.ofUser(session.getId(), currentUserId, question, now);
+                    consultMessageMapper.insert(userMessage);
 
-            saveMessageAttachments(currentUserId, userMessage.getId(), ownedDocs, ownedFiles, now);
-            if (!ownedFiles.isEmpty()) {
-                List<Long> boundFileIds = ownedFiles.stream().map(HealthFileVO::fileId).toList();
-                healthLibraryService.markConsultFilesBound(currentUserId, boundFileIds, userMessage.getId());
+                    saveMessageAttachments(
+                            currentUserId, userMessage.getId(), preflight.ownedDocs(), preflight.ownedFiles(), now);
+                    if (!preflight.ownedFiles().isEmpty()) {
+                        List<Long> boundFileIds = preflight.ownedFiles().stream().map(HealthFileVO::fileId).toList();
+                        healthLibraryService.markConsultFilesBound(currentUserId, boundFileIds, userMessage.getId());
+                    }
+
+                    consultSessionMapper.update(
+                            null,
+                            new LambdaUpdateWrapper<ConsultSession>()
+                                    .eq(ConsultSession::getId, session.getId())
+                                    .eq(ConsultSession::getUserId, currentUserId)
+                                    .setSql("message_count = message_count + 1")
+                                    .set(ConsultSession::getLastActiveAt, now)
+                                    .set(ConsultSession::getUpdatedAt, now)
+                    );
+                    if (record != null) {
+                        askRequestService.updatePrepared(record.getId(), session.getId(), userMessage.getId());
+                        record.setSessionId(session.getId());
+                        record.setUserMessageId(userMessage.getId());
+                    }
+                    return new PreparedAskContext(session, userMessage, history, record, 1);
+                });
+            } catch (DuplicateKeyException ex) {
+                ConsultAskRequest concurrent = askRequestService.find(currentUserId, requestId).orElse(null);
+                if (concurrent == null) {
+                    throw new BusinessException(ErrorCode.INTERNAL_ERROR, "保存提问记录失败，请稍后重试");
+                }
+                if (!Objects.equals(concurrent.getPayloadHash(), payloadHash)) {
+                    throw new BusinessException(ErrorCode.CONFLICT);
+                }
+                if (ConsultAskStatus.COMPLETED.matches(concurrent.getStatus())) {
+                    return askRequestService.replay(currentUserId, concurrent);
+                }
+                throw new BusinessException(ErrorCode.REQUEST_PROCESSING);
             }
-
-            // 用数据库原子自增代替内存读改写，防止同一会话并发提问丢失计数
-            consultSessionMapper.update(
-                    null,
-                    new LambdaUpdateWrapper<ConsultSession>()
-                            .eq(ConsultSession::getId, session.getId())
-                            .eq(ConsultSession::getUserId, currentUserId)
-                            .setSql("message_count = message_count + 1")
-                            .set(ConsultSession::getLastActiveAt, now)
-                            .set(ConsultSession::getUpdatedAt, now)
-            );
-            return new PreparedAskContext(session, userMessage, history);
-        });
+        }
         if (prepared == null) {
             throw new BusinessException(ErrorCode.INTERNAL_ERROR, "保存提问记录失败，请稍后重试");
         }
 
-        // 3、事务外调用 AI 网关（耗时操作不占用数据库连接池，透传提取文本与受控文件路径）
-        List<AiConsultGatewayRequest.DocContext> docContexts = buildDocContexts(currentUserId, docIds, ownedDocs);
-        List<AiConsultGatewayRequest.FileContext> fileContexts = buildFileContexts(currentUserId, fileIds, ownedFiles);
-
-        AiConsultGatewayRequest gatewayReq = new AiConsultGatewayRequest(
-                currentUserId,
-                finalSessionType.name(),
-                question,
-                prepared.history(),
-                profileSummary,
-                docContexts,
-                fileContexts
+        // 4、事务外调用 AI 网关（耗时操作不占用数据库连接池）
+        Preflight effective = new Preflight(
+                preflight.ownedDocs(),
+                preflight.ownedFiles(),
+                com.aihealth.module.consult.enums.ConsultSessionType.resolveOrDefault(prepared.session().getSessionType()),
+                preflight.profileSummary()
         );
+        AiConsultGatewayRequest gatewayReq = contextAssembler.buildRequest(
+                currentUserId, effective, question, prepared.history(), docIds, fileIds);
 
         long startNs = System.nanoTime();
-        AiConsultGatewayResponse gatewayResp = aiConsultGatewayClient.consult(gatewayReq);
+        AiConsultGatewayResponse gatewayResp;
+        try {
+            gatewayResp = aiConsultGatewayClient.consult(gatewayReq);
+        } catch (RuntimeException ex) {
+            if (prepared.record() != null) {
+                askRequestService.markFailed(prepared.record().getId(), prepared.attemptNo());
+            }
+            throw ex;
+        }
         int latencyMs = (int) Math.max(1L, (System.nanoTime() - startNs) / 1_000_000L);
 
-        // 4、短事务 2：保存 AI 回复并原子递增消息计数、刷新会话摘要
+        // 5、统一规范化回复，并在幂等记录存在时通过短事务 2 原子保存
+        AssembledReply assembled = ConsultReplyAssembler.assemble(gatewayResp);
         LocalDateTime replyTime = LocalDateTime.now();
-        String rawUrgent = gatewayResp.urgentNotice() == null ? "" : gatewayResp.urgentNotice().trim();
-        ConsultReplyType replyType = ConsultReplyType.resolveOrFallback(
-                gatewayResp.replyType(),
-                gatewayResp.summaryCard(),
-                rawUrgent
+        ConsultMessage aiMessage = ConsultMessage.ofAssistant(
+                prepared.session().getId(),
+                currentUserId,
+                assembled.answerText(),
+                assembled.replyType(),
+                serializeSummaryCard(assembled.summaryCard()),
+                assembled.urgentNotice(),
+                assembled.disclaimer(),
+                gatewayResp.provider(),
+                latencyMs,
+                replyTime
         );
-        ConsultSummaryCardVO finalCard = replyType == ConsultReplyType.ANALYSIS ? gatewayResp.summaryCard() : null;
-        if (replyType == ConsultReplyType.ANALYSIS && finalCard == null) {
-            replyType = ConsultReplyType.TEXT;
+        if (prepared.record() != null) {
+            ConsultMessage saved = askRequestService.saveCompleted(
+                    currentUserId, prepared.record().getId(), prepared.attemptNo(), aiMessage, replyTime);
+            if (saved == null) {
+                ConsultAskRequest current = askRequestService.find(currentUserId, requestId).orElse(null);
+                if (current != null && ConsultAskStatus.COMPLETED.matches(current.getStatus())) {
+                    return askRequestService.replay(currentUserId, current);
+                }
+                throw new BusinessException(ErrorCode.REQUEST_CANCELLED);
+            }
+            log.info("AI 健康问答完成: userId={}, sessionId={}, msgId={}, replyType={}, provider={}, latencyMs={}",
+                    currentUserId, prepared.session().getId(), saved.getId(),
+                    assembled.replyType(), saved.getAiProvider(), saved.getLatencyMs());
+            return buildReplyVO(prepared, saved, assembled, gatewayResp.degraded(), replyTime, requestId);
         }
-        String finalUrgentNotice = replyType == ConsultReplyType.URGENT
-                ? (!rawUrgent.isBlank() ? rawUrgent : AiConsultGatewayClient.HIGH_RISK_URGENT_NOTICE)
-                : "";
-        String finalReplyType = replyType.name();
-        String cardJson = serializeSummaryCard(finalCard);
-        String disclaimer = (gatewayResp.disclaimer() == null || gatewayResp.disclaimer().isBlank())
-                ? AiConsultGatewayClient.STANDARD_DISCLAIMER
-                : gatewayResp.disclaimer();
 
-        ConsultMessage aiMessage = transactionTemplate.execute(status -> {
-            ConsultMessage savedReply = ConsultMessage.ofAssistant(
-                    prepared.session().getId(),
-                    currentUserId,
-                    gatewayResp.answerText(),
-                    finalReplyType,
-                    cardJson,
-                    finalUrgentNotice,
-                    disclaimer,
-                    gatewayResp.provider(),
-                    latencyMs,
-                    replyTime
-            );
-            consultMessageMapper.insert(savedReply);
-
+        ConsultMessage saved = transactionTemplate.execute(status -> {
+            consultMessageMapper.insert(aiMessage);
             consultSessionMapper.update(
                     null,
                     new LambdaUpdateWrapper<ConsultSession>()
                             .eq(ConsultSession::getId, prepared.session().getId())
                             .eq(ConsultSession::getUserId, currentUserId)
                             .setSql("message_count = message_count + 1")
-                            .set(ConsultSession::getLastMessagePreview, abbreviate(gatewayResp.answerText(), 80))
+                            .set(ConsultSession::getLastMessagePreview, abbreviate(assembled.answerText(), 80))
                             .set(ConsultSession::getLastActiveAt, replyTime)
                             .set(ConsultSession::getUpdatedAt, replyTime)
             );
-            return savedReply;
+            return aiMessage;
         });
-        if (aiMessage == null) {
+        if (saved == null) {
             throw new BusinessException(ErrorCode.INTERNAL_ERROR, "保存健康参考回复失败，请稍后重试");
         }
-
         log.info("AI 健康问答完成: userId={}, sessionId={}, msgId={}, replyType={}, provider={}, latencyMs={}",
-                currentUserId, prepared.session().getId(), aiMessage.getId(), finalReplyType, aiMessage.getAiProvider(), latencyMs);
+                currentUserId, prepared.session().getId(), saved.getId(),
+                assembled.replyType(), saved.getAiProvider(), saved.getLatencyMs());
+        return buildReplyVO(prepared, saved, assembled, gatewayResp.degraded(), replyTime, requestId);
+    }
 
+    /**
+     * 显式重试准备：复用原会话与用户消息，不重复落库、绑定附件或计数
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @param record        已受理重试的请求记录
+     * @return 首事务上下文
+     * @author xiaoqi
+     * @date 2026-12-16
+     */
+    private PreparedAskContext prepareRetryContext(Long currentUserId, ConsultAskRequest record) {
+        ConsultSession session = requireOwnedSession(currentUserId, record.getSessionId());
+        ConsultMessage userMessage = consultMessageMapper.selectById(record.getUserMessageId());
+        if (userMessage == null || !currentUserId.equals(userMessage.getUserId())) {
+            askRequestService.markFailed(record.getId(), record.getAttemptNo());
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "原提问记录不可用，请重新发起提问");
+        }
+        List<AiConsultGatewayRequest.HistoryItem> history =
+                contextAssembler.loadHistoryBefore(session.getId(), currentUserId, userMessage.getId());
+        int attemptNo = record.getAttemptNo() == null ? 1 : record.getAttemptNo();
+        return new PreparedAskContext(session, userMessage, history, record, attemptNo);
+    }
+
+    /**
+     * 构建同步问诊返回视图
+     *
+     * @param prepared   首事务上下文
+     * @param saved      已保存的 AI 回复消息
+     * @param assembled  规范化回复字段
+     * @param degraded   是否为安全降级
+     * @param replyTime  回复时间
+     * @param requestId  请求标识（旧客户端为空）
+     * @return 完整回复视图
+     * @author xiaoqi
+     * @date 2026-12-16
+     */
+    private ConsultReplyVO buildReplyVO(
+            PreparedAskContext prepared,
+            ConsultMessage saved,
+            AssembledReply assembled,
+            boolean degraded,
+            LocalDateTime replyTime,
+            String requestId
+    ) {
         return ConsultReplyVO.builder()
                 .sessionId(prepared.session().getId())
                 .userMessageId(prepared.userMessage().getId())
-                .messageId(aiMessage.getId())
+                .messageId(saved.getId())
                 .sessionTitle(prepared.session().getTitle())
                 .sessionType(prepared.session().getSessionType())
-                .replyType(finalReplyType)
-                .answerText(gatewayResp.answerText())
-                .summaryCard(finalCard)
-                .urgentNotice(finalUrgentNotice)
-                .disclaimer(disclaimer)
-                .degraded(gatewayResp.degraded())
+                .replyType(assembled.replyType())
+                .answerText(assembled.answerText())
+                .summaryCard(assembled.summaryCard())
+                .urgentNotice(assembled.urgentNotice())
+                .disclaimer(assembled.disclaimer())
+                .degraded(degraded)
                 .createdAt(DateTimeUtil.formatDateTime(replyTime))
+                .requestId(requestId)
                 .build();
     }
 
-    /** 短事务 1 输出的会话与用户消息上下文 */
+    /** 首事务输出的会话、消息、历史与幂等记录上下文 */
     private record PreparedAskContext(
             ConsultSession session,
             ConsultMessage userMessage,
-            List<AiConsultGatewayRequest.HistoryItem> history
+            List<AiConsultGatewayRequest.HistoryItem> history,
+            ConsultAskRequest record,
+            int attemptNo
     ) {
     }
 
@@ -454,78 +579,6 @@ public class ConsultServiceImpl implements ConsultService {
         return session;
     }
 
-    private List<AiConsultGatewayRequest.DocContext> buildDocContexts(
-            Long currentUserId,
-            List<Long> docIds,
-            List<HealthDocVO> fallbackDocs
-    ) {
-        if (fallbackDocs == null || fallbackDocs.isEmpty()) {
-            return List.of();
-        }
-        List<HealthLibraryService.OwnedDocConsultContext> contexts =
-                healthLibraryService.listOwnedDocContextsByIds(currentUserId, docIds);
-        if (contexts != null && !contexts.isEmpty()) {
-            return contexts.stream()
-                    .map(c -> new AiConsultGatewayRequest.DocContext(
-                            c.docId(),
-                            c.title(),
-                            c.docTypeLabel(),
-                            c.visitDate(),
-                            c.remark(),
-                            c.ocrText(),
-                            c.files() == null ? List.of() : c.files().stream()
-                                    .map(f -> new AiConsultGatewayRequest.FileContext(
-                                            f.fileId(), f.fileName(), f.fileType(), f.filePath(), f.mimeType()))
-                                    .toList()
-                    ))
-                    .toList();
-        }
-        return fallbackDocs.stream()
-                .map(d -> new AiConsultGatewayRequest.DocContext(
-                        d.id(), d.title(), d.docTypeLabel(), d.visitDate(), d.remark()))
-                .toList();
-    }
-
-    private List<AiConsultGatewayRequest.FileContext> buildFileContexts(
-            Long currentUserId,
-            List<Long> fileIds,
-            List<HealthFileVO> fallbackFiles
-    ) {
-        if (fallbackFiles == null || fallbackFiles.isEmpty()) {
-            return List.of();
-        }
-        List<HealthLibraryService.OwnedFileConsultContext> contexts =
-                healthLibraryService.listOwnedConsultFileContextsByIds(currentUserId, fileIds);
-        if (contexts != null && !contexts.isEmpty()) {
-            return contexts.stream()
-                    .map(f -> new AiConsultGatewayRequest.FileContext(
-                            f.fileId(), f.fileName(), f.fileType(), f.filePath(), f.mimeType()))
-                    .toList();
-        }
-        return fallbackFiles.stream()
-                .map(f -> new AiConsultGatewayRequest.FileContext(
-                        f.fileId(), f.fileName(), f.fileType()))
-                .toList();
-    }
-
-    private List<AiConsultGatewayRequest.HistoryItem> loadRecentHistory(Long sessionId, Long currentUserId) {
-        List<ConsultMessage> recent = consultMessageMapper.selectList(
-                new LambdaQueryWrapper<ConsultMessage>()
-                        .eq(ConsultMessage::getSessionId, sessionId)
-                        .eq(ConsultMessage::getUserId, currentUserId)
-                        .orderByDesc(ConsultMessage::getId)
-                        .last("LIMIT 6")
-        );
-        if (recent.isEmpty()) {
-            return List.of();
-        }
-        List<ConsultMessage> chronological = new ArrayList<>(recent);
-        Collections.reverse(chronological);
-        return chronological.stream()
-                .map(m -> new AiConsultGatewayRequest.HistoryItem(m.getRole(), abbreviate(m.getContent(), 300)))
-                .toList();
-    }
-
     private void saveMessageAttachments(
             Long currentUserId,
             Long messageId,
@@ -543,83 +596,6 @@ public class ConsultServiceImpl implements ConsultService {
                     messageId, currentUserId, file.fileId(), abbreviate(file.fileName(), 128), now
             ));
         }
-    }
-
-    /**
-     * 当用户已授权且档案包含有效健康信息时构造脱敏摘要，空档案返回 null 防止误生成引用
-     *
-     * @param archive 当前用户完整健康档案视图
-     * @return 脱敏健康档案摘要（未授权或档案全空时返回 null）
-     * @author xiaoqi
-     * @date 2026-12-01
-     */
-    private AiConsultGatewayRequest.ProfileSummary toProfileSummaryIfAuthorized(HealthArchiveVO archive) {
-        if (archive == null || archive.basicInfo() == null || !archive.basicInfo().aiReadAuthorized()) {
-            return null;
-        }
-        BasicInfoVO basic = archive.basicInfo();
-        String gender = normalizeProfileMarker(basic.gender());
-        String bloodType = normalizeProfileMarker(basic.bloodType());
-        String heightCm = basic.heightCm() == null ? "" : basic.heightCm().toPlainString();
-        String weightKg = basic.weightKg() == null ? "" : basic.weightKg().toPlainString();
-        List<String> allergies = normalizeProfileItems(
-                archive.allergies() == null ? null : archive.allergies().stream().map(AllergyItemVO::allergenName).toList()
-        );
-        List<String> chronics = normalizeProfileItems(
-                archive.chronicDiseases() == null ? null : archive.chronicDiseases().stream().map(ChronicDiseaseVO::diseaseName).toList()
-        );
-        List<String> families = normalizeProfileItems(
-                archive.familyHistories() == null ? null : archive.familyHistories().stream().map(FamilyHistoryVO::diseaseName).toList()
-        );
-
-        AiConsultGatewayRequest.ProfileSummary summary = new AiConsultGatewayRequest.ProfileSummary(
-                gender,
-                bloodType,
-                heightCm,
-                weightKg,
-                allergies,
-                chronics,
-                families
-        );
-        return summary.hasMeaningfulContent() ? summary : null;
-    }
-
-    /**
-     * 将性别或血型中的未填写占位值归一化为空字符串
-     *
-     * @param raw 原始枚举或文本值
-     * @return 清洗后的有效文本（无效或占位值返回空串）
-     * @author xiaoqi
-     * @date 2026-12-07
-     */
-    private String normalizeProfileMarker(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return "";
-        }
-        String trimmed = raw.trim();
-        if ("UNKNOWN".equalsIgnoreCase(trimmed) || "未知".equals(trimmed)) {
-            return "";
-        }
-        return trimmed;
-    }
-
-    /**
-     * 过滤病史或过敏史文本列表中的空值与纯空白项并去除首尾空格
-     *
-     * @param items 原始文本列表
-     * @return 清洗后的非空不可变列表
-     * @author xiaoqi
-     * @date 2026-12-07
-     */
-    private List<String> normalizeProfileItems(List<String> items) {
-        if (items == null || items.isEmpty()) {
-            return List.of();
-        }
-        return items.stream()
-                .filter(Objects::nonNull)
-                .map(String::trim)
-                .filter(item -> !item.isEmpty())
-                .toList();
     }
 
     private String serializeSummaryCard(ConsultSummaryCardVO card) {

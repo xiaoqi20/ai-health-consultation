@@ -114,7 +114,8 @@ async def load_seed_documents(
             logger.warning("种子文档缺失，已跳过: %s", spec.filename)
             continue
 
-        # 2、构造标准入库请求并在线程池执行文档切片
+        # 2、构造标准入库请求并在线程池执行文档切片（内置种子直接以正文传入，不走外部路径白名单）
+        seed_text = await asyncio.to_thread(file_path.read_text, encoding="utf-8")
         req = RagDocIndexRequest(
             doc_id=spec.doc_id,
             title=spec.title,
@@ -122,7 +123,7 @@ async def load_seed_documents(
             source=spec.source,
             version=spec.version,
             file_ext="md",
-            file_path=str(file_path),
+            raw_text=seed_text,
             updated_at="2026-12-04 00:00:00",
         )
         chunks = await asyncio.to_thread(parser.parse_and_split, req)

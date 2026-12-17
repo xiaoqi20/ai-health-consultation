@@ -20,14 +20,19 @@ import com.aihealth.module.consult.client.AiConsultGatewayClient;
 import com.aihealth.module.consult.client.AiConsultGatewayRequest;
 import com.aihealth.module.consult.client.AiVoiceGatewayClient;
 import com.aihealth.module.consult.dto.ConsultAskDTO;
+import com.aihealth.module.consult.entity.ConsultAskRequest;
 import com.aihealth.module.consult.entity.ConsultMessage;
 import com.aihealth.module.consult.entity.ConsultMessageAttachment;
 import com.aihealth.module.consult.entity.ConsultSession;
 import com.aihealth.module.consult.entity.DailyHealthTip;
+import com.aihealth.module.consult.mapper.ConsultAskRequestMapper;
 import com.aihealth.module.consult.mapper.ConsultMessageAttachmentMapper;
 import com.aihealth.module.consult.mapper.ConsultMessageMapper;
 import com.aihealth.module.consult.mapper.ConsultSessionMapper;
 import com.aihealth.module.consult.mapper.DailyHealthTipMapper;
+import com.aihealth.module.consult.service.ConsultAskRequestService;
+import com.aihealth.module.consult.service.ConsultGatewayContextAssembler;
+import com.aihealth.module.consult.service.ConsultTextRateLimiter;
 import com.aihealth.module.consult.service.DailyHealthTipCache;
 import com.aihealth.module.consult.service.impl.ConsultServiceImpl;
 import com.aihealth.module.consult.vo.ConsultHomeVO;
@@ -88,6 +93,8 @@ class ConsultServiceImplTest {
     @Mock
     private DailyHealthTipMapper dailyHealthTipMapper;
     @Mock
+    private ConsultAskRequestMapper askRequestMapper;
+    @Mock
     private HealthProfileService healthProfileService;
     @Mock
     private HealthLibraryService healthLibraryService;
@@ -110,6 +117,7 @@ class ConsultServiceImplTest {
         TableInfoHelper.initTableInfo(assistant, ConsultSession.class);
         TableInfoHelper.initTableInfo(assistant, ConsultMessage.class);
         TableInfoHelper.initTableInfo(assistant, ConsultMessageAttachment.class);
+        TableInfoHelper.initTableInfo(assistant, ConsultAskRequest.class);
         TableInfoHelper.initTableInfo(assistant, DailyHealthTip.class);
     }
 
@@ -144,6 +152,11 @@ class ConsultServiceImplTest {
                 dailyHealthTipMapper, redisClient, cacheProps, objectMapper);
         voiceRateLimiter = new VoiceRateLimiter();
         audioMetaInspector = new AudioMetaInspector();
+        ConsultGatewayContextAssembler contextAssembler =
+                new ConsultGatewayContextAssembler(healthProfileService, healthLibraryService, consultMessageMapper);
+        ConsultAskRequestService askRequestService = new ConsultAskRequestService(
+                askRequestMapper, consultSessionMapper, consultMessageMapper, transactionTemplate, objectMapper);
+        ConsultTextRateLimiter consultTextRateLimiter = new ConsultTextRateLimiter();
         consultService = new ConsultServiceImpl(
                 consultSessionMapper,
                 consultMessageMapper,
@@ -157,7 +170,10 @@ class ConsultServiceImplTest {
                 transactionTemplate,
                 voiceRateLimiter,
                 audioMetaInspector,
-                aiVoiceGatewayClient
+                aiVoiceGatewayClient,
+                contextAssembler,
+                askRequestService,
+                consultTextRateLimiter
         );
     }
 
@@ -218,7 +234,9 @@ class ConsultServiceImplTest {
                 "GENERAL_QA",
                 "请帮我结合血常规和胸片看下需要注意什么",
                 List.of(12L),
-                List.of(88L)
+                List.of(88L),
+                null,
+                null
         ));
 
         assertThat(reply1.sessionId()).isEqualTo(500L);
@@ -257,7 +275,9 @@ class ConsultServiceImplTest {
                 "SYMPTOM_ANALYSIS",
                 "现在突然感觉胸痛而且有点呼吸困难",
                 List.of(),
-                List.of()
+                List.of(),
+                null,
+                null
         ));
 
         assertThat(reply2.replyType()).isEqualTo("URGENT");
@@ -376,7 +396,9 @@ class ConsultServiceImplTest {
                 "GENERAL_QA",
                 "请帮我综合分析最近容易疲劳是什么原因？",
                 List.of(),
-                List.of()
+                List.of(),
+                null,
+                null
         ));
 
         ArgumentCaptor<AiConsultGatewayRequest> captor = ArgumentCaptor.forClass(AiConsultGatewayRequest.class);
@@ -418,7 +440,9 @@ class ConsultServiceImplTest {
                 "GENERAL_QA",
                 "请结合我的档案分析日常作息和饮食有什么建议？",
                 List.of(),
-                List.of()
+                List.of(),
+                null,
+                null
         ));
 
         ArgumentCaptor<AiConsultGatewayRequest> captor = ArgumentCaptor.forClass(AiConsultGatewayRequest.class);
@@ -510,7 +534,7 @@ class ConsultServiceImplTest {
         }).when(consultMessageMapper).insert(any(ConsultMessage.class));
 
         consultService.ask(101L, new ConsultAskDTO(
-                null, "RECORD_ANALYSIS", "请结合报告解释血糖结果", List.of(31L), List.of(91L)
+                null, "RECORD_ANALYSIS", "请结合报告解释血糖结果", List.of(31L), List.of(91L), null, null
         ));
 
         ArgumentCaptor<AiConsultGatewayRequest> captor = ArgumentCaptor.forClass(AiConsultGatewayRequest.class);

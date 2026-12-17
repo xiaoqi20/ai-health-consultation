@@ -11,7 +11,7 @@ from langgraph.graph.state import CompiledStateGraph
 from app.core.config import Settings
 from app.graph.nodes.document_extractor import make_document_extractor_node
 from app.graph.nodes.generator import make_generator_node
-from app.graph.nodes.grader import grader_node
+from app.graph.nodes.grader import make_grader_node
 from app.graph.nodes.guardrail import guardrail_node
 from app.graph.nodes.retriever import make_retriever_node
 from app.graph.nodes.rewriter import make_rewriter_node
@@ -82,7 +82,7 @@ def build_consult_graph(
             settings=settings,
         ),
     )
-    workflow.add_node("grader", grader_node)
+    workflow.add_node("grader", make_grader_node(milvus_store=milvus_store))
     workflow.add_node("generator", make_generator_node(llm_client=llm_client, settings=settings))
 
     # 2、配置入口边、急危重症短路条件边及资料提取-改写-检索-评估-生成流转边

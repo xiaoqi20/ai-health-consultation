@@ -11,6 +11,7 @@ from typing import Any
 from app.core.config import Settings
 from app.core.logging import get_logger
 from app.graph.state import ConsultGraphState
+from app.graph.streaming import emit_stage
 from app.schemas.document import DocumentFileInput, DocumentParseRequest, LabItem
 from app.services.medical_doc_parser import MedicalDocumentParser, redact_medical_pii
 
@@ -111,6 +112,10 @@ def make_document_extractor_node(
         warnings: list[str] = []
         parsed_docs: list[dict[str, Any]] = []
         parsed_files: list[dict[str, Any]] = []
+
+        # 0、存在关联资料或本次上传附件时，上报真实的资料读取阶段
+        if state.get("library_docs") or state.get("uploaded_files"):
+            emit_stage(state, "reading_docs")
 
         # 1、优先处理健康资料库关联记录：已有预解析文本直接脱敏复用，否则按预算实时抽取附件
         for doc in state.get("library_docs") or []:

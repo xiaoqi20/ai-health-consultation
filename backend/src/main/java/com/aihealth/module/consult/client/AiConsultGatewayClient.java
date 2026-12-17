@@ -108,6 +108,18 @@ public class AiConsultGatewayClient {
     }
 
     /**
+     * 构造流式链路上游不可用时的安全降级模板响应（不调用远端模型）
+     *
+     * @param request 脱敏后的问诊上下文请求
+     * @return 标记降级的合规文本响应
+     * @author xiaoqi
+     * @date 2026-12-16
+     */
+    public AiConsultGatewayResponse fallback(AiConsultGatewayRequest request) {
+        return buildLocalSafeReply(request, "fallback", true);
+    }
+
+    /**
      * 调用 ai-service，首次失败后对可重试错误快速重试一次（4xx 配置类错误不重试）
      *
      * @param request    问诊请求上下文

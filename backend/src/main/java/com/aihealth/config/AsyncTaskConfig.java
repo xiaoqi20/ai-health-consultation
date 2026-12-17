@@ -59,6 +59,27 @@ public class AsyncTaskConfig {
     }
 
     /**
+     * 构造 AI 文本问诊流式代理线程池：单实例 16 路并发、最多排队 8 个，队列满提前拒绝
+     *
+     * @return 文本问诊流式任务执行器
+     * @author xiaoqi
+     * @date 2026-12-16
+     */
+    @Bean("consultStreamExecutor")
+    public Executor consultStreamExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(16);
+        executor.setMaxPoolSize(16);
+        executor.setQueueCapacity(8);
+        executor.setThreadNamePrefix("consult-stream-");
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(30);
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
+        executor.initialize();
+        return executor;
+    }
+
+    /**
      * 构造健康资料多模态解析专用线程池，异步执行病历与化验单提取任务
      *
      * @return 健康资料后台解析任务执行器

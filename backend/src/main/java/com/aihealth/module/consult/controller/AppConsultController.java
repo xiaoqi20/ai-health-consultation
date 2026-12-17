@@ -3,7 +3,12 @@ package com.aihealth.module.consult.controller;
 import com.aihealth.common.result.PageVO;
 import com.aihealth.common.result.Result;
 import com.aihealth.module.consult.dto.ConsultAskDTO;
+import com.aihealth.module.consult.dto.ConsultCancelDTO;
 import com.aihealth.module.consult.service.ConsultService;
+import com.aihealth.module.consult.service.ConsultStreamService;
+import com.aihealth.module.consult.service.ConsultStreamSink;
+import com.aihealth.module.consult.service.SseEmitterStreamSink;
+import com.aihealth.module.consult.vo.ConsultCancelVO;
 import com.aihealth.module.consult.vo.ConsultHomeVO;
 import com.aihealth.module.consult.vo.ConsultMessageVO;
 import com.aihealth.module.consult.vo.ConsultReplyVO;
@@ -13,6 +18,7 @@ import com.aihealth.module.library.vo.HealthFileVO;
 import com.aihealth.security.SecurityUserContext;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import java.util.List;
@@ -26,6 +32,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 患者端 AI 健康问一问接口控制器（/api/app/consult/**，全接口强制归属权隔离）
@@ -38,10 +46,21 @@ import org.springframework.web.multipart.MultipartFile;
 @RequestMapping("/api/app/consult")
 public class AppConsultController {
 
-    private final ConsultService consultService;
+    /** 流式问诊连接兜底超时（毫秒），业务总预算由服务端看门狗控制 */
+    private static final long STREAM_EMITTER_TIMEOUT_MS = 190_000L;
 
-    public AppConsultController(ConsultService consultService) {
+    private final ConsultService consultService;
+    private final ConsultStreamService consultStreamService;
+    private final ObjectMapper objectMapper;
+
+    public AppConsultController(
+            ConsultService consultService,
+            ConsultStreamService consultStreamService,
+            ObjectMapper objectMapper
+    ) {
         this.consultService = consultService;
+        this.consultStreamService = consultStreamService;
+        this.objectMapper = objectMapper;
     }
 
     /**
@@ -108,6 +127,41 @@ public class AppConsultController {
     public Result<ConsultReplyVO> ask(@Valid @RequestBody ConsultAskDTO dto) {
         Long userId = SecurityUserContext.getCurrentUserId();
         return Result.ok(consultService.ask(userId, dto));
+    }
+
+    /**
+     * 发起 AI 健康提问（SSE 流式返回）
+     *
+     * @param dto 提问文本、请求标识与关联资料/附件 ID
+     * @return SSE 事件流（meta / stage / delta / done / error）
+     * @author xiaoqi
+     * @date 2026-12-16
+     */
+    @Operation(summary = "发起 AI 健康提问（流式）", description = "需 ROLE_USER 鉴权；建流前校验失败返回统一 JSON 错误，建流后仅发送 SSE 事件")
+    @PostMapping("/ask/stream")
+    public SseEmitter askStream(@Valid @RequestBody ConsultAskDTO dto, HttpServletResponse response) {
+        Long userId = SecurityUserContext.getCurrentUserId();
+        response.setHeader("Cache-Control", "no-cache, no-store, no-transform");
+        response.setHeader("X-Accel-Buffering", "no");
+        SseEmitter emitter = new SseEmitter(STREAM_EMITTER_TIMEOUT_MS);
+        ConsultStreamSink sink = new SseEmitterStreamSink(emitter, objectMapper);
+        consultStreamService.startStream(userId, dto, sink);
+        return emitter;
+    }
+
+    /**
+     * 停止本人正在生成的回答（已完成时保留回复，不删除）
+     *
+     * @param dto 客户端请求标识
+     * @return 停止后的请求终态
+     * @author xiaoqi
+     * @date 2026-12-16
+     */
+    @Operation(summary = "停止生成 AI 回答", description = "需 ROLE_USER 鉴权；仅允许取消本人请求，重复取消安全")
+    @PostMapping("/ask/cancel")
+    public Result<ConsultCancelVO> cancel(@Valid @RequestBody ConsultCancelDTO dto) {
+        Long userId = SecurityUserContext.getCurrentUserId();
+        return Result.ok(consultStreamService.cancel(userId, dto));
     }
 
     /**

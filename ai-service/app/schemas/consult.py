@@ -182,7 +182,7 @@ class ConsultSummaryCard(CamelModel):
 
 class ConsultGatewayResponse(CamelModel):
     """
-    AI 问诊与病历参考分析内部调用出参
+    AI 问诊与病历参考分析内部调用出参（同时作为内部流式问诊 result 终态事件载荷，不含数据库消息 ID）
 
     @param reply_type 单次回复类型（TEXT / CLARIFICATION / ANALYSIS / URGENT）
     @param answer_text 健康参考正文

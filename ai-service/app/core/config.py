@@ -137,7 +137,7 @@ class Settings(BaseSettings):
         description="医学文档切片重叠字符数",
     )
     rag_top_k: int = Field(
-        default=4,
+        default=10,
         ge=1,
         le=10,
         description="混合检索压缩召回条数",

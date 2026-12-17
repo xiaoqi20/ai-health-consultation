@@ -13,8 +13,9 @@ import pytest
 
 from app.core.config import Settings
 from app.core.security import INTERNAL_TOKEN_HEADER
+from app.graph.nodes.grader import grader_node, make_grader_node
 from app.schemas.rag import RagDocIndexRequest
-from app.services.document_parser import DocumentParser
+from app.services.document_parser import DocumentParser, ParsedChunk
 from app.services.embeddings import EmbeddingService
 from app.services.milvus_store import MilvusStore
 from tests.conftest import TEST_INTERNAL_TOKEN
@@ -307,5 +308,204 @@ async def test_milvus_store_passes_token_to_async_client(monkeypatch: pytest.Mon
         "token": "demo-token",
         "timeout": 20.0,
     }
+
+    await store.close()
+
+
+async def test_grader_retains_primary_doc_companions_and_rejects_no_evidence() -> None:
+    """
+    校验相关性筛选节点保留主文档伴随章节切片并保持原始顺序，同时准确拒答无依据问题
+
+    @return None
+    @author xiaoqi
+    @date 2026-12-17
+    """
+    # 1、主文档中即使某些关键护理/急救切片字面重合低甚至为 0，也应随主文档一并按原序保留
+    diarrhea_chunks = [
+        {
+            "chunk_id": "19_0",
+            "doc_id": 19,
+            "title": "急性腹泻：补液、饮食与就医指征",
+            "category": "内科",
+            "section": "急性腹泻的常见原因",
+            "content": "每日排便3次及以上，大便呈水样，容易因脱水出现电解质紊乱。",
+            "score": 0.032,
+        },
+        {
+            "chunk_id": "19_1",
+            "doc_id": 19,
+            "title": "急性腹泻：补液、饮食与就医指征",
+            "category": "内科",
+            "section": "居家护理：补液和饮食是关键",
+            "content": "首选口服补液盐III，按说明书冲配少量多次服用，避免果汁或碳酸饮料。",
+            "score": 0.031,
+        },
+        {
+            "chunk_id": "19_2",
+            "doc_id": 19,
+            "title": "急性腹泻：补液、饮食与就医指征",
+            "category": "内科",
+            "section": "等待急救时的正确做法",
+            "content": "若出现意识模糊或无法进水，请及时联系急诊人员并注意平卧观察。",
+            "score": 0.030,
+        },
+        {
+            "chunk_id": "19_3",
+            "doc_id": 19,
+            "title": "急性腹泻：补液、饮食与就医指征",
+            "category": "内科",
+            "section": "需要尽快就医的信号",
+            "content": "伴高热、血便、尿量明显减少或长时间无尿时应立即就诊。",
+            "score": 0.029,
+        },
+    ]
+    kept_res = await grader_node(
+        {
+            "question": "拉肚子两天水样便，口干尿少怎么补液？",
+            "rewritten_query": "拉肚子两天水样便，口干尿少怎么补液？",
+            "retrieved_chunks": diarrhea_chunks,
+        }
+    )
+    assert kept_res["evidence_sufficient"] is True
+    assert [item["chunk_id"] for item in kept_res["retrieved_chunks"]] == [
+        "19_0",
+        "19_1",
+        "19_2",
+        "19_3",
+    ]
+
+    # 2、无依据问题即使候选中混入同年份或泛化词“基本原则”，也应判定证据不足
+    no_evidence_cases = [
+        (
+            "2026年诺贝尔医学奖颁给了谁？",
+            [
+                {
+                    "chunk_id": "17_4",
+                    "doc_id": 17,
+                    "title": "孕期与哺乳期常见用药安全",
+                    "category": "用药安全",
+                    "section": "常见误区",
+                    "content": "来源：健康科普（2026-10-17），请咨询专业医师。",
+                    "score": 0.029,
+                }
+            ],
+        ),
+        (
+            "量子纠缠的基本原理是什么？",
+            [
+                {
+                    "chunk_id": "9_0",
+                    "doc_id": 9,
+                    "title": "儿童常见用药安全与误区：儿童不是“成人减半”",
+                    "category": "用药安全",
+                    "section": "儿童用药的基本原则",
+                    "content": "儿童用药的基本原则是严格按体重和医嘱核对剂量。",
+                    "score": 0.028,
+                }
+            ],
+        ),
+    ]
+    for question, candidates in no_evidence_cases:
+        res = await grader_node(
+            {
+                "question": question,
+                "rewritten_query": question,
+                "retrieved_chunks": candidates,
+            }
+        )
+        assert res["evidence_sufficient"] is False
+        assert res["retrieved_chunks"] == []
+
+
+async def test_grader_expands_missing_primary_doc_siblings_from_store() -> None:
+    """
+    校验主文档仅部分切片进入初始候选时自动补全同源章节，且无依据问题不触发任何补全
+
+    @return None
+    @author xiaoqi
+    @date 2026-12-17
+    """
+    settings = Settings(ai_provider="mock", milvus_enabled=False, ai_internal_token=TEST_INTERNAL_TOKEN)
+    store = MilvusStore(settings)
+    await store.initialize()
+
+    # 1、构造 5 条切片的同源知识文档写入内存存储（特意覆盖第 4 篇“等待急救时的正确做法”）
+    sections = [
+        ("呕血、黑便提示什么", "柏油样黑便常提示上消化道出血。"),
+        ("需要区分的情况", "动物血或铁剂可能导致大便发黑。"),
+        ("出现这些情况，立即拨打 120 或急诊", "伴头晕心慌或冷汗时应立即拨打120。"),
+        ("等待急救时的正确做法", "等待救护车期间平卧休息，呕吐时将头偏向一侧。"),
+        ("常见误区", "不要自行服用止痛药或驾车前往医院。"),
+    ]
+    chunks = [
+        ParsedChunk(
+            chunk_id=f"66_{idx}",
+            doc_id=66,
+            title="呕血与黑便：消化道出血的识别与急救",
+            category="急诊提示",
+            section=sec,
+            updated_at="2026-12-17",
+            content=content,
+        )
+        for idx, (sec, content) in enumerate(sections)
+    ]
+    await store.upsert_chunks(chunks, [[0.1] * 8 for _ in chunks])
+
+    grade_node = make_grader_node(milvus_store=store)
+
+    # 2、仅传入 2 条初始候选时，应自动补全同文档剩余 3 条切片并包含“等待急救时的正确做法”
+    initial_candidates = [
+        {
+            "chunk_id": "66_0",
+            "doc_id": 66,
+            "title": "呕血与黑便：消化道出血的识别与急救",
+            "category": "急诊提示",
+            "section": "呕血、黑便提示什么",
+            "content": "柏油样黑便常提示上消化道出血。",
+            "score": 0.032,
+        },
+        {
+            "chunk_id": "66_2",
+            "doc_id": 66,
+            "title": "呕血与黑便：消化道出血的识别与急救",
+            "category": "急诊提示",
+            "section": "出现这些情况，立即拨打 120 或急诊",
+            "content": "伴头晕心慌或冷汗时应立即拨打120。",
+            "score": 0.031,
+        },
+    ]
+    expanded = await grade_node(
+        {
+            "question": "大便发黑像柏油，还头晕心慌怎么回事？",
+            "rewritten_query": "大便发黑像柏油，还头晕心慌怎么回事？",
+            "retrieved_chunks": initial_candidates,
+        }
+    )
+    assert expanded["evidence_sufficient"] is True
+    kept = expanded["retrieved_chunks"]
+    assert len(kept) == 5
+    assert [item["chunk_id"] for item in kept[:2]] == ["66_0", "66_2"]
+    assert any(item["section"] == "等待急救时的正确做法" for item in kept)
+
+    # 3、无依据问题即使存在同存储文档，也不得触发同源补全
+    unrelated = await grade_node(
+        {
+            "question": "今天广州的天气怎么样？",
+            "rewritten_query": "今天广州的天气怎么样？",
+            "retrieved_chunks": [
+                {
+                    "chunk_id": "66_0",
+                    "doc_id": 66,
+                    "title": "呕血与黑便：消化道出血的识别与急救",
+                    "category": "急诊提示",
+                    "section": "呕血、黑便提示什么",
+                    "content": "柏油样黑便常提示上消化道出血。",
+                    "score": 0.032,
+                }
+            ],
+        }
+    )
+    assert unrelated["evidence_sufficient"] is False
+    assert unrelated["retrieved_chunks"] == []
 
     await store.close()

@@ -69,6 +69,7 @@ def create_container(settings: Settings) -> AppContainer:
     document_parser = DocumentParser(
         chunk_size=settings.rag_chunk_size,
         chunk_overlap=settings.rag_chunk_overlap,
+        allowed_root=settings.resolved_upload_root,
     )
     medical_doc_parser = MedicalDocumentParser(settings=settings, vlm_client=vlm_client)
 

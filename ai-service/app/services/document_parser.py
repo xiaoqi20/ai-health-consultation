@@ -60,17 +60,24 @@ class DocumentParser:
     @date 2026-12-04
     """
 
-    def __init__(self, chunk_size: int = 420, chunk_overlap: int = 50) -> None:
+    def __init__(
+        self,
+        chunk_size: int = 420,
+        chunk_overlap: int = 50,
+        allowed_root: Path | None = None,
+    ) -> None:
         """
         初始化医学文档切分器并配置中文标点优先分隔符
 
         @param chunk_size 目标切片字符上限
         @param chunk_overlap 相邻切片重叠字符数
+        @param allowed_root 允许读取本地文件的安全根目录白名单（为空时不限制）
         @author xiaoqi
         @date 2026-12-04
         """
         self._chunk_size = max(150, chunk_size)
         self._chunk_overlap = min(max(0, chunk_overlap), self._chunk_size // 2)
+        self._allowed_root = allowed_root.expanduser().resolve() if allowed_root is not None else None
         self._splitter = RecursiveCharacterTextSplitter(
             chunk_size=self._chunk_size,
             chunk_overlap=self._chunk_overlap,
@@ -168,6 +175,22 @@ class DocumentParser:
             raise ValueError("文档正文为空，无法生成知识切片")
         return chunks
 
+    def _resolve_safe_file_path(self, raw_path: str) -> Path:
+        """
+        校验并解析本地知识库文档文件路径，防止目录穿越读取越界系统文件
+
+        @param raw_path 待校验的本地文件路径字符串
+        @return 规范化后的安全文件绝对路径
+        @author xiaoqi
+        @date 2026-12-17
+        """
+        candidate = Path(raw_path.strip()).expanduser().resolve()
+        if self._allowed_root is not None and not candidate.is_relative_to(self._allowed_root):
+            raise ValueError("知识库文档文件路径超出允许读取的安全根目录范围")
+        if not candidate.exists() or not candidate.is_file():
+            raise FileNotFoundError(f"知识库文档文件不存在: {candidate.name}")
+        return candidate
+
     def _extract_sections(self, request: RagDocIndexRequest) -> list[tuple[str, str]]:
         """
         按文档来源与格式提取带章节名称的正文段落列表
@@ -183,9 +206,7 @@ class DocumentParser:
         if not request.file_path or not request.file_path.strip():
             raise ValueError("必须提供待解析的文件路径或纯文本内容")
 
-        file_path = Path(request.file_path.strip())
-        if not file_path.exists() or not file_path.is_file():
-            raise FileNotFoundError(f"知识库文档文件不存在: {file_path}")
+        file_path = self._resolve_safe_file_path(request.file_path)
 
         if request.file_ext == "pdf":
             return self._read_pdf_sections(file_path)
@@ -218,9 +239,7 @@ class DocumentParser:
         if not request.file_path or not request.file_path.strip():
             raise ValueError("必须提供待解析的文件路径或纯文本内容")
 
-        file_path = Path(request.file_path.strip())
-        if not file_path.exists() or not file_path.is_file():
-            raise FileNotFoundError(f"知识库文档文件不存在: {file_path}")
+        file_path = self._resolve_safe_file_path(request.file_path)
 
         if request.file_ext == "pdf":
             return await self._read_pdf_sections_async(
