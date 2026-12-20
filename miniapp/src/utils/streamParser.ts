@@ -421,6 +421,16 @@ export function parseConsultStreamFrame(frame: RawSseFrame): ConsultStreamEvent 
         replyType === 'URGENT' && typeof obj.urgentNotice === 'string'
           ? obj.urgentNotice
           : ''
+      const quickReplies: string[] = []
+      if (replyType !== 'URGENT' && Array.isArray(obj.quickReplies)) {
+        for (const item of obj.quickReplies) {
+          if (typeof item !== 'string') continue
+          const cleaned = item.trim().replace(/\s+/g, ' ')
+          if (!cleaned || cleaned.length > 40 || quickReplies.includes(cleaned)) continue
+          quickReplies.push(cleaned)
+          if (quickReplies.length >= 3) break
+        }
+      }
       const data: ConsultStreamDoneEvent = {
         requestId: typeof obj.requestId === 'string' ? obj.requestId : '',
         sessionId: obj.sessionId,
@@ -438,6 +448,7 @@ export function parseConsultStreamFrame(frame: RawSseFrame): ConsultStreamEvent 
             : DEFAULT_DISCLAIMER,
         degraded: Boolean(obj.degraded),
         createdAt: typeof obj.createdAt === 'string' ? obj.createdAt : '',
+        quickReplies,
       }
       return { event: 'done', data }
     }

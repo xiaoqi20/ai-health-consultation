@@ -37,6 +37,46 @@ _CONTEXT_DEICTIC_MARKERS = (
     "怎么办",
 )
 
+# 高频中文医学口语向规范检索术语的轻量扩展词典（供 CRAG 证据不足时零耗时首轮扩展）
+_COLLOQUIAL_MEDICAL_EXPANSIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("拉肚子", ("急性腹泻", "补液")),
+    ("发烧", ("发热", "退热")),
+    ("心梗", ("心肌梗死",)),
+    ("脑梗", ("脑卒中",)),
+    ("糖化", ("糖化血红蛋白", "血糖管理")),
+    ("降压药", ("高血压", "用药")),
+    ("感冒药", ("上呼吸道感染", "用药")),
+    ("化验单", ("检查报告", "检验")),
+    ("体检单", ("检查报告", "解读")),
+    ("血压高", ("高血压", "居家监测")),
+    ("血糖高", ("糖尿病", "血糖管理")),
+    ("吃错药", ("用药安全", "药物")),
+)
+
+
+def expand_colloquial_medical_query(text: str) -> str:
+    """
+    基于轻量口语词典为查询补充规范医学同义术语，仅追加原查询尚未包含的词条
+
+    @param text 原始或初轮检索查询文本
+    @return 扩展后的查询文本（无新增术语时原样返回）
+    @author xiaoqi
+    @date 2026-12-20
+    """
+    base = (text or "").strip()
+    if not base:
+        return ""
+    additions: list[str] = []
+    for colloquial, formal_terms in _COLLOQUIAL_MEDICAL_EXPANSIONS:
+        if colloquial not in base:
+            continue
+        for term in formal_terms:
+            if term not in base and term not in additions:
+                additions.append(term)
+    if not additions:
+        return base
+    return f"{base} {' '.join(additions)}"[:160]
+
 
 def _clean_profile_text(value: Any, *, treat_markers_as_empty: bool = False) -> str:
     """
@@ -202,6 +242,21 @@ def _build_heuristic_query(state: ConsultGraphState) -> str:
     abnormal_names = _extract_abnormal_lab_names(state)
     if abnormal_names:
         keywords.append(" ".join(abnormal_names))
+
+    tool_keywords: list[str] = []
+    for obs in (state.get("tool_observations") or []):
+        if not isinstance(obs, dict) or not obs.get("ok"):
+            continue
+        for kw in (obs.get("keywords") or []):
+            text = str(kw or "").strip()
+            if text and text not in tool_keywords:
+                tool_keywords.append(text)
+            if len(tool_keywords) >= 3:
+                break
+        if len(tool_keywords) >= 3:
+            break
+    if tool_keywords:
+        keywords.append(" ".join(tool_keywords)[:30])
 
     history = state.get("history") or []
     recent_user = [

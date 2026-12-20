@@ -1137,6 +1137,13 @@ export async function handleMockRequest<T, D = Record<string, unknown>>(
     session.lastMessagePreview = answerText.slice(0, 60)
     session.lastActiveAt = now
 
+    const quickReplies =
+      replyType === 'URGENT'
+        ? []
+        : replyType === 'CLARIFICATION'
+          ? ['持续两三天了，阵发加重', '部位比较固定，休息后无明显缓解', '暂时没有发热或恶心等伴随症状']
+          : ['日常饮食和作息要注意什么？', '什么情况需要尽快去医院？']
+
     const reply: ConsultReplyVO = {
       sessionId: session.id,
       userMessageId: userMsgId,
@@ -1151,6 +1158,7 @@ export async function handleMockRequest<T, D = Record<string, unknown>>(
       degraded: false,
       createdAt: now,
       requestId: body.clientRequestId ?? '',
+      quickReplies,
     }
     return ok(reply as unknown as T)
   }

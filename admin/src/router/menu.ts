@@ -4,6 +4,7 @@
 import type { Component } from 'vue';
 import {
   AlertOutlined,
+  AudioOutlined,
   BankOutlined,
   BulbOutlined,
   ClusterOutlined,
@@ -77,6 +78,12 @@ export const menuConfig: AppMenuItem[] = [
         title: '每日小常识与推荐提问',
         description: '维护问一问首页用药科普与常见提问',
         icon: BulbOutlined,
+      },
+      {
+        path: '/business/voice-hotword',
+        title: '语音热词管理',
+        description: '维护医疗标准术语与误识变体，同步百炼云端热词表',
+        icon: AudioOutlined,
       },
     ],
   },

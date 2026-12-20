@@ -18,8 +18,11 @@ from app.api.deps import (
     get_embedding_service,
     get_llm_client,
     get_milvus_store,
+    get_reranker_service,
+    get_settings_dep,
     require_internal_token,
 )
+from app.core.config import Settings
 from app.core.logging import get_logger
 from app.graph.nodes.grader import make_grader_node
 from app.schemas.common import CamelModel
@@ -27,6 +30,7 @@ from app.schemas.consult import ConsultSummaryCard
 from app.services.embeddings import EmbeddingService
 from app.services.llm_client import LlmClientService
 from app.services.milvus_store import MilvusStore
+from app.services.reranker import RerankerService
 
 # 离线评测模块日志记录器
 logger = get_logger(__name__)
@@ -256,6 +260,8 @@ async def eval_retrieve(
     payload: EvalRetrieveRequest,
     embedding_service: Annotated[EmbeddingService, Depends(get_embedding_service)],
     milvus_store: Annotated[MilvusStore, Depends(get_milvus_store)],
+    reranker_service: Annotated[RerankerService, Depends(get_reranker_service)],
+    settings: Annotated[Settings, Depends(get_settings_dep)],
 ) -> EvalRetrieveResponse:
     """
     仅执行检索与相关性筛选，返回候选与保留片段供召回率评测
@@ -283,8 +289,12 @@ async def eval_retrieve(
             for index, chunk in enumerate(raw_chunks, start=1)
         ]
 
-        # 2、复用生产同款相关性筛选与同源补全节点，观察最终进入上下文的片段
-        grade_node = make_grader_node(milvus_store=milvus_store)
+        # 2、复用生产同款相关性筛选（含可选语义重排）与同源补全节点，观察最终进入上下文的片段
+        grade_node = make_grader_node(
+            milvus_store=milvus_store,
+            reranker=reranker_service,
+            settings=settings,
+        )
         grade_result = await grade_node(
             {
                 "question": payload.question,

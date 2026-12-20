@@ -18,26 +18,10 @@ import websockets
 from app.core.config import Settings
 from app.core.logging import get_logger
 from app.schemas.voice import VoiceStreamStartPayload, VoiceTranscribeResponse
+from app.services.voice_hotwords import VoiceHotwordService
 
 # 模块日志记录器（禁止记录音频原文与转写全文）
 logger = get_logger(__name__)
-
-# 高频医疗术语同音纠错词典（降低口语与同音误识率）
-MEDICAL_HOTWORD_CORRECTIONS: dict[str, str] = {
-    "二甲双瓜": "二甲双胍",
-    "二甲双刮": "二甲双胍",
-    "阿斯匹林": "阿司匹林",
-    "硝笨地平": "硝苯地平",
-    "安氯地平": "氨氯地平",
-    "糖化雪红蛋白": "糖化血红蛋白",
-    "唐化血红蛋白": "糖化血红蛋白",
-    "高雪压": "高血压",
-    "舒章压": "舒张压",
-    "收宿压": "收缩压",
-    "胰岛数": "胰岛素",
-    "头孢克肟": "头孢克肟",
-    "奥美拉座": "奥美拉唑",
-}
 
 # 离线 Mock 模拟流式识别脚本（分段递进展示同句候选替换纠错与定稿效果）
 _MOCK_SEGMENTS: tuple[tuple[str, ...], ...] = (
@@ -49,36 +33,24 @@ _MOCK_SEGMENTS: tuple[tuple[str, ...], ...] = (
 _ALLOWED_FORMATS = {"pcm", "wav", "mp3", "m4a", "aac", "webm"}
 
 
-def apply_medical_hotword_correction(text: str) -> str:
-    """
-    对语音识别输出的文本应用常见医疗术语同音纠错
-
-    @param text 原始识别文本
-    @return 纠错后的医疗文本
-    @author xiaoqi
-    @date 2026-12-07
-    """
-    if not text:
-        return ""
-    corrected = text
-    for wrong, right in MEDICAL_HOTWORD_CORRECTIONS.items():
-        if wrong in corrected:
-            corrected = corrected.replace(wrong, right)
-    return corrected
-
-
 class VoiceAsrService:
     """
     语音转写业务服务：统一承接流式 WebSocket 转写与整段音频兜底转写
 
     @param _settings 全局运行时配置
+    @param _hotwords 语音医疗热词内存词典与云端热词表服务
     @param _active_sessions 当前活跃流式/转写并发会话数
     @author xiaoqi
     @date 2026-12-07
     """
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        hotword_service: VoiceHotwordService | None = None,
+    ) -> None:
         self._settings = settings
+        self._hotwords = hotword_service or VoiceHotwordService(settings)
         self._active_sessions = 0
 
     async def handle_stream(self, websocket: WebSocket) -> None:
@@ -154,7 +126,7 @@ class VoiceAsrService:
         logger.info("收到整段语音转写请求: bytes=%d mock=%s", len(audio_bytes), self._settings.use_mock_asr)
 
         if self._settings.use_mock_asr:
-            text = apply_medical_hotword_correction("最近空腹血糖偏高，请问二甲双胍需要调整剂量吗？")
+            text = self._hotwords.apply_correction("最近空腹血糖偏高，请问二甲双胍需要调整剂量吗？")
             return VoiceTranscribeResponse(
                 text=text,
                 language=language or "zh",
@@ -179,7 +151,7 @@ class VoiceAsrService:
             elapsed_ms = int((time.monotonic() - started_at) * 1000)
             logger.info("整段云端语音转写完成: elapsedMs=%d", elapsed_ms)
             return VoiceTranscribeResponse(
-                text=apply_medical_hotword_correction(text),
+                text=self._hotwords.apply_correction(text),
                 language=language or "zh",
                 provider="dashscope_realtime",
                 degraded=False,
@@ -254,19 +226,19 @@ class VoiceAsrService:
                 chunk_count += 1
                 # 按音频帧序号渐进推进第 1 句与第 2 句的实时识别与纠错效果
                 if chunk_count == 1:
-                    current_partial = apply_medical_hotword_correction(_MOCK_SEGMENTS[0][0])
+                    current_partial = self._hotwords.apply_correction(_MOCK_SEGMENTS[0][0])
                     await self._send_json(
                         websocket,
                         {"type": "partial", "segmentId": 1, "text": current_partial},
                     )
                 elif chunk_count == 2:
-                    current_partial = apply_medical_hotword_correction(_MOCK_SEGMENTS[0][1])
+                    current_partial = self._hotwords.apply_correction(_MOCK_SEGMENTS[0][1])
                     await self._send_json(
                         websocket,
                         {"type": "partial", "segmentId": 1, "text": current_partial},
                     )
                 elif chunk_count == 3:
-                    final_text = apply_medical_hotword_correction(_MOCK_SEGMENTS[0][2])
+                    final_text = self._hotwords.apply_correction(_MOCK_SEGMENTS[0][2])
                     finalized_parts.append(final_text)
                     current_partial = ""
                     current_segment_id = 2
@@ -282,13 +254,13 @@ class VoiceAsrService:
                         {"type": "partial", "segmentId": 2, "text": current_partial},
                     )
                 elif chunk_count == 5:
-                    current_partial = apply_medical_hotword_correction(_MOCK_SEGMENTS[1][1])
+                    current_partial = self._hotwords.apply_correction(_MOCK_SEGMENTS[1][1])
                     await self._send_json(
                         websocket,
                         {"type": "partial", "segmentId": 2, "text": current_partial},
                     )
                 elif chunk_count == 6:
-                    final_text = apply_medical_hotword_correction(_MOCK_SEGMENTS[1][2])
+                    final_text = self._hotwords.apply_correction(_MOCK_SEGMENTS[1][2])
                     finalized_parts.append(final_text)
                     current_partial = ""
                     current_segment_id = 3
@@ -313,14 +285,14 @@ class VoiceAsrService:
 
         # 尾部尚未定稿的候选文本，停止时自动纠错并定稿收尾
         if current_partial:
-            tail_final = apply_medical_hotword_correction(current_partial)
+            tail_final = self._hotwords.apply_correction(current_partial)
             finalized_parts.append(tail_final)
             await self._send_json(
                 websocket,
                 {"type": "final", "segmentId": current_segment_id, "text": tail_final},
             )
 
-        full_text = apply_medical_hotword_correction("".join(finalized_parts))
+        full_text = self._hotwords.apply_correction("".join(finalized_parts))
         await self._send_json(
             websocket,
             {"type": "done", "text": full_text, "provider": "mock", "degraded": True},
@@ -392,7 +364,7 @@ class VoiceAsrService:
                         sentence = event_data.get("payload", {}).get("output", {}).get("sentence", {})
                         raw_text = str(sentence.get("text") or "")
                         sentence_end = bool(sentence.get("sentence_end"))
-                        corrected = apply_medical_hotword_correction(raw_text)
+                        corrected = self._hotwords.apply_correction(raw_text)
                         if not corrected:
                             continue
                         if sentence_end:
@@ -413,7 +385,7 @@ class VoiceAsrService:
                                 websocket,
                                 {
                                     "type": "done",
-                                    "text": apply_medical_hotword_correction("".join(finalized_parts)),
+                                    "text": self._hotwords.apply_correction("".join(finalized_parts)),
                                     "provider": "dashscope_realtime",
                                     "degraded": False,
                                 },
@@ -509,7 +481,7 @@ class VoiceAsrService:
             "format": audio_format,
             "sample_rate": sample_rate,
         }
-        vocabulary_id = self._settings.asr_vocabulary_id.strip()
+        vocabulary_id = self._hotwords.vocabulary_id
         if vocabulary_id:
             parameters["vocabulary_id"] = vocabulary_id
         return {

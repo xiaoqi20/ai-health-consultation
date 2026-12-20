@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     @param port 默认监听端口
     @param ai_provider 模型执行模式（mock / openai / rag）
     @param ai_internal_token Java 业务网关与 AI 服务之间的内部鉴权共享密钥
+    @param backend_base_url Java 业务后端内部只读上下文服务地址
+    @param backend_tool_timeout_seconds 内部业务只读工具单次回调超时秒数
     @param llm_base_url OpenAI 兼容对话大模型服务地址
     @param llm_api_key 对话大模型访问密钥
     @param llm_model 对话大模型名称
@@ -39,6 +41,12 @@ class Settings(BaseSettings):
     @param rag_chunk_size 医学文档切片目标字符数
     @param rag_chunk_overlap 医学文档切片重叠字符数
     @param rag_top_k 混合检索压缩召回条数
+    @param rerank_provider 语义重排提供模式（none / dashscope / openai_compatible）
+    @param rerank_base_url 语义重排服务端点地址
+    @param rerank_api_key 语义重排服务访问密钥
+    @param rerank_model 语义重排模型名称
+    @param rerank_timeout_seconds 语义重排单次调用超时秒数
+    @param rerank_score_threshold 语义重排判定为高相关锚定的得分阈值
     @param llm_timeout_seconds 对话模型单次调用超时秒数
     @param asr_provider 语音识别服务模式（mock 或 dashscope_realtime，独立于对话模型配置）
     @param asr_api_key 云端实时语音识别访问密钥
@@ -79,6 +87,16 @@ class Settings(BaseSettings):
     ai_internal_token: str = Field(
         default="",
         description="Java 业务网关与 AI 服务之间的内部鉴权共享密钥",
+    )
+    backend_base_url: str = Field(
+        default="http://127.0.0.1:8080",
+        description="Java 业务后端内部只读上下文服务地址",
+    )
+    backend_tool_timeout_seconds: float = Field(
+        default=2.5,
+        ge=0.5,
+        le=10.0,
+        description="内部业务只读工具单次回调超时秒数",
     )
 
     llm_base_url: str = Field(
@@ -142,6 +160,33 @@ class Settings(BaseSettings):
         le=10,
         description="混合检索压缩召回条数",
     )
+    rerank_provider: str = Field(
+        default="none",
+        description="语义重排提供模式：none（关闭）/ dashscope / openai_compatible",
+    )
+    rerank_base_url: str = Field(
+        default="https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank",
+        description="语义重排 API 端点地址",
+    )
+    rerank_api_key: str = Field(
+        default="",
+        description="语义重排 API 访问密钥",
+    )
+    rerank_model: str = Field(
+        default="gte-rerank-v2",
+        description="语义重排模型名称",
+    )
+    rerank_timeout_seconds: float = Field(
+        default=5.0,
+        gt=0,
+        description="语义重排单次调用超时秒数",
+    )
+    rerank_score_threshold: float = Field(
+        default=0.35,
+        ge=0.0,
+        le=1.0,
+        description="语义重排判定为直接锚定证据的最低相关性得分",
+    )
     llm_timeout_seconds: float = Field(
         default=25.0,
         gt=0,
@@ -155,7 +200,15 @@ class Settings(BaseSettings):
     asr_api_key: str = Field(default="", description="云端实时语音识别访问密钥（独立于对话模型密钥）")
     asr_model: str = Field(default="fun-asr-realtime", description="云端实时语音识别模型名称")
     asr_ws_url: str = Field(default="", description="云端实时语音识别端点（留空走官方默认端点）")
-    asr_vocabulary_id: str = Field(default="", description="云端实时语音识别医疗热词表 ID（可选）")
+    asr_vocabulary_id: str = Field(default="", description="云端实时语音识别医疗热词表 ID（可选，动态同步结果优先）")
+    asr_vocabulary_api_url: str = Field(
+        default="https://dashscope.aliyuncs.com/api/v1/services/audio/asr/customization",
+        description="百炼定制热词 HTTP API 端点（可配置为业务空间专属域名）",
+    )
+    asr_vocabulary_prefix: str = Field(
+        default="aihealth",
+        description="新建云端热词表自定义前缀（仅小写字母与数字，最长 10 位）",
+    )
     asr_max_concurrency: int = Field(
         default=8,
         ge=1,
@@ -244,6 +297,23 @@ class Settings(BaseSettings):
         @date 2026-12-04
         """
         return not self.is_mock_mode and bool(self.llm_api_key.strip())
+
+    @property
+    def has_rerank_credentials(self) -> bool:
+        """
+        当前是否具备可用的语义重排服务访问凭证
+
+        @return 非 mock 模式、显式启用且配置服务地址与密钥时返回 True
+        @author xiaoqi
+        @date 2026-12-20
+        """
+        normalized = self.rerank_provider.strip().lower()
+        return (
+            not self.is_mock_mode
+            and normalized not in {"", "none", "mock"}
+            and bool(self.rerank_api_key.strip())
+            and bool(self.rerank_base_url.strip())
+        )
 
     @property
     def has_embedding_credentials(self) -> bool:

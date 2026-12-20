@@ -46,6 +46,12 @@ export const routes: RouteRecordRaw[] = [
         meta: { title: '每日小常识与推荐提问' },
       },
       {
+        path: '/business/voice-hotword',
+        name: 'VoiceHotword',
+        component: () => import('/@/views/business/voice-hotword/index.vue'),
+        meta: { title: '语音热词管理' },
+      },
+      {
         path: '/business/expert',
         name: 'Expert',
         component: () => import('/@/views/business/expert/index.vue'),

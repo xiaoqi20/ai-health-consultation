@@ -139,6 +139,48 @@ public class HotspotRedisClient {
     }
 
     /**
+     * 从 Redis 读取普通字符串值，未启用或异常时安全返回空
+     *
+     * @param key Redis 键名
+     * @return 字符串值（未命中或降级时返回 Optional.empty()）
+     * @author xiaoqi
+     * @date 2026-12-18
+     */
+    public Optional<String> getString(String key) {
+        StringRedisTemplate redisTemplate = availableTemplate();
+        if (redisTemplate == null || key == null || key.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            String value = redisTemplate.opsForValue().get(key);
+            return value == null ? Optional.empty() : Optional.of(value);
+        } catch (Exception ex) {
+            log.warn("读取 Redis 字符串键失败，已降级使用本地状态，key={}，原因={}", key, ex.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * 向 Redis 写入普通字符串值（持久保留，不带过期时间），失败时自动忽略
+     *
+     * @param key   Redis 键名
+     * @param value 待写入字符串值
+     * @author xiaoqi
+     * @date 2026-12-18
+     */
+    public void setString(String key, String value) {
+        StringRedisTemplate redisTemplate = availableTemplate();
+        if (redisTemplate == null || key == null || key.isBlank() || value == null) {
+            return;
+        }
+        try {
+            redisTemplate.opsForValue().set(key, value);
+        } catch (Exception ex) {
+            log.warn("写入 Redis 字符串键失败，已保留本地状态，key={}，原因={}", key, ex.getMessage());
+        }
+    }
+
+    /**
      * 通过 Redis Pub/Sub 向集群其他实例广播热点缓存失效事件
      *
      * @param cacheName 缓存域名称

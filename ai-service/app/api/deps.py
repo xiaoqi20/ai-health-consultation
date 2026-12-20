@@ -14,13 +14,16 @@ from langgraph.graph.state import CompiledStateGraph
 from app.core.config import Settings, get_settings
 from app.core.security import verify_internal_token
 from app.graph.workflow import build_consult_graph
+from app.services.backend_context_client import BackendContextClient
 from app.services.document_parser import DocumentParser
 from app.services.embeddings import EmbeddingService
 from app.services.llm_client import LlmClientService
 from app.services.medical_doc_parser import MedicalDocumentParser
 from app.services.milvus_store import MilvusStore
+from app.services.reranker import RerankerService
 from app.services.vlm_client import VlmClientService
 from app.services.voice_asr import VoiceAsrService
+from app.services.voice_hotwords import VoiceHotwordService
 
 
 @dataclass(slots=True)
@@ -31,12 +34,15 @@ class AppContainer:
     @param settings 全局运行时配置实例
     @param milvus_store Milvus 向量库混合检索存储服务
     @param embedding_service 文本向量化服务
+    @param reranker_service 轻量语义重排服务
     @param llm_client 对话大模型客户端服务
     @param vlm_client 多模态视觉大模型客户端服务
     @param document_parser 医学文档解析与切片服务
     @param medical_doc_parser 病历与检验资料多模态解析引擎
+    @param backend_context_client Java 后端只读上下文回调客户端
     @param consult_graph 已编译的 LangGraph 问诊状态图
     @param voice_asr_service 语音流式与整段转写服务
+    @param voice_hotword_service 语音医疗热词内存词典与云端热词表同步服务
     @author xiaoqi
     @date 2026-12-04
     """
@@ -44,12 +50,15 @@ class AppContainer:
     settings: Settings
     milvus_store: MilvusStore
     embedding_service: EmbeddingService
+    reranker_service: RerankerService
     llm_client: LlmClientService
     vlm_client: VlmClientService
     document_parser: DocumentParser
     medical_doc_parser: MedicalDocumentParser
+    backend_context_client: BackendContextClient
     consult_graph: CompiledStateGraph
     voice_asr_service: VoiceAsrService
+    voice_hotword_service: VoiceHotwordService
 
 
 def create_container(settings: Settings) -> AppContainer:
@@ -64,6 +73,7 @@ def create_container(settings: Settings) -> AppContainer:
     # 1、初始化底层向量存储、向量化服务、大模型客户端、视觉客户端与医学文档解析器
     milvus_store = MilvusStore(settings)
     embedding_service = EmbeddingService(settings)
+    reranker_service = RerankerService(settings)
     llm_client = LlmClientService(settings)
     vlm_client = VlmClientService(settings)
     document_parser = DocumentParser(
@@ -72,6 +82,7 @@ def create_container(settings: Settings) -> AppContainer:
         allowed_root=settings.resolved_upload_root,
     )
     medical_doc_parser = MedicalDocumentParser(settings=settings, vlm_client=vlm_client)
+    backend_context_client = BackendContextClient(settings)
 
     # 2、组装并编译医疗 RAG 状态图与语音识别服务
     consult_graph = build_consult_graph(
@@ -80,18 +91,24 @@ def create_container(settings: Settings) -> AppContainer:
         llm_client=llm_client,
         settings=settings,
         medical_doc_parser=medical_doc_parser,
+        reranker_service=reranker_service,
+        backend_context_client=backend_context_client,
     )
-    voice_asr_service = VoiceAsrService(settings)
+    voice_hotword_service = VoiceHotwordService(settings)
+    voice_asr_service = VoiceAsrService(settings, voice_hotword_service)
     return AppContainer(
         settings=settings,
         milvus_store=milvus_store,
         embedding_service=embedding_service,
+        reranker_service=reranker_service,
         llm_client=llm_client,
         vlm_client=vlm_client,
         document_parser=document_parser,
         medical_doc_parser=medical_doc_parser,
+        backend_context_client=backend_context_client,
         consult_graph=consult_graph,
         voice_asr_service=voice_asr_service,
+        voice_hotword_service=voice_hotword_service,
     )
 
 
@@ -195,6 +212,20 @@ def get_voice_asr_service(
     return container.voice_asr_service
 
 
+def get_voice_hotword_service(
+    container: Annotated[AppContainer, Depends(get_container)],
+) -> VoiceHotwordService:
+    """
+    注入语音医疗热词服务
+
+    @param container 应用级依赖容器
+    @return VoiceHotwordService 实例
+    @author xiaoqi
+    @date 2026-12-18
+    """
+    return container.voice_hotword_service
+
+
 def get_vlm_client(
     container: Annotated[AppContainer, Depends(get_container)],
 ) -> VlmClientService:
@@ -221,6 +252,20 @@ def get_medical_doc_parser(
     @date 2026-12-15
     """
     return container.medical_doc_parser
+
+
+def get_reranker_service(
+    container: Annotated[AppContainer, Depends(get_container)],
+) -> RerankerService:
+    """
+    注入轻量语义重排服务
+
+    @param container 应用级依赖容器
+    @return RerankerService 实例
+    @author xiaoqi
+    @date 2026-12-20
+    """
+    return container.reranker_service
 
 
 def get_settings_dep(

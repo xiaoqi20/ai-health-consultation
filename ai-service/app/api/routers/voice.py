@@ -1,5 +1,5 @@
 """
-内部语音识别路由（仅限携带 X-Internal-Token 的 Java 后端代理调用，音频全程内存流转不落盘）
+内部语音识别与语音热词路由（仅限携带 X-Internal-Token 的 Java 后端代理调用，音频全程内存流转不落盘）
 
 @author xiaoqi
 @date 2026-12-07
@@ -9,11 +9,18 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile, WebSocket
 
-from app.api.deps import get_voice_asr_service
+from app.api.deps import get_voice_asr_service, get_voice_hotword_service
 from app.core.config import get_settings
 from app.core.security import INTERNAL_TOKEN_HEADER, is_valid_internal_token, verify_internal_token
-from app.schemas.voice import VoiceTranscribeResponse
+from app.schemas.voice import (
+    VoiceHotwordReloadRequest,
+    VoiceHotwordReloadResponse,
+    VoiceHotwordSyncRequest,
+    VoiceHotwordSyncResponse,
+    VoiceTranscribeResponse,
+)
 from app.services.voice_asr import VoiceAsrService
+from app.services.voice_hotwords import VoiceHotwordService
 
 # 语音识别内部路由组
 router = APIRouter(prefix="/internal/ai", tags=["internal-voice"])
@@ -70,3 +77,51 @@ async def transcribe_voice_batch(
         filename=file.filename,
         language=language,
     )
+
+
+@router.post(
+    "/voice/hotwords/reload",
+    response_model=VoiceHotwordReloadResponse,
+    dependencies=[Depends(verify_internal_token)],
+)
+async def reload_voice_hotwords(
+    payload: VoiceHotwordReloadRequest,
+    voice_hotword_service: Annotated[VoiceHotwordService, Depends(get_voice_hotword_service)],
+) -> VoiceHotwordReloadResponse:
+    """
+    刷新语音医疗热词内存纠错词典（mock 模式或未同步云端热词时即时生效）
+
+    @param payload 已启用医疗热词列表与当前云端热词表标识
+    @param voice_hotword_service 语音医疗热词服务实例
+    @return 内存热词词典生效摘要
+    @author xiaoqi
+    @date 2026-12-18
+    """
+    applied, alias_count = voice_hotword_service.replace_hotwords(payload.hotwords, payload.vocabulary_id)
+    return VoiceHotwordReloadResponse(
+        applied=applied,
+        alias_count=alias_count,
+        vocabulary_id=voice_hotword_service.vocabulary_id or None,
+        provider="memory",
+    )
+
+
+@router.post(
+    "/voice/hotwords/sync",
+    response_model=VoiceHotwordSyncResponse,
+    dependencies=[Depends(verify_internal_token)],
+)
+async def sync_voice_hotwords(
+    payload: VoiceHotwordSyncRequest,
+    voice_hotword_service: Annotated[VoiceHotwordService, Depends(get_voice_hotword_service)],
+) -> VoiceHotwordSyncResponse:
+    """
+    将已启用医疗热词同步至百炼云端热词表并回传云端热词表标识
+
+    @param payload 已启用医疗热词列表与已持久化的云端热词表标识
+    @param voice_hotword_service 语音医疗热词服务实例
+    @return 云端热词表同步结果
+    @author xiaoqi
+    @date 2026-12-18
+    """
+    return await voice_hotword_service.sync_vocabulary(payload.hotwords, payload.vocabulary_id)

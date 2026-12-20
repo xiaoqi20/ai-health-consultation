@@ -10,10 +10,12 @@ from dataclasses import asdict
 import re
 from typing import Any
 
+from app.core.config import Settings
 from app.core.logging import get_logger
 from app.graph.state import ConsultGraphState
 from app.services.embeddings import tokenize_medical_text
 from app.services.milvus_store import MilvusStore
+from app.services.reranker import RerankerService
 
 # 相关性评估节点模块日志记录器
 logger = get_logger(__name__)
@@ -81,17 +83,74 @@ def _extract_salient_terms(text: str) -> set[str]:
     return terms
 
 
+# 未配置时默认的语义重排直接锚定阈值
+_DEFAULT_RERANK_THRESHOLD = 0.35
+
+# 送入重排模型的单切片文本长度上限
+_MAX_RERANK_DOC_CHARS = 800
+
+
+def _analyze_with_bigram(
+    raw_chunks: list[dict[str, Any]],
+    question_text: str,
+    rewritten_text: str,
+) -> tuple[list[tuple[int, dict[str, Any], int, bool]], int]:
+    """
+    使用中文二元组与英文医学标识符重叠规则评估候选切片锚定资格
+
+    @param raw_chunks 原始检索候选切片列表
+    @param question_text 用户提问正文
+    @param rewritten_text 改写后的检索查询文本
+    @return (分析结果列表, 主匹配文档标识) 元组
+    @author xiaoqi
+    @date 2026-12-20
+    """
+    query_terms = _extract_salient_terms(f"{question_text} {rewritten_text}")
+    analyzed: list[tuple[int, dict[str, Any], int, bool]] = []
+    primary_doc_id = 0
+    for idx, chunk in enumerate(raw_chunks):
+        chunk_text = " ".join(
+            str(chunk.get(k) or "") for k in ("title", "category", "section", "content")
+        )
+        title_text = " ".join(str(chunk.get(k) or "") for k in ("title", "section"))
+        chunk_terms = _extract_salient_terms(chunk_text)
+        title_terms = _extract_salient_terms(title_text)
+        overlap = query_terms & chunk_terms
+        title_overlap = query_terms & title_terms
+        overlap_ratio = len(overlap) / max(1, len(query_terms))
+        is_anchor = (
+            len(overlap) >= 2
+            or (len(query_terms) < 4 and len(overlap) >= 1)
+            or (len(overlap) >= 1 and overlap_ratio >= 0.18)
+            or len(title_overlap) >= 1
+        )
+        doc_id = int(chunk.get("doc_id") or 0)
+        if is_anchor and doc_id > 0 and primary_doc_id == 0:
+            primary_doc_id = doc_id
+        analyzed.append((idx, chunk, doc_id, is_anchor))
+    return analyzed, primary_doc_id
+
+
 def make_grader_node(
     milvus_store: MilvusStore | None = None,
+    reranker: RerankerService | None = None,
+    settings: Settings | None = None,
 ) -> Callable[[ConsultGraphState], Awaitable[dict[str, Any]]]:
     """
-    构造绑定向量存储服务的检索片段相关性评估与同源切片补全节点
+    构造绑定向量存储与可选轻量重排服务的检索片段相关性评估与同源切片补全节点
 
     @param milvus_store 向量存储与同源切片查询服务实例（可选）
+    @param reranker 轻量语义重排服务实例（可选，未启用或失败时自动回退 bigram）
+    @param settings 全局运行时配置实例（可选，用于读取重排得分阈值）
     @return 异步状态图相关性评估节点函数
     @author xiaoqi
     @date 2026-12-17
     """
+    threshold = (
+        settings.rerank_score_threshold
+        if settings is not None
+        else _DEFAULT_RERANK_THRESHOLD
+    )
 
     async def _node(state: ConsultGraphState) -> dict[str, Any]:
         """
@@ -110,34 +169,45 @@ def make_grader_node(
                 "insufficient_reason": "知识库中暂未检索到与当前问题直接匹配的医学参考片段",
             }
 
-        # 1、提取提问与改写查询的实质医学关键词集合
+        # 1、优先尝试语义重排（若已启用）；调用失败或返回空时自动回退二元组字面规则
         question_text = str(state.get("question") or "")
         rewritten_text = str(state.get("rewritten_query") or "")
-        query_terms = _extract_salient_terms(f"{question_text} {rewritten_text}")
-
-        # 2、逐条评估直接锚定资格，并锁定混合检索排序最靠前的主匹配文档
-        analyzed: list[tuple[int, dict[str, Any], int, bool]] = []
+        query_text = (rewritten_text or question_text).strip()
+        analyzed: list[tuple[int, dict[str, Any], int, bool]] | None = None
         primary_doc_id = 0
-        for idx, chunk in enumerate(raw_chunks):
-            chunk_text = " ".join(
-                str(chunk.get(k) or "") for k in ("title", "category", "section", "content")
+
+        if reranker is not None and reranker.is_ready and query_text:
+            doc_texts = [
+                " ".join(str(chunk.get(k) or "") for k in ("title", "section", "content"))[
+                    :_MAX_RERANK_DOC_CHARS
+                ]
+                for chunk in raw_chunks
+            ]
+            try:
+                rerank_results = await reranker.rerank(
+                    query=query_text,
+                    documents=doc_texts,
+                    top_n=len(raw_chunks),
+                )
+            except Exception as exc:
+                logger.warning("语义重排节点调用异常，回退字面重叠评估: %s", exc)
+                rerank_results = None
+
+            if rerank_results is not None:
+                analyzed = []
+                for rank_idx, item in enumerate(rerank_results):
+                    enriched = dict(raw_chunks[item.index])
+                    enriched["rerank_score"] = round(float(item.score), 6)
+                    doc_id = int(enriched.get("doc_id") or 0)
+                    is_anchor = float(item.score) >= threshold
+                    if is_anchor and doc_id > 0 and primary_doc_id == 0:
+                        primary_doc_id = doc_id
+                    analyzed.append((rank_idx, enriched, doc_id, is_anchor))
+
+        if analyzed is None:
+            analyzed, primary_doc_id = _analyze_with_bigram(
+                raw_chunks, question_text, rewritten_text
             )
-            title_text = " ".join(str(chunk.get(k) or "") for k in ("title", "section"))
-            chunk_terms = _extract_salient_terms(chunk_text)
-            title_terms = _extract_salient_terms(title_text)
-            overlap = query_terms & chunk_terms
-            title_overlap = query_terms & title_terms
-            overlap_ratio = len(overlap) / max(1, len(query_terms))
-            is_anchor = (
-                len(overlap) >= 2
-                or (len(query_terms) < 4 and len(overlap) >= 1)
-                or (len(overlap) >= 1 and overlap_ratio >= 0.18)
-                or len(title_overlap) >= 1
-            )
-            doc_id = int(chunk.get("doc_id") or 0)
-            if is_anchor and doc_id > 0 and primary_doc_id == 0:
-                primary_doc_id = doc_id
-            analyzed.append((idx, chunk, doc_id, is_anchor))
 
         # 3、放行主匹配文档同源伴随章节及其他直接锚定片段，保持混合检索原始相对排序
         eligible = [

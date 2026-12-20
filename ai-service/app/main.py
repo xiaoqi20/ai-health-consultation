@@ -40,8 +40,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     container = create_container(settings)
     await container.milvus_store.initialize()
     await container.embedding_service.initialize()
+    await container.reranker_service.initialize()
     await container.llm_client.initialize()
     await container.vlm_client.initialize()
+    await container.backend_context_client.initialize()
 
     # 3、离线内存检索引擎空库启动时自动加载初始医学科普种子文档
     if container.milvus_store.backend_mode == "memory" and container.milvus_store.count_chunks() == 0:
@@ -63,8 +65,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
     finally:
         # 4、服务关闭时逆序优雅释放客户端与向量存储资源
+        await container.backend_context_client.close()
         await container.vlm_client.close()
         await container.llm_client.close()
+        await container.reranker_service.close()
         await container.embedding_service.close()
         await container.milvus_store.close()
         logger.info("ai-service 资源已释放")

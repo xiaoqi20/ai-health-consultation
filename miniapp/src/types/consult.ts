@@ -87,6 +87,8 @@ export interface ConsultReplyVO {
   createdAt: string
   /** 回显客户端本次提问唯一标识（同步旧客户端未传时可为空，流式终态必带） */
   requestId?: string | null
+  /** 供患者一键点击直接回复的快捷选项列表（最多 3 条） */
+  quickReplies?: string[]
 }
 
 /** 会话消息状态（含前端流式展示与确认态） */
@@ -204,6 +206,8 @@ export interface ConsultChatMessage extends ConsultMessageVO {
   statusNote?: string
   /** 当前展示正文是否尚未经过服务端最终确认 */
   isPartialContent?: boolean
+  /** 供患者一键点击直接回复的快捷选项列表（最多 3 条） */
+  quickReplies?: string[]
 }
 
 /** 历史问诊会话摘要（对应后端 ConsultSessionVO） */

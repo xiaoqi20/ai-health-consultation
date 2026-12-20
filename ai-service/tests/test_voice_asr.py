@@ -15,7 +15,9 @@ from starlette.websockets import WebSocketDisconnect
 from app.core.config import Settings, get_settings
 from app.core.security import INTERNAL_TOKEN_HEADER
 from app.main import create_app
-from app.services.voice_asr import apply_medical_hotword_correction
+from app.schemas.voice import VoiceHotwordItem
+from app.services.voice_asr import VoiceAsrService
+from app.services.voice_hotwords import VoiceHotwordService
 from tests.conftest import TEST_INTERNAL_TOKEN
 
 
@@ -45,9 +47,24 @@ def _build_minimal_wav(duration_bytes: int = 3200) -> bytes:
 
 def test_medical_hotword_correction_and_asr_decoupling() -> None:
     """
-    验证医疗热词同音纠错规则，以及 ASR 配置与 LLM 配置完全解耦
+    验证运行期医疗热词同音纠错词典热更新，以及 ASR 配置与 LLM 配置完全解耦
     """
-    assert apply_medical_hotword_correction("医生，二甲双瓜和阿斯匹林能一起吃吗？") == "医生，二甲双胍和阿司匹林能一起吃吗？"
+    settings_mock = Settings(ai_provider="mock", llm_api_key="sk-llm-only", asr_provider="mock", asr_api_key="")
+    hotword_service = VoiceHotwordService(settings_mock)
+    # 未加载热词时原样返回，加载后立即生效且支持全量替换
+    assert hotword_service.apply_correction("医生，二甲双瓜和阿斯匹林能一起吃吗？") == "医生，二甲双瓜和阿斯匹林能一起吃吗？"
+    hotword_service.replace_hotwords(
+        [
+            VoiceHotwordItem(term="二甲双胍", aliases=["二甲双瓜"], category="DRUG", weight=5),
+            VoiceHotwordItem(term="阿司匹林", aliases=["阿斯匹林"], category="DRUG", weight=5),
+        ],
+        "vocab-test-1",
+    )
+    assert hotword_service.apply_correction("医生，二甲双瓜和阿斯匹林能一起吃吗？") == "医生，二甲双胍和阿司匹林能一起吃吗？"
+    assert hotword_service.vocabulary_id == "vocab-test-1"
+    hotword_service.replace_hotwords([VoiceHotwordItem(term="奥美拉唑", aliases=["奥美拉座"], category="DRUG", weight=4)])
+    assert hotword_service.apply_correction("奥美拉座") == "奥美拉唑"
+    assert hotword_service.apply_correction("二甲双瓜") == "二甲双瓜"
 
     # 即使配置了大模型供应商和密钥，未配置 ASR 密钥时仍必须走离线 mock ASR
     settings = Settings(
@@ -105,6 +122,20 @@ def test_stream_transcribe_lifecycle_and_security(monkeypatch: pytest.MonkeyPatc
     app = create_app()
 
     with TestClient(app) as sync_client:
+        # 0、先通过内部热词刷新接口注入医疗热词纠错词典（模拟 backend 启动/变更推送）
+        reload_resp = sync_client.post(
+            "/internal/ai/voice/hotwords/reload",
+            headers={INTERNAL_TOKEN_HEADER: TEST_INTERNAL_TOKEN},
+            json={
+                "hotwords": [
+                    {"term": "二甲双胍", "aliases": ["二甲双瓜", "二甲双刮"], "category": "DRUG", "weight": 5}
+                ]
+            },
+        )
+        assert reload_resp.status_code == 200
+        assert reload_resp.json()["applied"] == 1
+        assert reload_resp.json()["aliasCount"] == 2
+
         # 1、无内部令牌连接应被拒绝关闭
         with pytest.raises(WebSocketDisconnect) as exc_info:
             with sync_client.websocket_connect("/internal/ai/transcribe/stream"):
@@ -184,3 +215,87 @@ def test_stream_concurrency_limit(monkeypatch: pytest.MonkeyPatch) -> None:
                 assert err_evt["fallback"] == "batch"
 
     get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_hotword_reload_and_sync_endpoints(client) -> None:
+    """
+    验证热词刷新与云端热词表同步接口的内部鉴权、热更新与未配置密钥降级行为
+    """
+    payload = {
+        "hotwords": [
+            {"term": "糖化血红蛋白", "aliases": ["糖化雪红蛋白"], "category": "EXAM", "weight": 5}
+        ],
+        "vocabularyId": "vocab-existing-001",
+    }
+
+    no_token = await client.post("/internal/ai/voice/hotwords/reload", json=payload)
+    assert no_token.status_code == 401
+
+    reload_resp = await client.post(
+        "/internal/ai/voice/hotwords/reload",
+        headers={INTERNAL_TOKEN_HEADER: TEST_INTERNAL_TOKEN},
+        json=payload,
+    )
+    assert reload_resp.status_code == 200
+    reload_body = reload_resp.json()
+    assert reload_body["applied"] == 1
+    assert reload_body["aliasCount"] == 1
+    assert reload_body["vocabularyId"] == "vocab-existing-001"
+    assert reload_body["provider"] == "memory"
+
+    # 在 mock 且未配置云端语音密钥时，同步接口明确返回未同步状态而非伪造成功
+    sync_resp = await client.post(
+        "/internal/ai/voice/hotwords/sync",
+        headers={INTERNAL_TOKEN_HEADER: TEST_INTERNAL_TOKEN},
+        json=payload,
+    )
+    assert sync_resp.status_code == 200
+    sync_body = sync_resp.json()
+    assert sync_body["synced"] is False
+    assert sync_body["degraded"] is True
+    assert sync_body["count"] == 1
+    assert "未配置云端语音识别密钥" in sync_body["message"]
+
+
+@pytest.mark.asyncio
+async def test_dashscope_vocabulary_sync_create_then_update(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    验证百炼热词表同步：首次创建回传标识并用于新建 ASR 会话，后续变更复用该标识执行更新
+    """
+    settings = Settings(
+        ai_provider="mock",
+        asr_provider="dashscope_realtime",
+        asr_api_key="sk-asr-test",
+        asr_model="fun-asr-realtime",
+        asr_vocabulary_id="",
+    )
+    service = VoiceHotwordService(settings)
+    calls: list[dict] = []
+
+    async def fake_post(self, api_key: str, payload: dict) -> dict:
+        calls.append(payload)
+        action = payload["input"]["action"]
+        if action == "create_vocabulary":
+            return {"output": {"vocabulary_id": "vocab-aihealth-abc123"}}
+        return {"output": {}}
+
+    monkeypatch.setattr(VoiceHotwordService, "_post_vocabulary", fake_post)
+    items = [VoiceHotwordItem(term="二甲双胍", aliases=["二甲双瓜"], category="DRUG", weight=5)]
+
+    created = await service.sync_vocabulary(items)
+    assert created.synced is True
+    assert created.vocabulary_id == "vocab-aihealth-abc123"
+    assert calls[0]["input"]["action"] == "create_vocabulary"
+    assert calls[0]["input"]["target_model"] == "fun-asr-realtime"
+    assert calls[0]["input"]["vocabulary"] == [{"text": "二甲双胍", "weight": 5, "lang": "zh"}]
+    assert service.vocabulary_id == "vocab-aihealth-abc123"
+
+    # 新建 ASR 会话动态读取同步后的热词表标识
+    task = VoiceAsrService(settings, service)._build_dashscope_run_task("task-1", "pcm", 16000)
+    assert task["payload"]["parameters"]["vocabulary_id"] == "vocab-aihealth-abc123"
+
+    updated = await service.sync_vocabulary(items, "vocab-aihealth-abc123")
+    assert updated.synced is True
+    assert calls[1]["input"]["action"] == "update_vocabulary"
+    assert calls[1]["input"]["vocabulary_id"] == "vocab-aihealth-abc123"

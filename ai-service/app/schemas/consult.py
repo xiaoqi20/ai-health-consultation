@@ -189,6 +189,7 @@ class ConsultGatewayResponse(CamelModel):
     @param summary_card 结构化健康参考卡片（仅 ANALYSIS 类型返回，否则为 None）
     @param urgent_notice 独立紧急风险提示文案（仅 URGENT 场景返回）
     @param disclaimer 固定医疗安全免责声明
+    @param quick_replies 供患者一键点击直接回复的快捷选项列表（最多 3 条）
     @param provider 实际执行路径标识（mock / openai / rag / fallback）
     @param degraded 是否触发安全降级兜底
     @author xiaoqi
@@ -203,5 +204,9 @@ class ConsultGatewayResponse(CamelModel):
     )
     urgent_notice: str = Field(default="", description="独立紧急风险提示文案，仅 URGENT 场景填充")
     disclaimer: str = Field(..., description="固定医疗安全免责声明")
+    quick_replies: list[str] = Field(
+        default_factory=list,
+        description="供患者一键点击直接回复的快捷选项列表（最多 3 条）",
+    )
     provider: str = Field(..., description="实际执行路径标识（mock / openai / rag）")
     degraded: bool = Field(default=False, description="是否触发安全降级兜底")

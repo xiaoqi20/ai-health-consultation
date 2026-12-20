@@ -68,6 +68,11 @@ def build_rag_trace(state: ConsultGraphState | dict[str, Any]) -> dict[str, Any]
         "isUrgent": bool(state.get("is_urgent", False)),
         "urgentReason": str(state.get("urgent_reason") or ""),
         "rewrittenQuery": mask_sensitive_text(str(state.get("rewritten_query") or ""), max_len=24),
+        "retrievalAttempts": int(state.get("retrieval_attempts") or 0),
+        "cragAction": str(state.get("crag_action") or ""),
+        "cragSubQueriesCount": len(state.get("crag_sub_queries") or []),
+        "cragThought": mask_sensitive_text(str(state.get("crag_thought") or ""), max_len=48),
+        "toolCalls": list(state.get("tool_trace") or []),
         "candidates": [
             _brief_chunk(item, item.get("rank") if isinstance(item.get("rank"), int) else rank)
             for rank, item in enumerate(candidates, start=1)

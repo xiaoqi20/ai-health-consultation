@@ -73,6 +73,7 @@ def _to_gateway_response(state: dict[str, Any]) -> ConsultGatewayResponse:
             "summary_card": state.get("summary_card"),
             "urgent_notice": state.get("urgent_notice") or "",
             "disclaimer": state["disclaimer"],
+            "quick_replies": list(state.get("quick_replies") or []),
             "provider": state["provider"],
             "degraded": bool(state.get("degraded", False)),
         }

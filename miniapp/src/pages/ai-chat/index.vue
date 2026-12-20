@@ -497,6 +497,58 @@ function handleSymptomTagClick(tag: string): void {
   void submitQuestion(`我最近有${tag}的情况，需要注意什么？`, 'SYMPTOM_ANALYSIS')
 }
 
+/**
+ * 后端未返回快捷回复且正文包含追问时，按正文追问维度生成可一键回复的兜底短句
+ */
+function deriveFallbackQuickReplies(msg: ConsultChatMessage): string[] {
+  const text = (msg.content || '').trim()
+  if (!text) return []
+  const hasQuestion =
+    /[？?]/.test(text) || /(?:^|\n)\s*[123][.、]/.test(text) || msg.replyType === 'CLARIFICATION'
+  if (!hasQuestion) return []
+
+  const suggestions: string[] = []
+  if (/多久|持续时间|什么时候开始|几天/.test(text)) {
+    suggestions.push('持续两三天了，断断续续出现')
+  }
+  if (/饭后|空腹|进食/.test(text)) {
+    suggestions.push('饭后更明显，空腹时好一些')
+  }
+  if (/伴随|腹痛|恶心|呕吐|发热|发烧|头晕|食欲/.test(text)) {
+    suggestions.push('暂时没有腹痛、恶心或发热等伴随症状')
+  }
+  if (/部位|哪里|哪块/.test(text)) {
+    suggestions.push('位置比较固定，休息后缓解不明显')
+  }
+  if (/饮食|忌口|吃什么/.test(text) && suggestions.length < 3) {
+    suggestions.push('想了解具体可以吃什么、要避开什么')
+  }
+  if (/用药|药物|吃药/.test(text) && suggestions.length < 3) {
+    suggestions.push('最近没有自行服用其他药物')
+  }
+  if (suggestions.length === 0) {
+    suggestions.push('症状持续两三天了，程度偏轻', '暂时没有其他明显伴随症状')
+  }
+  return suggestions.slice(0, 3)
+}
+
+/**
+ * 仅对最后一条成功且非紧急的 AI 回复展示快捷回复选项（发送中隐藏）
+ */
+function getDisplayQuickReplies(msg: ConsultChatMessage, index: number): string[] {
+  if (sending.value || index !== messages.value.length - 1) return []
+  if (msg.role !== 'ASSISTANT' || msg.status !== 'SUCCESS' || msg.replyType === 'URGENT') return []
+  if (Array.isArray(msg.quickReplies) && msg.quickReplies.length > 0) {
+    return msg.quickReplies.slice(0, 3)
+  }
+  return deriveFallbackQuickReplies(msg)
+}
+
+function handleQuickReplyClick(replyText: string): void {
+  if (!replyText.trim() || sending.value) return
+  void submitQuestion(replyText)
+}
+
 function handleQuickPill(kind: 'symptom' | 'record'): void {
   showUploadMenu.value = false
   if (kind === 'symptom') {
@@ -778,6 +830,7 @@ async function submitQuestion(rawQuestion: string, modeOverride?: ConsultSession
       disclaimer: CONSULT_DEFAULT_DISCLAIMER,
       status: 'PENDING',
       isPartialContent: false,
+      quickReplies: [],
       createdAt: nowStr,
     },
   )
@@ -823,6 +876,7 @@ function applyCompletedReply(payload: LocalRetryPayload, reply: ConsultReplyVO):
     replyTarget.stageLabel = ''
     replyTarget.statusNote = ''
     replyTarget.isPartialContent = false
+    replyTarget.quickReplies = Array.isArray(reply.quickReplies) ? reply.quickReplies : []
     replyTarget.createdAt = reply.createdAt
   }
 
@@ -1103,6 +1157,7 @@ async function executeAsk(
       aiTarget.content = CONSULT_STAGE_LABEL_MAP.understanding
       aiTarget.summaryCard = null
       aiTarget.urgentNotice = ''
+      aiTarget.quickReplies = []
       aiTarget.disclaimer = CONSULT_DEFAULT_DISCLAIMER
     }
   }
@@ -1335,6 +1390,7 @@ async function confirmUnresolvedSnapshot(): Promise<void> {
       disclaimer: CONSULT_DEFAULT_DISCLAIMER,
       status: 'PENDING_CONFIRM',
       isPartialContent: false,
+      quickReplies: [],
       createdAt: nowStr,
     })
     retryPayloadMap.value[tempAiId] = {
@@ -1490,7 +1546,7 @@ function dismissUnresolvedSnapshot(): void {
           </view>
 
           <!-- 按角色与时间顺序展示完整消息 -->
-          <template v-for="msg in messages" :key="msg.id">
+          <template v-for="(msg, msgIdx) in messages" :key="msg.id">
             <!-- 用户提问消息 -->
             <view v-if="msg.role === 'USER'" class="msg-row user">
               <view class="user-msg-col">
@@ -1612,7 +1668,7 @@ function dismissUnresolvedSnapshot(): void {
                   </view>
                 </template>
 
-                <!-- 成功答复：独立紧急提示（仅 URGENT） + 正文气泡 + 按需健康参考分析卡片 + 独立免责声明 -->
+                <!-- 成功答复：URGENT 仅展示红色紧急就医提醒卡片，其余类型展示正文气泡 + 按需健康参考分析卡片 + 独立免责声明 -->
                 <template v-else>
                   <view v-if="msg.replyType === 'URGENT'" class="urgent-alert-card">
                     <view class="urgent-alert-head">
@@ -1628,7 +1684,7 @@ function dismissUnresolvedSnapshot(): void {
                       {{ msg.urgentNotice || '检测到急危重症风险信号，请立即前往附近医院急诊或拨打 120 急救！' }}
                     </text>
                   </view>
-                  <view class="ai-bubble">
+                  <view v-if="msg.replyType !== 'URGENT'" class="ai-bubble">
                     <ConsultMarkdownText :content="msg.content" />
                   </view>
                   <ConsultSummaryCard
@@ -1637,6 +1693,21 @@ function dismissUnresolvedSnapshot(): void {
                     @action="handleSummaryAction"
                   />
                   <view v-if="msg.disclaimer" class="msg-disclaimer">{{ msg.disclaimer }}</view>
+                  <view
+                    v-if="getDisplayQuickReplies(msg, msgIdx).length > 0"
+                    class="quick-reply-section"
+                  >
+                    <button
+                      v-for="replyOption in getDisplayQuickReplies(msg, msgIdx)"
+                      :key="replyOption"
+                      class="btn-reset quick-reply-chip"
+                      :disabled="sending"
+                      @click="handleQuickReplyClick(replyOption)"
+                    >
+                      <text class="quick-reply-text">{{ replyOption }}</text>
+                      <text class="quick-reply-arrow">→</text>
+                    </button>
+                  </view>
                 </template>
               </view>
             </view>
@@ -2171,6 +2242,45 @@ function dismissUnresolvedSnapshot(): void {
   line-height: 1.45;
   color: #86909C;
   padding: 0 4px;
+}
+
+.quick-reply-section {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.quick-reply-chip {
+  max-width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background-color: #FFFFFF;
+  border: 1px solid #D6E4FF;
+  color: #165DFF;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+  box-shadow: 0 1px 4px rgba(22, 93, 255, 0.06);
+}
+
+.quick-reply-chip:active {
+  background-color: #F0F5FF;
+}
+
+.quick-reply-text {
+  word-break: break-word;
+}
+
+.quick-reply-arrow {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: #6B94FF;
 }
 
 .thinking-bubble {

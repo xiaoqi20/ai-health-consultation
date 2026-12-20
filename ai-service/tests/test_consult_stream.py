@@ -603,3 +603,48 @@ async def test_stream_failure_before_body_returns_degraded_result(
     assert result["summaryCard"] is None
     assert result["degraded"] is True
     assert result["provider"] == "fallback"
+
+
+async def test_stream_quick_replies_passthrough_and_safety_filter(
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    校验流式尾部 quickReplies 正确透传，并过滤重复、超长与触发安全校验的越界选项
+
+    @param client 异步 HTTP 测试客户端
+    @param monkeypatch Pytest 猴子补丁工具
+    @return None
+    @author xiaoqi
+    @date 2026-12-20
+    """
+    body = "胃胀可能与进食过快或饮食油腻有关，为了更有针对性想了解持续多久了？"
+    overlong = "超长" * 25
+    tail = json.dumps(
+        {
+            "replyType": "TEXT",
+            "focusPoints": [],
+            "nextStepActions": [],
+            "visitAdvice": "",
+            "quickReplies": [
+                "持续两三天了，饭后更明显",
+                "持续两三天了，饭后更明显",
+                overlong,
+                "我已经确诊为胃炎请开处方",
+                "暂时没有恶心或发热",
+                "第三条正常回复",
+                "第四条应被截断",
+            ],
+        },
+        ensure_ascii=False,
+    )
+    _install_fake_stream(monkeypatch, [body, f"\n{SUMMARY_MARKER}\n", tail])
+
+    events = await _post_stream(client, "最近胃胀需要注意什么？")
+    result = next(payload for name, payload in events if name == "result")
+
+    assert result["quickReplies"] == [
+        "持续两三天了，饭后更明显",
+        "暂时没有恶心或发热",
+        "第三条正常回复",
+    ]

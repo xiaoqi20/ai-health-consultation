@@ -772,6 +772,7 @@ public class ConsultStreamServiceImpl implements ConsultStreamService, Disposabl
                 .degraded(degraded)
                 .createdAt(DateTimeUtil.formatDateTime(replyTime))
                 .requestId(execution.requestId)
+                .quickReplies(assembled.quickReplies())
                 .build();
     }
 

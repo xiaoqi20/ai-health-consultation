@@ -43,6 +43,8 @@ _BARE_METADATA_KEYS = (
     "answer_text",
     "focusPoints",
     "focus_points",
+    "quickReplies",
+    "quick_replies",
 )
 
 # 匹配尾部代码围栏内 JSON 对象的正则
@@ -53,10 +55,11 @@ STREAM_TAIL_INSTRUCTION = (
     "\n\n【流式输出格式要求】\n"
     "1. 请先直接输出可独立阅读的健康参考正文（面向移动端，200~350 字），正文脱离下方元数据也能读懂；\n"
     "2. 正文结束后另起一行输出固定分隔标记 <<<SUMMARY_JSON>>>，再另起一行输出一行紧凑 JSON，"
-    '例如 {"replyType":"TEXT","focusPoints":[],"nextStepActions":[],"visitAdvice":""}；\n'
-    "3. JSON 仅允许包含 replyType、focusPoints、nextStepActions、visitAdvice 四个字段，"
+    '例如 {"replyType":"TEXT","focusPoints":[],"nextStepActions":[],"visitAdvice":"","quickReplies":["最近三天开始，饭后更明显","暂时没有发热或恶心"]}；\n'
+    "3. JSON 仅允许包含 replyType、focusPoints、nextStepActions、visitAdvice、quickReplies 五个字段，"
     "replyType 仅限 TEXT / CLARIFICATION / ANALYSIS，禁止输出 URGENT；\n"
-    "4. 正文中不得出现该分隔标记、JSON 或代码围栏。"
+    "4. quickReplies 仅在正文包含追问或存在自然延展方向时给出 2~3 条用户第一人称、可直接点击发送的短句（每条不超过 28 字），寒暄或无需追问时留空 []；\n"
+    "5. 正文中不得出现该分隔标记、JSON 或代码围栏。"
 )
 
 
@@ -68,6 +71,7 @@ class StreamTailMeta(CamelModel):
     @param focus_points 建议重点关注方向列表（仅 ANALYSIS 时有效）
     @param next_step_actions 候选进一步就医动作编码列表（由服务端剔除无效项）
     @param visit_advice 常规按需就医建议（非紧急红色警示）
+    @param quick_replies 供患者一键直接回复的快捷选项列表（最多 3 条）
     @author xiaoqi
     @date 2026-12-16
     """
@@ -79,6 +83,10 @@ class StreamTailMeta(CamelModel):
     focus_points: list[str] = Field(default_factory=list, description="建议重点关注方向列表")
     next_step_actions: list[str] = Field(default_factory=list, description="候选进一步就医动作编码")
     visit_advice: str = Field(default="", description="常规按需就医建议")
+    quick_replies: list[str] = Field(
+        default_factory=list,
+        description="供患者一键直接回复的快捷选项列表（最多 3 条）",
+    )
 
 
 class StreamGenerationError(Exception):

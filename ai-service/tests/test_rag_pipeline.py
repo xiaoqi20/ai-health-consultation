@@ -509,3 +509,481 @@ async def test_grader_expands_missing_primary_doc_siblings_from_store() -> None:
     assert unrelated["retrieved_chunks"] == []
 
     await store.close()
+
+
+async def test_grader_uses_reranker_and_falls_back_on_error() -> None:
+    """
+    校验相关性评估节点优先使用语义重排捞回同义片段并过滤噪声，异常或返回空时平滑回退 bigram 规则
+
+    @return None
+    @author xiaoqi
+    @date 2026-12-20
+    """
+    from app.services.reranker import RerankResult
+
+    class _FakeReranker:
+        """可控行为的模拟语义重排服务"""
+
+        is_ready = True
+
+        def __init__(self, mode: str) -> None:
+            self._mode = mode
+
+        async def rerank(
+            self,
+            query: str,
+            documents: list[str],
+            top_n: int | None = None,
+        ) -> list[RerankResult] | None:
+            _ = (query, documents, top_n)
+            if self._mode == "raise":
+                raise RuntimeError("rerank endpoint timeout")
+            if self._mode == "none":
+                return None
+            # 第 0 条字面零重合但语义高相关，第 1 条噪声低分
+            return [
+                RerankResult(index=0, score=0.86),
+                RerankResult(index=1, score=0.12),
+            ]
+
+    candidates = [
+        {
+            "chunk_id": "88_0",
+            "doc_id": 88,
+            "title": "心肌梗死早期识别与规范管理",
+            "category": "心血管",
+            "section": "早期识别",
+            "content": "冠状动脉急性阻塞常表现为持续性压榨样不适。",
+            "score": 0.02,
+        },
+        {
+            "chunk_id": "99_0",
+            "doc_id": 99,
+            "title": "普通感冒护理",
+            "category": "呼吸",
+            "section": "休息与饮水",
+            "content": "感冒期间建议清淡饮食、适当饮水并保证睡眠。",
+            "score": 0.01,
+        },
+    ]
+    state = {
+        "question": "怎么预防心梗？",
+        "rewritten_query": "怎么预防心梗？",
+        "retrieved_chunks": candidates,
+    }
+
+    # 1、语义重排就绪时：捞回字面零重合的同义文档并剔除低分噪声，且附带 rerank_score
+    reranked_res = await make_grader_node(
+        reranker=_FakeReranker("ok"),  # type: ignore[arg-type]
+        settings=Settings(rerank_score_threshold=0.35),
+    )(state)
+    assert reranked_res["evidence_sufficient"] is True
+    assert [item["chunk_id"] for item in reranked_res["retrieved_chunks"]] == ["88_0"]
+    assert reranked_res["retrieved_chunks"][0]["rerank_score"] == 0.86
+
+    # 2、重排抛异常或返回 None 时：无缝回退 bigram 规则（此处无字面重合，判定证据不足）
+    for fallback_mode in ("raise", "none"):
+        fallback_res = await make_grader_node(
+            reranker=_FakeReranker(fallback_mode),  # type: ignore[arg-type]
+            settings=Settings(rerank_score_threshold=0.35),
+        )(state)
+        assert fallback_res["evidence_sufficient"] is False
+        assert fallback_res["retrieved_chunks"] == []
+
+
+async def test_workflow_crag_single_retry_expands_colloquial_query() -> None:
+    """
+    校验完整状态图在证据不足时仅触发一次 CRAG 扩展重检，口语词扩写后可命中且绝不死循环
+
+    @return None
+    @author xiaoqi
+    @date 2026-12-20
+    """
+    from app.graph.workflow import build_consult_graph
+    from app.services.milvus_store import RetrievedChunk
+
+    class _FakeEmbeddings:
+        """返回固定占位向量的轻量模拟编码服务"""
+
+        async def embed_query(self, text: str) -> list[float]:
+            _ = text
+            return [0.1, 0.2, 0.3]
+
+    class _SpyStore:
+        """记录检索查询与次数的模拟混合检索存储"""
+
+        def __init__(self, hit_on_expanded: bool) -> None:
+            self.queries: list[str] = []
+            self._hit_on_expanded = hit_on_expanded
+
+        async def hybrid_search(
+            self,
+            query_text: str,
+            query_vector: list[float],
+            top_k: int = 5,
+        ) -> list[RetrievedChunk]:
+            _ = (query_vector, top_k)
+            self.queries.append(query_text)
+            if self._hit_on_expanded and "糖化血红蛋白" in query_text:
+                return [
+                    RetrievedChunk(
+                        chunk_id="77_0",
+                        doc_id=77,
+                        title="糖尿病与糖化血红蛋白监测指南",
+                        category="内分泌",
+                        section="检测频率",
+                        content="糖化血红蛋白反映近 2 至 3 个月平均血糖水平。",
+                        score=0.04,
+                    )
+                ]
+            return []
+
+        async def get_chunks_by_doc_id(self, doc_id: int, limit: int = 8) -> list[RetrievedChunk]:
+            _ = (doc_id, limit)
+            return []
+
+    base_state = {
+        "user_id": 3001,
+        "session_type": "GENERAL_QA",
+        "endpoint_mode": "consult",
+        "question": "糖化偏高日常要注意什么？",
+        "history": [],
+        "profile_summary": None,
+        "library_docs": [],
+        "uploaded_files": [],
+    }
+
+    # 1、首轮未命中 -> 回流 rewriter 扩展出“糖化血红蛋白 血糖管理” -> 二轮命中
+    hit_store = _SpyStore(hit_on_expanded=True)
+    hit_graph = build_consult_graph(
+        milvus_store=hit_store,  # type: ignore[arg-type]
+        embedding_service=_FakeEmbeddings(),  # type: ignore[arg-type]
+    )
+    hit_state = await hit_graph.ainvoke(base_state)
+    assert len(hit_store.queries) == 2
+    assert "糖化血红蛋白" in hit_store.queries[1]
+    assert hit_state["retrieval_attempts"] == 2
+    assert hit_state["evidence_sufficient"] is True
+
+    # 2、两轮均无命中时严格受限于最多 2 次检索，不得陷入循环
+    miss_store = _SpyStore(hit_on_expanded=False)
+    miss_graph = build_consult_graph(
+        milvus_store=miss_store,  # type: ignore[arg-type]
+        embedding_service=_FakeEmbeddings(),  # type: ignore[arg-type]
+    )
+    miss_state = await miss_graph.ainvoke(base_state)
+    assert len(miss_store.queries) == 2
+    assert miss_state["retrieval_attempts"] == 2
+    assert miss_state["evidence_sufficient"] is False
+
+
+async def test_agentic_crag_decompose_parallel_retrieval_and_trace() -> None:
+    """
+    校验在线反思判定 decompose 时并行执行双子查询、RRF 融合两篇文档并输出追踪字段
+
+    @return None
+    @author xiaoqi
+    @date 2026-12-20
+    """
+    from app.graph.nodes.crag_reflector import CragReflectionDecision
+    from app.graph.nodes.generator import LlmConsultOutput
+    from app.graph.trace import build_rag_trace
+    from app.graph.workflow import build_consult_graph
+    from app.services.milvus_store import RetrievedChunk
+
+    class _FakeEmbeddings:
+        async def embed_query(self, text: str) -> list[float]:
+            _ = text
+            return [0.1, 0.2, 0.3]
+
+    class _DecomposeStore:
+        def __init__(self) -> None:
+            self.queries: list[str] = []
+
+        async def hybrid_search(
+            self,
+            query_text: str,
+            query_vector: list[float],
+            top_k: int = 5,
+        ) -> list[RetrievedChunk]:
+            _ = (query_vector, top_k)
+            self.queries.append(query_text)
+            if query_text == "糖尿病 饮食控制":
+                return [
+                    RetrievedChunk(
+                        chunk_id="d1_0",
+                        doc_id=101,
+                        title="糖尿病饮食控制指南",
+                        category="内分泌",
+                        section="主食替换",
+                        content="糖尿病患者可适当用全谷物替代部分精制主食。",
+                        score=0.05,
+                    )
+                ]
+            if query_text == "高血压 低钠限盐":
+                return [
+                    RetrievedChunk(
+                        chunk_id="d2_0",
+                        doc_id=102,
+                        title="高血压低钠限盐科普",
+                        category="心血管",
+                        section="钠摄入",
+                        content="高血压患者每日食盐摄入建议不超过 5 克。",
+                        score=0.04,
+                    )
+                ]
+            return []
+
+        async def get_chunks_by_doc_id(self, doc_id: int, limit: int = 8) -> list[RetrievedChunk]:
+            _ = (doc_id, limit)
+            return []
+
+    class _DecomposeLlm:
+        is_ready = True
+
+        async def generate_structured(self, system_prompt: str, user_prompt: str, output_schema):
+            _ = (system_prompt, user_prompt)
+            if output_schema is CragReflectionDecision:
+                return CragReflectionDecision(
+                    thought="问题同时涉及糖尿病饮食与高血压控盐，需拆解并行检索",
+                    action="decompose",
+                    queries=["糖尿病 饮食控制", "高血压 低钠限盐"],
+                )
+            return LlmConsultOutput(
+                reply_type="TEXT",
+                answer_text="建议同时关注主食升糖控制与每日限盐管理。",
+                focus_points=[],
+                next_step_actions=[],
+                visit_advice="",
+            )
+
+    store = _DecomposeStore()
+    graph = build_consult_graph(
+        milvus_store=store,  # type: ignore[arg-type]
+        embedding_service=_FakeEmbeddings(),  # type: ignore[arg-type]
+        llm_client=_DecomposeLlm(),  # type: ignore[arg-type]
+    )
+    final_state = await graph.ainvoke(
+        {
+            "user_id": 3002,
+            "session_type": "GENERAL_QA",
+            "endpoint_mode": "consult",
+            "question": "血糖高又血压高日常怎么吃饭？",
+            "history": [],
+            "profile_summary": None,
+            "library_docs": [],
+            "uploaded_files": [],
+        }
+    )
+    assert final_state["retrieval_attempts"] == 2
+    assert final_state["crag_action"] == "decompose"
+    assert final_state["evidence_sufficient"] is True
+    assert len(store.queries) == 3
+    doc_ids = {int(item["doc_id"]) for item in final_state["retrieved_chunks"]}
+    assert {101, 102}.issubset(doc_ids)
+
+    trace = build_rag_trace(final_state)
+    assert trace["retrievalAttempts"] == 2
+    assert trace["cragAction"] == "decompose"
+    assert trace["cragSubQueriesCount"] == 2
+    assert trace["cragThought"]
+
+
+async def test_agentic_crag_clarify_short_circuits_second_retrieval() -> None:
+    """
+    校验在线反思判定 clarify 时跳过二次盲搜，并在模板兜底路径产出 CLARIFICATION 追问
+
+    @return None
+    @author xiaoqi
+    @date 2026-12-20
+    """
+    from app.graph.nodes.crag_reflector import CragReflectionDecision
+    from app.graph.nodes.generator import LlmConsultOutput
+    from app.graph.nodes.generator_templates import build_template_response
+    from app.graph.workflow import build_consult_graph
+    from app.services.milvus_store import RetrievedChunk
+
+    class _FakeEmbeddings:
+        async def embed_query(self, text: str) -> list[float]:
+            _ = text
+            return [0.1, 0.2, 0.3]
+
+    class _EmptyStore:
+        def __init__(self) -> None:
+            self.queries: list[str] = []
+
+        async def hybrid_search(
+            self,
+            query_text: str,
+            query_vector: list[float],
+            top_k: int = 5,
+        ) -> list[RetrievedChunk]:
+            _ = (query_vector, top_k)
+            self.queries.append(query_text)
+            return []
+
+        async def get_chunks_by_doc_id(self, doc_id: int, limit: int = 8) -> list[RetrievedChunk]:
+            _ = (doc_id, limit)
+            return []
+
+    class _ClarifyLlm:
+        is_ready = True
+
+        async def generate_structured(self, system_prompt: str, user_prompt: str, output_schema):
+            _ = (system_prompt, user_prompt)
+            if output_schema is CragReflectionDecision:
+                return CragReflectionDecision(
+                    thought="缺少持续时间与伴随症状",
+                    action="clarify",
+                    queries=[],
+                    clarify_hint="需补充头晕持续时间与伴随症状",
+                )
+            return LlmConsultOutput(
+                reply_type="CLARIFICATION",
+                answer_text="请问您头晕持续多久了？是否伴随恶心或视物旋转？",
+                focus_points=[],
+                next_step_actions=[],
+                visit_advice="",
+            )
+
+    store = _EmptyStore()
+    graph = build_consult_graph(
+        milvus_store=store,  # type: ignore[arg-type]
+        embedding_service=_FakeEmbeddings(),  # type: ignore[arg-type]
+        llm_client=_ClarifyLlm(),  # type: ignore[arg-type]
+    )
+    final_state = await graph.ainvoke(
+        {
+            "user_id": 3003,
+            "session_type": "GENERAL_QA",
+            "endpoint_mode": "consult",
+            "question": "我最近总有点头晕",
+            "history": [],
+            "profile_summary": None,
+            "library_docs": [],
+            "uploaded_files": [],
+        }
+    )
+    assert len(store.queries) == 1
+    assert final_state["retrieval_attempts"] == 1
+    assert final_state["crag_action"] == "clarify"
+    assert "持续时间" in final_state["crag_clarify_hint"]
+
+    tpl = build_template_response(final_state, [], "fallback", False)
+    assert tpl["reply_type"] == "CLARIFICATION"
+    assert "持续时间" in tpl["answer_text"]
+
+
+async def test_agentic_crag_offline_compound_split_and_llm_failure_fallback() -> None:
+    """
+    校验离线复合问题自动拆解检索，以及反思 LLM 异常/返回错类型时安全降级且不死循环
+
+    @return None
+    @author xiaoqi
+    @date 2026-12-20
+    """
+    from app.graph.workflow import build_consult_graph
+    from app.services.milvus_store import RetrievedChunk
+
+    class _FakeEmbeddings:
+        async def embed_query(self, text: str) -> list[float]:
+            _ = text
+            return [0.1, 0.2, 0.3]
+
+    class _CompoundStore:
+        def __init__(self, hit_split: bool) -> None:
+            self.queries: list[str] = []
+            self._hit_split = hit_split
+
+        async def hybrid_search(
+            self,
+            query_text: str,
+            query_vector: list[float],
+            top_k: int = 5,
+        ) -> list[RetrievedChunk]:
+            _ = (query_vector, top_k)
+            self.queries.append(query_text)
+            if not self._hit_split:
+                return []
+            if "血糖" in query_text and "发热" not in query_text:
+                return [
+                    RetrievedChunk(
+                        chunk_id="c1_0",
+                        doc_id=201,
+                        title="血糖监测注意事项",
+                        category="内分泌",
+                        section="居家监测",
+                        content="关注空腹血糖与餐后两小时血糖波动。",
+                        score=0.05,
+                    )
+                ]
+            if "发热" in query_text and "血糖" not in query_text:
+                return [
+                    RetrievedChunk(
+                        chunk_id="c2_0",
+                        doc_id=202,
+                        title="成人发热居家护理",
+                        category="全科",
+                        section="补液退热",
+                        content="发热期间注意补水休息并监测体温变化。",
+                        score=0.05,
+                    )
+                ]
+            return []
+
+        async def get_chunks_by_doc_id(self, doc_id: int, limit: int = 8) -> list[RetrievedChunk]:
+            _ = (doc_id, limit)
+            return []
+
+    class _BrokenReflectLlm:
+        is_ready = True
+
+        async def generate_structured(self, system_prompt: str, user_prompt: str, output_schema):
+            _ = (system_prompt, user_prompt, output_schema)
+            raise RuntimeError("simulated reflector failure")
+
+    # 1、离线复合问题自动拆解为 2 条子查询并命中两篇文档
+    offline_store = _CompoundStore(hit_split=True)
+    offline_graph = build_consult_graph(
+        milvus_store=offline_store,  # type: ignore[arg-type]
+        embedding_service=_FakeEmbeddings(),  # type: ignore[arg-type]
+    )
+    offline_state = await offline_graph.ainvoke(
+        {
+            "user_id": 3004,
+            "session_type": "GENERAL_QA",
+            "endpoint_mode": "consult",
+            "question": "平时血糖监测要注意什么，同时成人发热居家护理怎么做？",
+            "history": [],
+            "profile_summary": None,
+            "library_docs": [],
+            "uploaded_files": [],
+        }
+    )
+    assert offline_state["crag_action"] == "decompose"
+    assert offline_state["retrieval_attempts"] == 2
+    assert offline_state["evidence_sufficient"] is True
+    assert len(offline_store.queries) == 3
+
+    # 2、在线反思抛异常时安全降级离线规则，且严格受限于最多 2 次检索轮次
+    broken_store = _CompoundStore(hit_split=False)
+    broken_graph = build_consult_graph(
+        milvus_store=broken_store,  # type: ignore[arg-type]
+        embedding_service=_FakeEmbeddings(),  # type: ignore[arg-type]
+        llm_client=_BrokenReflectLlm(),  # type: ignore[arg-type]
+    )
+    broken_state = await broken_graph.ainvoke(
+        {
+            "user_id": 3005,
+            "session_type": "GENERAL_QA",
+            "endpoint_mode": "consult",
+            "question": "平时血糖监测要注意什么，同时成人发热居家护理怎么做？",
+            "history": [],
+            "profile_summary": None,
+            "library_docs": [],
+            "uploaded_files": [],
+        }
+    )
+    assert broken_state["retrieval_attempts"] == 2
+    assert broken_state["evidence_sufficient"] is False
+    assert broken_state["crag_action"] == "decompose"

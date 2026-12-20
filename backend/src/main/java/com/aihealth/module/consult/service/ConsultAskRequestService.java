@@ -320,6 +320,7 @@ public class ConsultAskRequestService {
                 .degraded(false)
                 .createdAt(DateTimeUtil.formatDateTime(aiMessage.getCreatedAt()))
                 .requestId(record.getClientRequestId())
+                .quickReplies(List.of())
                 .build();
     }
 

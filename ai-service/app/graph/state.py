@@ -24,9 +24,16 @@ class ConsultGraphState(TypedDict, total=False):
     @param parsed_doc_contexts 经多模态解析或复用并按时间轴排序后的资料上下文列表
     @param parsed_file_contexts 经多模态解析后的临时附件上下文列表
     @param document_warnings 病历或附件解析过程中的安全护栏与提醒信息
+    @param tool_observations 受限 ReAct 工具节点收集的脱敏观察摘要列表
+    @param tool_trace 受限 ReAct 工具节点脱敏调用追踪列表
     @param is_urgent 是否触发急危重症安全护栏
     @param urgent_reason 急危重症护栏触发原因说明
     @param rewritten_query 改写后的医学检索查询词
+    @param retrieval_attempts 已执行的检索尝试次数（用于限制 CRAG 最多扩展重检 1 次）
+    @param crag_action Agentic CRAG 反思决策动作（expand / decompose / clarify / 空串）
+    @param crag_thought 脱敏反思理由简述（仅内部追踪日志，不透传给前端正文）
+    @param crag_sub_queries 反思产出的待检子查询列表（最多 2 条）
+    @param crag_clarify_hint 判定为 clarify 时传递给生成节点的追问方向提示
     @param retrieval_candidates 混合检索原始候选片段列表（含排名与融合得分，供评测与监控追踪）
     @param retrieved_chunks 检索并筛选后的医学知识片段列表
     @param evidence_sufficient 检索证据是否充足标记
@@ -37,6 +44,7 @@ class ConsultGraphState(TypedDict, total=False):
     @param summary_card 结构化健康参考卡片字典（仅 ANALYSIS 场景填充，其余为 None）
     @param urgent_notice 独立紧急风险提示文案（仅 URGENT 场景填充）
     @param disclaimer 固定医疗安全免责声明
+    @param quick_replies 供患者一键点击直接回复的快捷选项列表（最多 3 条）
     @param provider 实际执行提供方标识
     @param degraded 是否触发安全降级兜底
     @author xiaoqi
@@ -58,9 +66,16 @@ class ConsultGraphState(TypedDict, total=False):
     parsed_doc_contexts: list[dict[str, Any]]
     parsed_file_contexts: list[dict[str, Any]]
     document_warnings: list[str]
+    tool_observations: list[dict[str, Any]]
+    tool_trace: list[dict[str, Any]]
     is_urgent: bool
     urgent_reason: str
     rewritten_query: str
+    retrieval_attempts: int
+    crag_action: str
+    crag_thought: str
+    crag_sub_queries: list[str]
+    crag_clarify_hint: str
     retrieval_candidates: list[dict[str, Any]]
     retrieved_chunks: list[dict[str, Any]]
     evidence_sufficient: bool
@@ -73,5 +88,6 @@ class ConsultGraphState(TypedDict, total=False):
     summary_card: dict[str, Any] | None
     urgent_notice: str
     disclaimer: str
+    quick_replies: list[str]
     provider: str
     degraded: bool

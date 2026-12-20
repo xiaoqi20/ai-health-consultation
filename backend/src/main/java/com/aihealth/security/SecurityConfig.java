@@ -86,7 +86,9 @@ public class SecurityConfig {
                             ).permitAll()
                             .requestMatchers(HttpMethod.GET, "/api/app/auth/agreements").permitAll()
                             .requestMatchers(HttpMethod.POST, "/api/admin/auth/login").permitAll()
-                            .requestMatchers("/ws/app/consult/voice/stream").permitAll();
+                            .requestMatchers("/ws/app/consult/voice/stream").permitAll()
+                            // 仅放行内网 AI 服务只读回调 GET 端点，控制器内强制常量时间校验 X-Internal-Token（fail-closed）与档案授权开关
+                            .requestMatchers(HttpMethod.GET, "/internal/ai/context/**").permitAll();
                     // 只有开启在线接口文档开关时，才放行 Swagger 页面和 OpenAPI 描述文件
                     if (swaggerEnabled) {
                         auth.requestMatchers(

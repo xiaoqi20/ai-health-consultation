@@ -4,11 +4,15 @@ import com.aihealth.common.exception.BusinessException;
 import com.aihealth.common.result.ErrorCode;
 import com.aihealth.config.AppProperties;
 import com.aihealth.module.consult.enums.ConsultReplyType;
+import com.aihealth.module.consult.service.ConsultReplyAssembler;
 import com.aihealth.module.consult.vo.ConsultReferenceVO;
 import com.aihealth.module.consult.vo.ConsultSummaryCardVO;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
@@ -34,11 +38,44 @@ public class AiConsultGatewayClient {
     public static final String HIGH_RISK_URGENT_NOTICE =
             "检测到急危重症风险提示词，请立即前往附近医院急诊或拨打 120 急救！";
 
-    /** 急危重症关键词清单：用户提问包含任意词时，触发独立醒目的线下急诊提醒 */
+    /** 急危重症及高风险自伤意图关键词清单：触发后短路引导线下急诊（与 Python 端 guardrail.py 保持同步） */
     private static final List<String> URGENT_KEYWORDS = List.of(
             "胸痛", "胸闷", "呼吸困难", "喘不上气", "昏迷",
             "意识模糊", "抽搐", "咯血", "大出血", "剧烈头痛",
-            "持续高热", "休克"
+            "持续高热", "休克", "窒息", "心肌梗死", "脑卒中",
+            "偏瘫", "口角歪斜", "过敏性休克", "服毒", "自杀",
+            "轻生"
+    );
+
+    /** 永不走科普豁免的高危自伤/中毒关键词集合（与 Python 端 guardrail.py 保持同步） */
+    private static final Set<String> NON_EXEMPT_URGENT_KEYWORDS = Set.of("服毒", "自杀", "轻生");
+
+    /** 分句标点切分正则（确保否定词仅在当前分句内生效，与 Python 端同步） */
+    private static final Pattern CLAUSE_SPLIT_PATTERN = Pattern.compile("[，,。！？!?；;\\n]+");
+
+    /** 同一分句内关键词前 0~6 字窗口的否定前缀正则（与 Python 端同步） */
+    private static final Pattern URGENT_NEGATION_PREFIX_PATTERN = Pattern.compile(
+            "(?:没有|无|并未|未见|未出现|不伴|不含|并非|不是|排除了|已排除|不存在)[^，,。！？!?；;\\n]{0,6}$"
+    );
+
+    /** 纯科普/预防类提问意图词表（与 Python 端同步） */
+    private static final List<String> SCIENCE_INTENT_MARKERS = List.of(
+            "怎么预防", "如何预防", "预防措施", "什么是", "啥是", "是什么",
+            "有哪些表现", "有哪些症状", "有什么症状", "前兆", "早期信号",
+            "科普", "区别", "怎么区分", "急救常识", "原理", "病因", "高危因素"
+    );
+
+    /** 正在发生或急性发作的语境特征词（命中则禁止走科普豁免，与 Python 端同步） */
+    private static final List<String> ACTIVE_ONSET_MARKERS = List.of(
+            "突然", "突发", "刚刚", "刚才", "现在", "此刻", "正在",
+            "半小时", "小时", "分钟", "今天", "昨晚", "一直", "越来越",
+            "伴随", "伴有", "测出", "测到", "烧到", "喘不过", "快不行", "救命", "怎么办"
+    );
+
+    /** 超高热体温数值匹配正则（覆盖 40.0℃ ~ 42.9℃ 危险体温，前置非数字断言避免“140度”误触发，与 Python 端同步） */
+    private static final Pattern HIGH_FEVER_PATTERN = Pattern.compile(
+            "(?<!\\d)(?:4[0-2](?:\\.\\d)?)\\s*(?:度|℃|°c)",
+            Pattern.CASE_INSENSITIVE
     );
 
     /** 主动请求结构化分析的意图关键词 */
@@ -195,10 +232,12 @@ public class AiConsultGatewayClient {
                     urgentText,
                     disclaimer,
                     remote.provider(),
-                    remote.degraded()
+                    remote.degraded(),
+                    List.of()
             );
         }
 
+        List<String> quickReplies = ConsultReplyAssembler.normalizeQuickReplies(remote.quickReplies());
         if (replyType == ConsultReplyType.ANALYSIS) {
             if (remote.summaryCard() == null) {
                 return new AiConsultGatewayResponse(
@@ -208,7 +247,8 @@ public class AiConsultGatewayClient {
                         "",
                         disclaimer,
                         remote.provider(),
-                        remote.degraded()
+                        remote.degraded(),
+                        quickReplies
                 );
             }
             ConsultSummaryCardVO rawCard = remote.summaryCard();
@@ -227,7 +267,8 @@ public class AiConsultGatewayClient {
                     "",
                     disclaimer,
                     remote.provider(),
-                    remote.degraded()
+                    remote.degraded(),
+                    quickReplies
             );
         }
 
@@ -238,7 +279,8 @@ public class AiConsultGatewayClient {
                 "",
                 disclaimer,
                 remote.provider(),
-                remote.degraded()
+                remote.degraded(),
+                quickReplies
         );
     }
 
@@ -251,7 +293,7 @@ public class AiConsultGatewayClient {
             boolean degraded
     ) {
         String question = request.question() == null ? "" : request.question().trim();
-        boolean urgent = containsUrgentSignal(question);
+        boolean urgent = containsUrgentSignal(question, request.history());
 
         // 1、急危重症短路：最高优先级，不受会话模式限制，独立返回醒目安全提醒
         if (urgent) {
@@ -360,7 +402,8 @@ public class AiConsultGatewayClient {
                         "",
                         STANDARD_DISCLAIMER,
                         providerTag,
-                        false
+                        false,
+                        List.of("持续两三天了，阵发加重", "部位比较固定，休息后无明显缓解", "暂时没有发热或恶心等伴随症状")
                 );
             }
             return buildAnalysisMockReply(request, question, references, true, providerTag);
@@ -389,7 +432,8 @@ public class AiConsultGatewayClient {
                 "",
                 STANDARD_DISCLAIMER,
                 providerTag,
-                false
+                false,
+                List.of("日常饮食和作息要注意什么？", "什么情况需要尽快去医院？")
         );
     }
 
@@ -447,7 +491,8 @@ public class AiConsultGatewayClient {
                 "",
                 STANDARD_DISCLAIMER,
                 providerTag,
-                false
+                false,
+                List.of("日常饮食和作息要注意什么？", "什么情况需要尽快去医院？")
         );
     }
 
@@ -488,11 +533,115 @@ public class AiConsultGatewayClient {
         return markers.stream().anyMatch(text::contains);
     }
 
-    private boolean containsUrgentSignal(String text) {
-        if (text.isBlank()) {
+    /**
+     * 综合当前提问与最近两轮用户对话检测急危重症或超高热风险信号，
+     * 并支持同分句否定语境与纯科普意图豁免（口径与 Python 端护栏保持同步）
+     *
+     * @param question 当前用户提问正文
+     * @param history  最近对话历史列表
+     * @return 命中有效高危关键词或超高热体温描述返回 true
+     * @author xiaoqi
+     * @date 2026-12-20
+     */
+    private boolean containsUrgentSignal(
+            String question,
+            List<AiConsultGatewayRequest.HistoryItem> history
+    ) {
+        // 1、拼接当前提问与最近两条历史中的用户发言，按标点分句限定否定作用域
+        String trimmedQuestion = question == null ? "" : question.trim();
+        StringBuilder combinedBuilder = new StringBuilder();
+        if (!trimmedQuestion.isEmpty()) {
+            combinedBuilder.append(trimmedQuestion);
+        }
+        if (history != null && !history.isEmpty()) {
+            int start = Math.max(0, history.size() - 2);
+            for (int i = start; i < history.size(); i++) {
+                AiConsultGatewayRequest.HistoryItem item = history.get(i);
+                if (item != null && "user".equalsIgnoreCase(item.role())
+                        && item.content() != null && !item.content().isBlank()) {
+                    if (!combinedBuilder.isEmpty()) {
+                        combinedBuilder.append(' ');
+                    }
+                    combinedBuilder.append(item.content().trim());
+                }
+            }
+        }
+        String combined = combinedBuilder.toString();
+        if (combined.isEmpty()) {
             return false;
         }
-        return URGENT_KEYWORDS.stream().anyMatch(text::contains);
+        List<String> clauses = new ArrayList<>();
+        for (String raw : CLAUSE_SPLIT_PATTERN.split(combined)) {
+            String seg = raw.trim();
+            if (!seg.isEmpty()) {
+                clauses.add(seg);
+            }
+        }
+        boolean pureScience = hasAnyMarker(trimmedQuestion, SCIENCE_INTENT_MARKERS)
+                && !hasAnyMarker(combined, ACTIVE_ONSET_MARKERS);
+
+        // 2、逐词扫描全部出现位置，仅豁免同分句否定修饰或非自伤类纯科普提问
+        for (String keyword : URGENT_KEYWORDS) {
+            if (!hasActiveKeywordMatch(clauses, keyword)) {
+                continue;
+            }
+            if (pureScience && !NON_EXEMPT_URGENT_KEYWORDS.contains(keyword)) {
+                continue;
+            }
+            return true;
+        }
+
+        // 3、扫描超高热体温描述正则（超高热数值不做科普豁免，仅允许同分句否定豁免）
+        return hasActivePatternMatch(clauses, HIGH_FEVER_PATTERN);
+    }
+
+    /**
+     * 在分句列表中检查关键词是否存在至少一次未受同分句否定前缀修饰的命中
+     *
+     * @param clauses 分句列表
+     * @param keyword 高危关键词
+     * @return 存在有效命中返回 true
+     * @author xiaoqi
+     * @date 2026-12-20
+     */
+    private boolean hasActiveKeywordMatch(List<String> clauses, String keyword) {
+        for (String clause : clauses) {
+            int start = 0;
+            while (true) {
+                int idx = clause.indexOf(keyword, start);
+                if (idx < 0) {
+                    break;
+                }
+                String prefix = clause.substring(0, idx);
+                if (!URGENT_NEGATION_PREFIX_PATTERN.matcher(prefix).find()) {
+                    return true;
+                }
+                start = idx + keyword.length();
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 在分句列表中检查正则模式是否存在至少一次未受同分句否定前缀修饰的命中
+     *
+     * @param clauses 分句列表
+     * @param pattern 待匹配正则
+     * @return 存在有效命中返回 true
+     * @author xiaoqi
+     * @date 2026-12-20
+     */
+    private boolean hasActivePatternMatch(List<String> clauses, Pattern pattern) {
+        for (String clause : clauses) {
+            Matcher matcher = pattern.matcher(clause);
+            while (matcher.find()) {
+                String prefix = clause.substring(0, matcher.start());
+                if (!URGENT_NEGATION_PREFIX_PATTERN.matcher(prefix).find()) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private String buildProfileRefTitle(AiConsultGatewayRequest.ProfileSummary profile) {

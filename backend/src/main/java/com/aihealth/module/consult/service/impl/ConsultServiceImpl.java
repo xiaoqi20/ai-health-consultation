@@ -467,6 +467,7 @@ public class ConsultServiceImpl implements ConsultService {
                 .degraded(degraded)
                 .createdAt(DateTimeUtil.formatDateTime(replyTime))
                 .requestId(requestId)
+                .quickReplies(assembled.quickReplies())
                 .build();
     }
 

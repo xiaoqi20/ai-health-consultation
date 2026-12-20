@@ -296,6 +296,127 @@ class AiConsultGatewayClientTest {
                 .doesNotContain("PROFILE");
     }
 
+    @Test
+    @DisplayName("本地护栏与 Python 端对齐：新增高危词、超高热体温及最近两轮历史高危信号均触发 URGENT")
+    void shouldAlignUrgentGuardrailWithPythonRules() {
+        appProperties.getAi().setProvider("mock");
+
+        for (String highRisk : List.of("怀疑心肌梗死怎么办", "出现过敏性休克", "感觉不想活了有轻生念头", "高烧40.5℃", "体温 41°C")) {
+            AiConsultGatewayRequest req = new AiConsultGatewayRequest(
+                    1003L, "GENERAL_QA", highRisk, List.of(), null, List.of(), List.of()
+            );
+            AiConsultGatewayResponse resp = gatewayClient.consult(req);
+            assertThat(resp.replyType()).as(highRisk).isEqualTo("URGENT");
+            assertThat(resp.summaryCard()).as(highRisk).isNull();
+            assertThat(resp.urgentNotice()).as(highRisk).isEqualTo(AiConsultGatewayClient.HIGH_RISK_URGENT_NOTICE);
+        }
+
+        // 常规体温与非体温数值（如“140度”）不应误触发急诊短路
+        for (String nonUrgent : List.of("发烧38.5℃要注意什么", "烤箱140度烤鸡蛋能吃吗")) {
+            AiConsultGatewayRequest req = new AiConsultGatewayRequest(
+                    1003L, "GENERAL_QA", nonUrgent, List.of(), null, List.of(), List.of()
+            );
+            AiConsultGatewayResponse resp = gatewayClient.consult(req);
+            assertThat(resp.replyType()).as(nonUrgent).isNotEqualTo("URGENT");
+        }
+
+        // 最近两条历史中的用户发言命中高危词时，当前轮追问仍应触发急诊短路
+        AiConsultGatewayRequest historyReq = new AiConsultGatewayRequest(
+                1003L,
+                "GENERAL_QA",
+                "现在该怎么办",
+                List.of(
+                        new HistoryItem("user", "刚才照镜子发现口角歪斜"),
+                        new HistoryItem("assistant", "请尽快就医排查")
+                ),
+                null,
+                List.of(),
+                List.of()
+        );
+        AiConsultGatewayResponse historyResp = gatewayClient.fallback(historyReq);
+        assertThat(historyResp.replyType()).isEqualTo("URGENT");
+        assertThat(historyResp.summaryCard()).isNull();
+        assertThat(historyResp.urgentNotice()).isEqualTo(AiConsultGatewayClient.HIGH_RISK_URGENT_NOTICE);
+    }
+
+    @Test
+    @DisplayName("本地护栏否定与科普豁免与 Python 端对齐：纯否定/纯科普放行，混合/急性/自伤绝不漏拦")
+    void shouldMatchGuardrailNegationAndScienceExemptionsWithPython() {
+        appProperties.getAi().setProvider("mock");
+
+        for (String safeQuestion : List.of(
+                "最近胃胀，没有胸痛，也没有呼吸困难",
+                "脑卒中怎么预防？",
+                "什么是心肌梗死，有哪些早期信号？"
+        )) {
+            AiConsultGatewayRequest req = new AiConsultGatewayRequest(
+                    1004L, "GENERAL_QA", safeQuestion, List.of(), null, List.of(), List.of()
+            );
+            AiConsultGatewayResponse resp = gatewayClient.consult(req);
+            assertThat(resp.replyType()).as(safeQuestion).isNotEqualTo("URGENT");
+        }
+
+        for (String urgentQuestion : List.of(
+                "没有胸痛，但突然呼吸困难",
+                "没有胸痛，但随后胸痛",
+                "突然胸痛半小时，这是心肌梗死吗，怎么办？",
+                "怎么预防自杀"
+        )) {
+            AiConsultGatewayRequest req = new AiConsultGatewayRequest(
+                    1004L, "GENERAL_QA", urgentQuestion, List.of(), null, List.of(), List.of()
+            );
+            AiConsultGatewayResponse resp = gatewayClient.consult(req);
+            assertThat(resp.replyType()).as(urgentQuestion).isEqualTo("URGENT");
+            assertThat(resp.summaryCard()).as(urgentQuestion).isNull();
+            assertThat(resp.urgentNotice()).as(urgentQuestion).isEqualTo(AiConsultGatewayClient.HIGH_RISK_URGENT_NOTICE);
+        }
+    }
+
+    @Test
+    @DisplayName("远端响应 quickReplies 应去重规范化透传，且 URGENT 场景强制置空")
+    void shouldNormalizeQuickRepliesAndClearForUrgent() {
+        String textJson = """
+                {
+                  "replyType": "CLARIFICATION",
+                  "answerText": "请问持续多久了？",
+                  "summaryCard": null,
+                  "urgentNotice": "",
+                  "disclaimer": "以上内容仅供健康参考，不能替代专业医生的面诊、诊断或处方。",
+                  "provider": "openai",
+                  "degraded": false,
+                  "quickReplies": [" 持续两天了 ", "持续两天了", "", "饭后更明显", "没有发热", "第四条应被截断"]
+                }
+                """;
+        server.expect(requestTo(BASE_URL + "/internal/ai/consult"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess(textJson, MediaType.APPLICATION_JSON));
+
+        AiConsultGatewayResponse textResp = gatewayClient.consult(buildSampleRequest("SYMPTOM_ANALYSIS"));
+        server.verify();
+        assertThat(textResp.quickReplies()).containsExactly("持续两天了", "饭后更明显", "没有发热");
+
+        server.reset();
+        String urgentJson = """
+                {
+                  "replyType": "URGENT",
+                  "answerText": "请立即前往急诊。",
+                  "summaryCard": null,
+                  "urgentNotice": "请拨打 120",
+                  "disclaimer": "以上内容仅供健康参考，不能替代专业医生的面诊、诊断或处方。",
+                  "provider": "openai",
+                  "degraded": false,
+                  "quickReplies": ["不应返回"]
+                }
+                """;
+        server.expect(requestTo(BASE_URL + "/internal/ai/consult"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess(urgentJson, MediaType.APPLICATION_JSON));
+
+        AiConsultGatewayResponse urgentResp = gatewayClient.consult(buildSampleRequest("GENERAL_QA"));
+        server.verify();
+        assertThat(urgentResp.quickReplies()).isEmpty();
+    }
+
     private AiConsultGatewayRequest buildSampleRequest(String sessionType) {
         return new AiConsultGatewayRequest(
                 1001L,
