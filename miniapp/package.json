@@ -5,10 +5,10 @@
   "type": "module",
   "description": "AI 健康问诊微信小程序患者端",
   "scripts": {
-    "dev:h5": "uni",
-    "dev:mp-weixin": "uni -p mp-weixin",
-    "build:h5": "node -e \"const fs=require('fs');if(!fs.existsSync('src/manifest.json'))fs.writeFileSync('src/manifest.json','{}')\" && uni build",
-    "build:mp-weixin": "node -e \"const fs=require('fs');if(!fs.existsSync('src/manifest.json'))fs.writeFileSync('src/manifest.json','{}')\" && uni build -p mp-weixin",
+    "dev:h5": "node -e \"import('@uni-helper/vite-plugin-uni-manifest').then(function(m){return m.generateManifest()})\" && uni",
+    "dev:mp-weixin": "node -e \"import('@uni-helper/vite-plugin-uni-manifest').then(function(m){return m.generateManifest()})\" && uni -p mp-weixin",
+    "build:h5": "node -e \"import('@uni-helper/vite-plugin-uni-manifest').then(function(m){return m.generateManifest()})\" && uni build",
+    "build:mp-weixin": "node -e \"import('@uni-helper/vite-plugin-uni-manifest').then(function(m){return m.generateManifest()})\" && uni build -p mp-weixin",
     "type-check": "vue-tsc --noEmit"
   },
   "dependencies": {

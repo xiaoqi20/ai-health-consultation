@@ -10,13 +10,13 @@ const Uni =
     ? (uniPlugin as unknown as { default: typeof uniPlugin }).default
     : uniPlugin
 
-export default defineConfig({
+export default defineConfig(async () => ({
   plugins: [
-    // 按 uni-helper 推荐顺序：UniPages、UniManifest 放在 Uni 之前
-    UniPages({
+    // 在 Uni() 的 config 阶段读取 pages.json 前先完成生成，避免干净构建时 __UNI_FEATURE_PAGES__ 误判为 false 导致路由被裁剪
+    await UniPages({
       subPackages: ['src/pages-sub'],
       dts: 'src/types/uni-pages.d.ts',
-    }),
+    }).prepare({ platformSuffix: false }),
     UniManifest(),
     Uni(),
   ],
@@ -36,4 +36,4 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 5173,
   },
-})
+}))
